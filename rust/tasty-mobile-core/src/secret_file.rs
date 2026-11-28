@@ -132,6 +132,18 @@ pub(crate) fn replace(
     sync_dir(dir)
 }
 
+/// Removes the file at `path` in `dir` and syncs `dir` so the removal survives a power loss.
+/// Returns whether there was a file.
+pub(crate) fn remove(dir: &Path, path: &Path) -> Result<bool, SecretFileError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(SecretFileError::io("remove", path, e)),
+    }
+    sync_dir(dir)?;
+    Ok(true)
+}
+
 /// Creates `dir` when missing and syncs the folders that hold it, so its entry and the entries
 /// of the folders above it survive a power loss: the two levels above `dir` always
 /// ([`parents_to_sync`]), and the parent of any further folder this call tried to create.
