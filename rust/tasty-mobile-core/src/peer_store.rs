@@ -7,6 +7,7 @@
 //! with `renameat2(RENAME_NOREPLACE)`. Of several first calls for one peer exactly one renames
 //! its file; the others read the record that won. A process that dies before the rename leaves
 //! only its temporary file (`.<peer>.<pid>.<n>.<nanos>.tmp`), which no record name can match.
+//! The publishing itself is `secret_file`'s.
 //!
 //! Writing records is supported on Linux and Android only; elsewhere the writes fail with
 //! [`PeerFileError::Unsupported`].
@@ -290,244 +291,63 @@ pub fn peer_key_reregister(
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod write {
-    use std::ffi::CString;
-    use std::fs::{DirBuilder, File, OpenOptions};
-    use std::io::{self, Write};
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::io;
+    use std::path::Path;
 
     use tasty_net_identity::{DeviceId, PeerRef, PinOutcome};
 
     use super::{PeerFileError, read_record};
+    use crate::secret_file::{self, Published, SecretFileError};
 
-    /// Publishes the record of `id` at `path` unless one is there.
-    ///
-    /// Before the rename the folders above `dir` are synced (see [`prepare_dir`]): whether
-    /// another call or an earlier process that made one of them finished syncing its parent
-    /// cannot be known, so every publish syncs the two levels above `dir`.
+    impl From<SecretFileError> for PeerFileError {
+        fn from(error: SecretFileError) -> Self {
+            match error {
+                SecretFileError::Io { op, path, source } => Self::Io { op, path, source },
+                SecretFileError::Unsupported { reason } => Self::Unsupported { reason },
+            }
+        }
+    }
+
+    /// Publishes the record of `id` at `path` unless one is there
+    /// ([`secret_file::publish_new`]).
     pub(super) fn pin(
         dir: &Path,
         peer: &PeerRef,
         path: &Path,
         id: &DeviceId,
     ) -> Result<PinOutcome, PeerFileError> {
-        prepare_dir(dir)?;
-        let temp = write_temp(dir, peer, id)?;
-        match rename_noreplace(&temp, path) {
-            Ok(()) => {
-                sync_dir(dir)?;
-                Ok(PinOutcome::Inserted)
-            }
-            Err(e) => {
-                remove_temp(&temp);
-                if e.raw_os_error() == Some(libc::EEXIST) {
-                    // Another call published first; its record is complete once it has a name.
-                    match read_record(path)? {
-                        Some(existing) => Ok(PinOutcome::Existing(existing)),
-                        None => Err(PeerFileError::io(
-                            "read the record that won",
-                            path,
-                            io::ErrorKind::NotFound.into(),
-                        )),
-                    }
-                } else if matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EINVAL)) {
-                    // No hard link fallback: the app data folder refuses links on Android.
-                    Err(PeerFileError::Unsupported {
-                        reason: format!("renameat2 with RENAME_NOREPLACE is not offered: {e}"),
-                    })
-                } else {
-                    Err(PeerFileError::io("publish", path, e))
-                }
-            }
+        match secret_file::publish_new(dir, peer.as_str(), path, record_content(id).as_bytes())? {
+            Published::Inserted => Ok(PinOutcome::Inserted),
+            // Another call published first; its record is complete once it has a name.
+            Published::Exists => match read_record(path)? {
+                Some(existing) => Ok(PinOutcome::Existing(existing)),
+                None => Err(PeerFileError::io(
+                    "read the record that won",
+                    path,
+                    io::ErrorKind::NotFound.into(),
+                )),
+            },
         }
     }
 
-    /// Replaces the record at `path` with the record of `id`.
-    ///
-    /// Like [`pin`], it syncs the two levels above `dir` before the rename, because whether
-    /// another call or an earlier process that made one of them finished syncing its parent
-    /// cannot be known.
+    /// Replaces the record at `path` with the record of `id` ([`secret_file::replace`]).
     pub(super) fn replace(
         dir: &Path,
         peer: &PeerRef,
         path: &Path,
         id: &DeviceId,
     ) -> Result<(), PeerFileError> {
-        prepare_dir(dir)?;
-        let temp = write_temp(dir, peer, id)?;
-        if let Err(e) = std::fs::rename(&temp, path) {
-            remove_temp(&temp);
-            return Err(PeerFileError::io("replace", path, e));
-        }
-        sync_dir(dir)
-    }
-
-    /// Creates `dir` when missing and syncs the folders that hold it, so its entry and the
-    /// entries of the folders above it survive a power loss: the two levels above `dir`
-    /// always ([`parents_to_sync`]), and the parent of any further folder this call tried
-    /// to create.
-    fn prepare_dir(dir: &Path) -> Result<(), PeerFileError> {
-        let fixed = parents_to_sync(dir);
-        create_dirs(dir, &fixed)?;
-        for parent in &fixed {
-            sync_parent(parent)?;
-        }
-        Ok(())
-    }
-
-    /// The folders synced before every publish in `dir`: its parent and the folder above
-    /// that (in the app `net` and `noBackupFilesDir`), as many as there are. An empty parent
-    /// of a relative path is the current folder, and nothing is above it.
-    pub(super) fn parents_to_sync(dir: &Path) -> Vec<PathBuf> {
-        let mut parents = Vec::new();
-        let mut folder = dir;
-        while parents.len() < 2 {
-            match folder.parent() {
-                Some(parent) if parent.as_os_str().is_empty() => {
-                    parents.push(PathBuf::from("."));
-                    break;
-                }
-                Some(parent) => {
-                    parents.push(parent.to_owned());
-                    folder = parent;
-                }
-                None => break,
-            }
-        }
-        parents
-    }
-
-    /// Writes and syncs the record of `id` in a new temporary file in `dir`, which must exist,
-    /// and returns its path. A failure removes the file.
-    fn write_temp(dir: &Path, peer: &PeerRef, id: &DeviceId) -> Result<PathBuf, PeerFileError> {
-        let temp = dir.join(temp_name(peer));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)
-            .map_err(|e| PeerFileError::io("create", &temp, e))?;
-        let written = file
-            .write_all(record_content(id).as_bytes())
-            .and_then(|()| file.sync_all());
-        drop(file);
-        if let Err(e) = written {
-            remove_temp(&temp);
-            return Err(PeerFileError::io("write", &temp, e));
-        }
-        Ok(temp)
-    }
-
-    /// Creates `dir` and its missing ancestors one level at a time, private to the app, and
-    /// returns the folders this call created, outermost first. For every folder it tried to
-    /// create, even one another call created at the same time, the folder above is synced,
-    /// unless it is in `synced_later`, which the caller syncs itself.
-    ///
-    /// A folder that is already there may have been made by another call or an earlier process
-    /// that has not synced, or failed to sync, its parent; this call cannot tell. So the
-    /// callers that publish a record always sync the two levels above `dir`
-    /// ([`parents_to_sync`]), whatever this function created.
-    pub(super) fn create_dirs(
-        dir: &Path,
-        synced_later: &[PathBuf],
-    ) -> Result<Vec<PathBuf>, PeerFileError> {
-        let mut missing = Vec::new();
-        for folder in dir.ancestors() {
-            if folder.as_os_str().is_empty() {
-                break;
-            }
-            match folder.try_exists() {
-                Ok(true) => break,
-                Ok(false) => missing.push(folder),
-                Err(e) => return Err(PeerFileError::io("create the folder", folder, e)),
-            }
-        }
-        let mut created = Vec::new();
-        for folder in missing.into_iter().rev() {
-            match DirBuilder::new().mode(0o700).create(folder) {
-                Ok(()) => created.push(folder.to_owned()),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(PeerFileError::io("create the folder", folder, e)),
-            }
-            let parent = match folder.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => parent,
-                _ => Path::new("."),
-            };
-            if !synced_later.iter().any(|later| later == parent) {
-                sync_parent(parent)?;
-            }
-        }
-        Ok(created)
-    }
-
-    /// Syncs `parent` so the folder entries in it survive a power loss.
-    fn sync_parent(parent: &Path) -> Result<(), PeerFileError> {
-        File::open(parent)
-            .and_then(|d| d.sync_all())
-            .map_err(|e| PeerFileError::io("sync the parent folder", parent, e))
-    }
-
-    /// A temporary file name no other call uses: dot first and `.tmp` last, so it is never a
-    /// record name (peer names have no dot).
-    fn temp_name(peer: &PeerRef) -> String {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or_default();
-        format!(".{}.{}.{n}.{nanos}.tmp", peer.as_str(), std::process::id())
+        Ok(secret_file::replace(
+            dir,
+            peer.as_str(),
+            path,
+            record_content(id).as_bytes(),
+        )?)
     }
 
     /// The content of the record for `id`.
     fn record_content(id: &DeviceId) -> String {
         format!("{id}\n")
-    }
-
-    /// Removes a temporary file this call made. A file that cannot be removed stays; it is
-    /// never read as a record.
-    fn remove_temp(temp: &Path) {
-        let _ignored = std::fs::remove_file(temp);
-    }
-
-    /// Syncs `dir` so a rename in it survives a power loss.
-    fn sync_dir(dir: &Path) -> Result<(), PeerFileError> {
-        File::open(dir)
-            .and_then(|d| d.sync_all())
-            .map_err(|e| PeerFileError::io("sync the folder", dir, e))
-    }
-
-    /// Renames `from` to `to` unless something is at `to` (`EEXIST`). The `renameat2` syscall
-    /// with `RENAME_NOREPLACE`, called directly because bionic has its wrapper only from API
-    /// level 30 and the app supports API level 29.
-    fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
-        let (from, to) = (c_path(from)?, c_path(to)?);
-        // SAFETY: both pointers are NUL-terminated strings owned by `from` and `to`, which live
-        // until the call returns; the kernel only reads them. The arguments match the kernel
-        // signature renameat2(int, const char *, int, const char *, unsigned int).
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        if result.is_negative() {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
-    }
-
-    fn c_path(path: &Path) -> io::Result<CString> {
-        CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))
     }
 }
 
@@ -795,22 +615,24 @@ mod tests {
         // Only the folders a call creates are listed (their parents are the ones synced).
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
+            use crate::secret_file;
             let (fresh, inner) = (dir.0.join("fresh"), dir.0.join("fresh").join("peers"));
             assert_eq!(
-                write::create_dirs(&inner, &[]).expect("create"),
+                secret_file::create_dirs(&inner, &[]).expect("create"),
                 vec![fresh.clone(), inner.clone()]
             );
             assert_eq!(
-                write::create_dirs(&inner, &[]).expect("again"),
+                secret_file::create_dirs(&inner, &[]).expect("again"),
                 Vec::<PathBuf>::new()
             );
             let other = fresh.join("other");
             assert_eq!(
-                write::create_dirs(&other, &write::parents_to_sync(&other)).expect("one level"),
+                secret_file::create_dirs(&other, &secret_file::parents_to_sync(&other))
+                    .expect("one level"),
                 vec![other.clone()]
             );
             assert_eq!(
-                write::create_dirs(&peers, &[]).expect("existing"),
+                secret_file::create_dirs(&peers, &[]).expect("existing"),
                 Vec::<PathBuf>::new()
             );
         }
@@ -824,30 +646,31 @@ mod tests {
     fn every_publish_syncs_the_two_levels_above_the_folder() {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
+            use crate::secret_file;
             let dir = TempDir::new("parents");
             let peers = dir.0.join("net").join("peers");
             assert_eq!(
-                write::parents_to_sync(&peers),
+                secret_file::parents_to_sync(&peers),
                 vec![dir.0.join("net"), dir.0.clone()]
             );
             assert_eq!(
-                write::parents_to_sync(Path::new("/a/b")),
+                secret_file::parents_to_sync(Path::new("/a/b")),
                 vec![PathBuf::from("/a"), PathBuf::from("/")]
             );
             assert_eq!(
-                write::parents_to_sync(Path::new("/peers")),
+                secret_file::parents_to_sync(Path::new("/peers")),
                 vec![PathBuf::from("/")]
             );
             assert_eq!(
-                write::parents_to_sync(Path::new("/")),
+                secret_file::parents_to_sync(Path::new("/")),
                 Vec::<PathBuf>::new()
             );
             assert_eq!(
-                write::parents_to_sync(Path::new("net/peers")),
+                secret_file::parents_to_sync(Path::new("net/peers")),
                 vec![PathBuf::from("net"), PathBuf::from(".")]
             );
             assert_eq!(
-                write::parents_to_sync(Path::new("peers")),
+                secret_file::parents_to_sync(Path::new("peers")),
                 vec![PathBuf::from(".")]
             );
             // A folder made by someone else is synced above all the same: the publish

@@ -10,6 +10,8 @@ mod device;
 mod overview;
 mod peer_store;
 mod remote_error;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod secret_file;
 mod snapshot;
 mod tree;
 mod workspace;
