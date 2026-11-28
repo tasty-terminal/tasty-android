@@ -276,6 +276,18 @@ pub fn wrapped_key_list(dir: String) -> Result<Vec<String>, WrappedKeyError> {
     Ok(WrappedKeyDir::new(dir).list()?)
 }
 
+/// Checks that `name` can name a wrapped key, without touching any file, so the app can refuse
+/// a bad name before it uses the Keystore. The rule is the store's own: 1 to 64 of `A-Z`,
+/// `a-z`, `0-9`, `_` and `-`.
+#[uniffi::export]
+pub fn wrapped_key_check_name(name: String) -> Result<(), WrappedKeyError> {
+    if is_valid_name(&name) {
+        Ok(())
+    } else {
+        Err(WrappedKeyFileError::InvalidName { name }.into())
+    }
+}
+
 /// Deletes the key `name` in the folder `dir` and returns whether there was one.
 ///
 /// This does file I/O and must not be called on the UI thread.
@@ -502,6 +514,22 @@ mod tests {
         std::fs::create_dir(dir.keys_dir().join("k5.wrapped")).expect("folder");
         assert_eq!(dir.store().list().expect("list"), vec!["k4"]);
         assert_eq!(dir.store().get("k1").expect("get"), None);
+    }
+
+    #[test]
+    fn the_name_check_export_uses_the_store_rule() {
+        let long = "a".repeat(MAX_NAME_LEN + 1);
+        for name in ["", ".", "a.b", "a/b", " a", "a\0b", "한", long.as_str()] {
+            let error = wrapped_key_check_name(name.into()).expect_err(name);
+            assert!(
+                matches!(error, WrappedKeyError::InvalidName { .. }),
+                "{name:?}: {error}"
+            );
+        }
+        let longest = "Z9_-".repeat(MAX_NAME_LEN / 4);
+        for name in ["k", "key-1", "A_b-9", longest.as_str()] {
+            wrapped_key_check_name(name.into()).expect(name);
+        }
     }
 
     #[test]

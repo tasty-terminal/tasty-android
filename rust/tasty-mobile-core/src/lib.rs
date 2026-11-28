@@ -38,7 +38,7 @@ pub use workspace::{
     WorkspaceSummary,
 };
 pub use wrapped_keys::{
-    WrappedKeyError, wrapped_key_delete, wrapped_key_get, wrapped_key_list,
+    WrappedKeyError, wrapped_key_check_name, wrapped_key_delete, wrapped_key_get, wrapped_key_list,
     wrapped_key_put_if_absent,
 };
 
