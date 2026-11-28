@@ -225,7 +225,8 @@ class KeyVaultTest {
     fun forAppKeepsTheKeysUnderTheNoBackupFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val appKeysDir = File(context.noBackupFilesDir, "keys")
-        // Only remove the folder afterwards if this test made it; keys already there stay.
+        // Afterwards only this test's file is removed, and the folder only when this test made it
+        // and it is empty again: anything else in it stays.
         val existed = appKeysDir.exists()
         val name = "forapp-test-${System.nanoTime()}"
         val file = File(appKeysDir, "$name.wrapped")
@@ -238,8 +239,10 @@ class KeyVaultTest {
             assertTrue(file.isFile)
             assertTrue(KeyVault.forApp(context).list().contains(name))
         } finally {
-            file.delete()
-            if (!existed) appKeysDir.deleteRecursively()
+            val fileRemoved = file.delete()
+            // File.delete removes a folder only when it is empty.
+            val folderRemoved = !existed && appKeysDir.delete()
+            Log.i(TAG, "forApp cleanup: file=$fileRemoved folder=$folderRemoved")
         }
     }
 
