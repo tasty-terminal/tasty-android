@@ -3,8 +3,8 @@
 //! Wraps the desktop `tasty-terminal` crate (PTY + VTE) so Kotlin can run a local shell
 //! and draw its screen. Kotlin owns the theme, so colors cross the boundary unresolved.
 //! It also holds the device key of the Tasty network (`device`), the trusted device IDs of
-//! remote peers (`peer_store`), and reads the workspace overview and error objects of a
-//! remote Tasty (`overview`, `remote_error`).
+//! remote peers (`peer_store`) and the wrapped private keys (`wrapped_keys`), and reads the
+//! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`).
 
 mod device;
 mod overview;
@@ -36,6 +36,10 @@ pub use tree::SplitOrientation;
 pub use workspace::{
     PaneNode, StoreSnapshot, SurfaceNode, TabInfo, WorkspaceLayout, WorkspaceStore,
     WorkspaceSummary,
+};
+pub use wrapped_keys::{
+    WrappedKeyError, wrapped_key_delete, wrapped_key_get, wrapped_key_list,
+    wrapped_key_put_if_absent,
 };
 
 uniffi::setup_scaffolding!();

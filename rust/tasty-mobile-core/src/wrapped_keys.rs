@@ -203,6 +203,87 @@ impl Error for WrappedKeyFileError {
     }
 }
 
+// Temporary bridge: when tasty-network ships its own UniFFI crate, the exports below move to
+// the ffi step of the network plan. Only app records cross the boundary.
+
+/// Why a wrapped key could not be stored, read, listed or deleted. Branch on the variant;
+/// `reason` is a message for logs.
+#[derive(Debug, PartialEq, Eq, uniffi::Error)]
+pub enum WrappedKeyError {
+    /// The key name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
+    InvalidName { reason: String },
+    /// The bytes to store, or the file read, are longer than 64 KiB.
+    TooLarge { reason: String },
+    /// A file system call failed.
+    Io { reason: String },
+    /// Keys cannot be stored here: the rename that refuses to replace is not offered.
+    Unsupported { reason: String },
+}
+
+impl fmt::Display for WrappedKeyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidName { reason }
+            | Self::TooLarge { reason }
+            | Self::Io { reason }
+            | Self::Unsupported { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl Error for WrappedKeyError {}
+
+impl From<WrappedKeyFileError> for WrappedKeyError {
+    fn from(error: WrappedKeyFileError) -> Self {
+        let reason = error.to_string();
+        match error {
+            WrappedKeyFileError::InvalidName { .. } => Self::InvalidName { reason },
+            WrappedKeyFileError::TooLarge { .. } => Self::TooLarge { reason },
+            WrappedKeyFileError::Io { .. } => Self::Io { reason },
+            WrappedKeyFileError::Unsupported { .. } => Self::Unsupported { reason },
+        }
+    }
+}
+
+/// Stores `bytes` as the key `name` in the folder `dir` unless the name has a key, and returns
+/// whether this call stored them. An existing key is never replaced. The folder is created
+/// when missing.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn wrapped_key_put_if_absent(
+    dir: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<bool, WrappedKeyError> {
+    let outcome = WrappedKeyDir::new(dir).put_if_absent(&name, &bytes)?;
+    Ok(outcome == PutOutcome::Inserted)
+}
+
+/// The bytes of the key `name` in the folder `dir`, or `None` when it has none.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn wrapped_key_get(dir: String, name: String) -> Result<Option<Vec<u8>>, WrappedKeyError> {
+    Ok(WrappedKeyDir::new(dir).get(&name)?)
+}
+
+/// The names of the keys in the folder `dir`, sorted; none when the folder is missing.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn wrapped_key_list(dir: String) -> Result<Vec<String>, WrappedKeyError> {
+    Ok(WrappedKeyDir::new(dir).list()?)
+}
+
+/// Deletes the key `name` in the folder `dir` and returns whether there was one.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn wrapped_key_delete(dir: String, name: String) -> Result<bool, WrappedKeyError> {
+    Ok(WrappedKeyDir::new(dir).delete(&name)?)
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod write {
     use std::path::Path;
@@ -421,6 +502,68 @@ mod tests {
         std::fs::create_dir(dir.keys_dir().join("k5.wrapped")).expect("folder");
         assert_eq!(dir.store().list().expect("list"), vec!["k4"]);
         assert_eq!(dir.store().get("k1").expect("get"), None);
+    }
+
+    #[test]
+    fn the_exports_report_their_errors() {
+        let dir = TempDir::new("exports");
+        let keys_dir = dir.keys_dir().to_string_lossy().into_owned();
+        let error = wrapped_key_get(keys_dir.clone(), "a/b".into()).expect_err("name");
+        assert!(
+            matches!(error, WrappedKeyError::InvalidName { .. }),
+            "{error}"
+        );
+        let error =
+            wrapped_key_put_if_absent(keys_dir.clone(), "a.b".into(), vec![1]).expect_err("name");
+        assert!(
+            matches!(error, WrappedKeyError::InvalidName { .. }),
+            "{error}"
+        );
+        let error = wrapped_key_delete(keys_dir.clone(), String::new()).expect_err("name");
+        assert!(
+            matches!(error, WrappedKeyError::InvalidName { .. }),
+            "{error}"
+        );
+        let error =
+            wrapped_key_put_if_absent(keys_dir.clone(), "k1".into(), vec![0; MAX_WRAPPED_LEN + 1])
+                .expect_err("size");
+        assert!(matches!(error, WrappedKeyError::TooLarge { .. }), "{error}");
+        assert_eq!(
+            wrapped_key_get(keys_dir.clone(), "k1".into()).expect("get"),
+            None
+        );
+        assert_eq!(
+            wrapped_key_list(keys_dir).expect("list"),
+            Vec::<String>::new()
+        );
+        assert!(!dir.keys_dir().exists());
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn the_exports_store_read_list_and_delete() {
+        let dir = TempDir::new("exports-write");
+        let keys_dir = dir.keys_dir().to_string_lossy().into_owned();
+        let put = |name: &str, bytes: &[u8]| {
+            wrapped_key_put_if_absent(keys_dir.clone(), name.into(), bytes.to_vec()).expect("put")
+        };
+        assert!(put("k1", b"first"));
+        assert!(!put("k1", b"second"));
+        assert!(put("k2", b""));
+        assert_eq!(
+            wrapped_key_get(keys_dir.clone(), "k1".into()).expect("get"),
+            Some(b"first".to_vec())
+        );
+        assert_eq!(
+            wrapped_key_list(keys_dir.clone()).expect("list"),
+            vec!["k1", "k2"]
+        );
+        assert!(wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete"));
+        assert!(!wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete again"));
+        assert_eq!(wrapped_key_list(keys_dir).expect("list"), vec!["k2"]);
     }
 
     #[cfg_attr(
