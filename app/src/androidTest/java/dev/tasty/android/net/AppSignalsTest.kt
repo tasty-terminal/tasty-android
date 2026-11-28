@@ -1,0 +1,204 @@
+package dev.tasty.android.net
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** Runs the app signals against a test lifecycle and the emulator's real default network. */
+@RunWith(AndroidJUnit4::class)
+class AppSignalsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val scope = CoroutineScope(Dispatchers.Default + Job())
+    private val started = mutableListOf<AppSignals>()
+
+    /** Passes the calls on to the real ConnectivityManager and keeps what was passed. */
+    private class RecordingSource(
+        private val real: DefaultNetworkSource,
+    ) : DefaultNetworkSource {
+        val registered = mutableListOf<ConnectivityManager.NetworkCallback>()
+        val unregistered = mutableListOf<ConnectivityManager.NetworkCallback>()
+
+        override fun register(callback: ConnectivityManager.NetworkCallback) {
+            registered += callback
+            real.register(callback)
+        }
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) {
+            unregistered += callback
+            real.unregister(callback)
+        }
+    }
+
+    /** A source with no network, for the lifecycle checks. */
+    private object NoNetworks : DefaultNetworkSource {
+        override fun register(callback: ConnectivityManager.NetworkCallback) = Unit
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
+    }
+
+    @After
+    fun stopAll() {
+        instrumentation.runOnMainSync { started.forEach { it.stop() } }
+        scope.cancel()
+    }
+
+    private fun collect(signals: AppSignals): LinkedBlockingQueue<AppEvent> {
+        val queue = LinkedBlockingQueue<AppEvent>()
+        val subscribed = CountDownLatch(1)
+        scope.launch { signals.events.onSubscription { subscribed.countDown() }.collect { queue.put(it) } }
+        check(subscribed.await(5, TimeUnit.SECONDS)) { "the collector did not subscribe" }
+        return queue
+    }
+
+    private fun start(signals: AppSignals) {
+        started += signals
+        instrumentation.runOnMainSync { signals.start() }
+    }
+
+    private fun stop(signals: AppSignals) = instrumentation.runOnMainSync { signals.stop() }
+
+    /**
+     * The handle of the default network as the system's own default network callback reports it.
+     * `activeNetwork` is not used: on the API 37 emulator it returned null to this app (which has
+     * no INTERNET permission yet) while the default network callback reported the network.
+     */
+    private fun systemDefaultNetwork(): Long {
+        val handles = LinkedBlockingQueue<Long>()
+        val reference =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = handles.put(network.networkHandle)
+
+                override fun onBlockedStatusChanged(
+                    network: Network,
+                    blocked: Boolean,
+                ) {
+                    Log.i(TAG, "reference network ${network.networkHandle} blocked=$blocked")
+                }
+            }
+        connectivity.registerDefaultNetworkCallback(reference)
+        try {
+            val handle = handles.poll(10, TimeUnit.SECONDS)
+            Log.i(TAG, "reference network $handle activeNetwork=${connectivity.activeNetwork?.networkHandle}")
+            return checkNotNull(handle) { "the emulator has no default network" }
+        } finally {
+            connectivity.unregisterNetworkCallback(reference)
+        }
+    }
+
+    private fun LinkedBlockingQueue<AppEvent>.next(): AppEvent? = poll(10, TimeUnit.SECONDS)
+
+    private fun LinkedBlockingQueue<AppEvent>.none(): AppEvent? = poll(500, TimeUnit.MILLISECONDS)
+
+    @Test
+    fun startAndStopOfTheLifecycleAreForegroundAndBackground() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+        assertNull(events.none())
+
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground, events.next())
+        owner.currentState = Lifecycle.State.CREATED
+        assertEquals(AppEvent.Background, events.next())
+        owner.currentState = Lifecycle.State.RESUMED
+        assertEquals(AppEvent.Foreground, events.next())
+        owner.currentState = Lifecycle.State.CREATED
+        assertEquals(AppEvent.Background, events.next())
+
+        stop(signals)
+        owner.currentState = Lifecycle.State.STARTED
+        assertNull(events.none())
+    }
+
+    @Test
+    fun startingInTheForegroundSendsForegroundAtOnce() {
+        val owner = TestLifecycleOwner(Lifecycle.State.STARTED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+        assertEquals(AppEvent.Foreground, events.next())
+        assertNull(events.none())
+    }
+
+    @Test
+    fun theCurrentNetworkComesFirstAndStopReleasesTheCallback() {
+        val active = systemDefaultNetwork()
+        val source = RecordingSource(ConnectivityDefaultNetworkSource(connectivity))
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, source)
+        val events = collect(signals)
+
+        start(signals)
+        start(signals)
+        assertEquals(1, source.registered.size)
+        val first = events.next()
+        assertTrue("first event $first", first is AppEvent.NetworkChanged)
+        first as AppEvent.NetworkChanged
+        assertEquals(active, first.handle)
+        Log.i(TAG, "first network handle=${first.handle} kind=${first.kind}")
+
+        stop(signals)
+        stop(signals)
+        assertEquals(listOf(source.registered.single()), source.unregistered)
+
+        // A new start reports the network again.
+        start(signals)
+        assertEquals(2, source.registered.size)
+        assertEquals(first, events.next())
+        stop(signals)
+        assertEquals(source.registered, source.unregistered)
+
+        // The system takes at most 100 network requests from one app, so more rounds than that
+        // only pass when every stop really released its callback. Asking the system whether one
+        // callback is still registered gives different answers on different Android versions.
+        repeat(ROUNDS) {
+            start(signals)
+            stop(signals)
+        }
+        assertEquals(2 + ROUNDS, source.registered.size)
+        assertEquals(source.registered, source.unregistered)
+    }
+
+    @Test
+    fun forAppReportsTheCurrentNetwork() {
+        val signals = AppSignals.forApp(context)
+        val events = collect(signals)
+        start(signals)
+        val seen = mutableListOf<AppEvent>()
+        while (seen.none { it is AppEvent.NetworkChanged }) {
+            seen += events.next() ?: break
+        }
+        Log.i(TAG, "forApp events=$seen")
+        val network = seen.filterIsInstance<AppEvent.NetworkChanged>().singleOrNull()
+        assertEquals(systemDefaultNetwork(), network?.handle)
+        stop(signals)
+    }
+
+    private companion object {
+        const val TAG = "AppSignalsTest"
+        const val ROUNDS = 150
+    }
+}
