@@ -78,10 +78,12 @@ impl WrappedKeyDir {
         write::put(&self.dir, name, &path, bytes)
     }
 
-    /// The bytes of the key `name`, or `None` when it has none.
+    /// The bytes of the key `name`, or `None` when it has none. Like [`Self::list`], only a
+    /// regular file is a key: a link, a folder or a FIFO with a key name is an
+    /// [`WrappedKeyFileError::Io`] error and is not read.
     pub(crate) fn get(&self, name: &str) -> Result<Option<Vec<u8>>, WrappedKeyFileError> {
         let path = self.key_path(name)?;
-        let file = match File::open(&path) {
+        let file = match open_regular(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(WrappedKeyFileError::io("open", &path, e)),
@@ -137,6 +139,51 @@ impl WrappedKeyDir {
         let path = self.key_path(name)?;
         write::delete(&self.dir, &path)
     }
+}
+
+/// Opens `path` for reading only if it is a regular file. The open does not follow a link
+/// (`O_NOFOLLOW`) and does not wait on a FIFO (`O_NONBLOCK`); the type is then checked on the
+/// opened handle, so nothing can swap the entry between the check and the read.
+#[cfg(unix)]
+fn open_regular(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| {
+            if e.raw_os_error() == Some(libc::ELOOP) {
+                io::Error::other("it is a symbolic link, not a regular file")
+            } else {
+                e
+            }
+        })?;
+    let file_type = file.metadata()?.file_type();
+    if file_type.is_file() {
+        return Ok(file);
+    }
+    let kind = if file_type.is_dir() {
+        "a folder"
+    } else if file_type.is_fifo() {
+        "a FIFO"
+    } else {
+        "a special file"
+    };
+    Err(io::Error::other(format!(
+        "it is {kind}, not a regular file"
+    )))
+}
+
+/// Opens `path` for reading only if it is a regular file (not a link or a folder). Off Unix the
+/// type is checked before the open; keys are written on Linux and Android only.
+#[cfg(not(unix))]
+fn open_regular(path: &Path) -> io::Result<File> {
+    let file_type = std::fs::symlink_metadata(path)?.file_type();
+    if !file_type.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    File::open(path)
 }
 
 /// Whether `name` is 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
@@ -592,6 +639,49 @@ mod tests {
         assert!(wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete"));
         assert!(!wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete again"));
         assert_eq!(wrapped_key_list(keys_dir).expect("list"), vec!["k2"]);
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "makes links and FIFOs, Linux and Android only"
+    )]
+    #[test]
+    fn get_reads_only_regular_files() {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            use std::os::unix::fs::symlink;
+
+            let dir = TempDir::new("types");
+            // A key outside the folder that a link with a key name points at.
+            let outside = dir.0.join("outside.wrapped");
+            std::fs::write(&outside, b"outside").expect("write");
+            let keys = dir.keys_dir();
+            std::fs::create_dir_all(&keys).expect("create the keys folder");
+            symlink(&outside, keys.join("link.wrapped")).expect("link");
+            std::fs::create_dir(keys.join("folder.wrapped")).expect("folder");
+            let fifo_path = keys.join("fifo.wrapped");
+            let fifo = CString::new(fifo_path.as_os_str().as_bytes()).expect("path");
+            // SAFETY: `fifo` is a NUL-terminated path that lives until the call returns.
+            assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0, "mkfifo");
+            let store = dir.store();
+            let cases = [
+                ("link", "symbolic link"),
+                ("folder", "folder"),
+                ("fifo", "FIFO"),
+            ];
+            for (name, kind) in cases {
+                let error = store.get(name).expect_err(name);
+                assert!(
+                    matches!(error, WrappedKeyFileError::Io { .. }),
+                    "{name}: {error}"
+                );
+                assert!(error.to_string().contains(kind), "{name}: {error}");
+            }
+            assert_eq!(store.list().expect("list"), Vec::<String>::new());
+            assert_eq!(std::fs::read(&outside).expect("read"), b"outside");
+        }
     }
 
     #[cfg_attr(
