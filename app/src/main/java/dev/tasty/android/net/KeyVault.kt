@@ -6,11 +6,13 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.WrappedKeyException
+import dev.tasty.android.core.wrappedKeyCheckName
 import dev.tasty.android.core.wrappedKeyDelete
 import dev.tasty.android.core.wrappedKeyGet
 import dev.tasty.android.core.wrappedKeyList
 import dev.tasty.android.core.wrappedKeyPutIfAbsent
 import java.io.File
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
@@ -68,6 +70,7 @@ class KeyVault(
         name: String,
         secret: ByteArray,
     ): StoreResult {
+        checkName(name)
         if (secret.size > MAX_SECRET_LEN) {
             throw KeyVaultException(
                 KeyVaultException.Kind.TooLarge,
@@ -107,6 +110,7 @@ class KeyVault(
      */
     @WorkerThread
     fun load(name: String): ByteArray? {
+        checkName(name)
         val wrapped = files { wrappedKeyGet(dir.absolutePath, name) } ?: return null
         if (wrapped.size < HEADER_LEN + TAG_LEN ||
             !wrapped.copyOfRange(0, MAGIC.size).contentEquals(MAGIC) ||
@@ -187,7 +191,16 @@ class KeyVault(
      * @throws KeyVaultException when the name is invalid or the file cannot be deleted.
      */
     @WorkerThread
-    fun delete(name: String): Boolean = files { wrappedKeyDelete(dir.absolutePath, name) }
+    fun delete(name: String): Boolean {
+        checkName(name)
+        return files { wrappedKeyDelete(dir.absolutePath, name) }
+    }
+
+    /**
+     * Refuses a bad [name] with the file store's own rule, before anything touches the Keystore:
+     * a bad name must not create the wrapping key, and must not hide behind a Keystore failure.
+     */
+    private fun checkName(name: String) = files { wrappedKeyCheckName(name) }
 
     /**
      * The Keystore key under [alias], created when missing. Creation is serialized in the
@@ -228,6 +241,9 @@ class KeyVault(
         } catch (e: GeneralSecurityException) {
             throw KeyVaultException(KeyVaultException.Kind.Keystore, "Keystore failed: $e", e)
         } catch (e: ProviderException) {
+            throw KeyVaultException(KeyVaultException.Kind.Keystore, "Keystore failed: $e", e)
+        } catch (e: IOException) {
+            // KeyStore.load reports a broken Keystore as an IOException.
             throw KeyVaultException(KeyVaultException.Kind.Keystore, "Keystore failed: $e", e)
         }
 

@@ -192,6 +192,8 @@ class KeyVaultTest {
             assertEquals(name, invalid, kindOf { vault.delete(name) })
         }
         assertFalse(keysDir.exists())
+        // The names were refused before the Keystore was used: the wrapping key was not made.
+        assertFalse(keyStore().containsAlias(alias))
     }
 
     @Test
