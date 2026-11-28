@@ -1,0 +1,317 @@
+package dev.tasty.android.net
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import androidx.annotation.WorkerThread
+import dev.tasty.android.core.WrappedKeyException
+import dev.tasty.android.core.wrappedKeyDelete
+import dev.tasty.android.core.wrappedKeyGet
+import dev.tasty.android.core.wrappedKeyList
+import dev.tasty.android.core.wrappedKeyPutIfAbsent
+import java.io.File
+import java.security.GeneralSecurityException
+import java.security.KeyStore
+import java.security.ProviderException
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * The app's private keys, each wrapped with one Android Keystore AES-256-GCM key and kept as a
+ * file `<name>.wrapped` in [dir]. No plaintext private key file is ever written. The vault does
+ * not read what it wraps: a key locked with a passphrase is wrapped as it is.
+ *
+ * A name is 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
+ *
+ * A wrapped file is, in order:
+ * - the magic `TSKV` (4 bytes) and the format version `1` (1 byte),
+ * - the IV length (1 byte, always 12) and the IV the Keystore chose,
+ * - the AES-GCM ciphertext followed by its 16-byte tag.
+ *
+ * The additional authenticated data is the magic, the version and the UTF-8 name, so a file
+ * copied or renamed to another name does not unwrap.
+ *
+ * The Keystore key under [alias] is created on the first [store] and used from then on. It needs
+ * no user authentication. A file whose Keystore key is gone or no longer unwraps it is reported
+ * with a [KeyVaultException] and kept: the user makes or imports the key again.
+ *
+ * The calls read and write files and use the Keystore, so they must not run on the UI thread.
+ */
+class KeyVault(
+    private val dir: File,
+    private val alias: String = APP_ALIAS,
+) {
+    /** The result of [store]. */
+    enum class StoreResult {
+        /** This call stored the secret. */
+        Inserted,
+
+        /** The name already had a key. It was not changed. */
+        Exists,
+    }
+
+    /**
+     * Wraps [secret] and stores it as [name] unless the name has a key; an existing key is never
+     * replaced. Of several first calls for one name only one gets [StoreResult.Inserted].
+     *
+     * [secret] belongs to the caller and is not cleared; clear it when done with it.
+     *
+     * @throws KeyVaultException when the name is invalid, the secret is longer than
+     *   [MAX_SECRET_LEN], the Keystore fails or the file cannot be written.
+     */
+    @WorkerThread
+    fun store(
+        name: String,
+        secret: ByteArray,
+    ): StoreResult {
+        if (secret.size > MAX_SECRET_LEN) {
+            throw KeyVaultException(
+                KeyVaultException.Kind.TooLarge,
+                "a secret of ${secret.size} bytes is longer than $MAX_SECRET_LEN bytes",
+            )
+        }
+        val cipher = keystoreCall { Cipher.getInstance(TRANSFORMATION) }
+        keystoreCall {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            cipher.updateAAD(aad(name))
+        }
+        val iv = cipher.iv
+        if (iv == null || iv.size != IV_LEN) {
+            throw KeyVaultException(
+                KeyVaultException.Kind.Keystore,
+                "the Keystore chose an IV of ${iv?.size} bytes, not $IV_LEN",
+            )
+        }
+        val ciphertext = keystoreCall { cipher.doFinal(secret) }
+        val wrapped = ByteArray(HEADER_LEN + ciphertext.size)
+        MAGIC.copyInto(wrapped)
+        wrapped[MAGIC.size] = VERSION
+        wrapped[MAGIC.size + 1] = IV_LEN.toByte()
+        iv.copyInto(wrapped, MAGIC.size + 2)
+        ciphertext.copyInto(wrapped, HEADER_LEN)
+        val inserted = files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) }
+        return if (inserted) StoreResult.Inserted else StoreResult.Exists
+    }
+
+    /**
+     * Unwraps the key [name], or returns null when it has none.
+     *
+     * The returned bytes belong to the caller, who should clear them (`fill(0)`) as soon as they
+     * are handed on; [useSecret] does that. The vault keeps no other copy.
+     *
+     * @throws KeyVaultException when the file cannot be read or unwrapped. The file is kept.
+     */
+    @WorkerThread
+    fun load(name: String): ByteArray? {
+        val wrapped = files { wrappedKeyGet(dir.absolutePath, name) } ?: return null
+        if (wrapped.size < HEADER_LEN + TAG_LEN ||
+            !wrapped.copyOfRange(0, MAGIC.size).contentEquals(MAGIC) ||
+            wrapped[MAGIC.size] != VERSION ||
+            wrapped[MAGIC.size + 1].toInt() != IV_LEN
+        ) {
+            throw KeyVaultException(
+                KeyVaultException.Kind.BadFormat,
+                "the wrapped key $name does not have the vault format",
+            )
+        }
+        val key =
+            keystoreCall { keyStore().getKey(alias, null) as SecretKey? }
+                ?: throw KeyVaultException(
+                    KeyVaultException.Kind.KeyMissing,
+                    "the Keystore key $alias that wraps $name is gone",
+                )
+        val cipher = keystoreCall { Cipher.getInstance(TRANSFORMATION) }
+        try {
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                key,
+                GCMParameterSpec(TAG_LEN * 8, wrapped, MAGIC.size + 2, IV_LEN),
+            )
+            cipher.updateAAD(aad(name))
+            return cipher.doFinal(wrapped, HEADER_LEN, wrapped.size - HEADER_LEN)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw KeyVaultException(
+                KeyVaultException.Kind.KeyInvalidated,
+                "the Keystore key $alias that wraps $name is invalidated",
+                e,
+            )
+        } catch (e: AEADBadTagException) {
+            throw KeyVaultException(
+                KeyVaultException.Kind.Unauthentic,
+                "the wrapped key $name does not unwrap: changed, moved from another name or " +
+                    "wrapped by another Keystore key",
+                e,
+            )
+        } catch (e: GeneralSecurityException) {
+            throw KeyVaultException(KeyVaultException.Kind.Keystore, "cannot unwrap $name: $e", e)
+        } catch (e: ProviderException) {
+            throw KeyVaultException(KeyVaultException.Kind.Keystore, "cannot unwrap $name: $e", e)
+        }
+    }
+
+    /**
+     * Unwraps the key [name], passes it to [block] and clears it afterwards, also when [block]
+     * throws. Returns null without calling [block] when the name has no key.
+     *
+     * @throws KeyVaultException as [load] does.
+     */
+    @WorkerThread
+    inline fun <T> useSecret(
+        name: String,
+        block: (ByteArray) -> T,
+    ): T? {
+        val secret = load(name) ?: return null
+        try {
+            return block(secret)
+        } finally {
+            secret.fill(0)
+        }
+    }
+
+    /**
+     * The names of the stored keys, sorted.
+     *
+     * @throws KeyVaultException when the folder cannot be listed.
+     */
+    @WorkerThread
+    fun list(): List<String> = files { wrappedKeyList(dir.absolutePath) }
+
+    /**
+     * Deletes the key [name] and returns whether there was one. The Keystore key stays: it wraps
+     * the other names.
+     *
+     * @throws KeyVaultException when the name is invalid or the file cannot be deleted.
+     */
+    @WorkerThread
+    fun delete(name: String): Boolean = files { wrappedKeyDelete(dir.absolutePath, name) }
+
+    /**
+     * The Keystore key under [alias], created when missing. Creation is serialized in the
+     * process: two calls generating under one alias would each replace the other's key and make
+     * the files wrapped by the first unreadable.
+     */
+    private fun getOrCreateKey(): SecretKey =
+        synchronized(KEY_LOCK) {
+            (keyStore().getKey(alias, null) as SecretKey?) ?: generateKey()
+        }
+
+    private fun generateKey(): SecretKey {
+        val spec =
+            KeyGenParameterSpec
+                .Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(KEY_BITS)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                // The Keystore chooses every IV, so an IV is never reused by mistake.
+                .setRandomizedEncryptionRequired(true)
+                // Not asked at each connection; whether to require it is not decided yet.
+                .setUserAuthenticationRequired(false)
+                // No StrongBox: devices differ in whether they have it and in what it supports,
+                // and a key that only some devices can make would split the behaviour.
+                .build()
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    /** The additional authenticated data of [name]: magic, version and the UTF-8 name. */
+    private fun aad(name: String): ByteArray = MAGIC + VERSION + name.toByteArray(Charsets.UTF_8)
+
+    /** Runs a Keystore call, reporting its failures as [KeyVaultException.Kind.Keystore]. */
+    private inline fun <T> keystoreCall(block: () -> T): T =
+        try {
+            block()
+        } catch (e: GeneralSecurityException) {
+            throw KeyVaultException(KeyVaultException.Kind.Keystore, "Keystore failed: $e", e)
+        } catch (e: ProviderException) {
+            throw KeyVaultException(KeyVaultException.Kind.Keystore, "Keystore failed: $e", e)
+        }
+
+    /** Runs a file store call, reporting its failures as a [KeyVaultException]. */
+    private inline fun <T> files(block: () -> T): T =
+        try {
+            block()
+        } catch (e: WrappedKeyException) {
+            val kind =
+                when (e) {
+                    is WrappedKeyException.InvalidName -> KeyVaultException.Kind.InvalidName
+
+                    is WrappedKeyException.TooLarge -> KeyVaultException.Kind.TooLarge
+
+                    is WrappedKeyException.Io,
+                    is WrappedKeyException.Unsupported,
+                    -> KeyVaultException.Kind.Storage
+                }
+            throw KeyVaultException(kind, e.message ?: e.toString(), e)
+        }
+
+    companion object {
+        /** The folder under [Context.getNoBackupFilesDir] that holds the wrapped keys. */
+        const val DIR_NAME = "keys"
+
+        /** The Keystore alias of the app's wrapping key. */
+        const val APP_ALIAS = "tasty-key-vault"
+
+        /** The longest secret, so the wrapped file stays within the 64 KiB the store takes. */
+        const val MAX_SECRET_LEN = 64 * 1024 - 4 - 1 - 1 - 12 - 16
+
+        private const val KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val KEY_BITS = 256
+        private const val IV_LEN = 12
+        private const val TAG_LEN = 16
+        private const val VERSION: Byte = 1
+        private val MAGIC = "TSKV".toByteArray(Charsets.US_ASCII)
+        private val HEADER_LEN = MAGIC.size + 1 + 1 + IV_LEN
+        private val KEY_LOCK = Any()
+
+        private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+
+        /**
+         * The wrapped keys of this app install, under the no-backup files folder, so they are
+         * never part of a cloud backup or a device transfer (the Keystore key would not travel
+         * with them anyway).
+         */
+        fun forApp(context: Context): KeyVault = KeyVault(File(context.noBackupFilesDir, DIR_NAME))
+    }
+}
+
+/** Why the [KeyVault] failed. Branch on [kind]. */
+class KeyVaultException(
+    val kind: Kind,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+    enum class Kind {
+        /** The name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`. */
+        InvalidName,
+
+        /** The secret, or the stored file, is too long. */
+        TooLarge,
+
+        /** The file does not start with the vault header. It was kept. */
+        BadFormat,
+
+        /** The Keystore key that wraps the file is gone. The file was kept. */
+        KeyMissing,
+
+        /** The Keystore key that wraps the file was invalidated. The file was kept. */
+        KeyInvalidated,
+
+        /**
+         * The file does not unwrap: it was changed, moved from another name, or wrapped by a
+         * Keystore key that has since been replaced. The file was kept.
+         */
+        Unauthentic,
+
+        /** Another Keystore failure. */
+        Keystore,
+
+        /** The file could not be read, written, listed or deleted. */
+        Storage,
+    }
+}
