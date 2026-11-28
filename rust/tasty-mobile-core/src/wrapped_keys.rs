@@ -73,7 +73,9 @@ impl WrappedKeyDir {
     ) -> Result<PutOutcome, WrappedKeyFileError> {
         let path = self.key_path(name)?;
         if bytes.len() > MAX_WRAPPED_LEN {
-            return Err(WrappedKeyFileError::TooLarge { len: bytes.len() });
+            return Err(WrappedKeyFileError::TooLarge {
+                len: Some(bytes.len()),
+            });
         }
         write::put(&self.dir, name, &path, bytes)
     }
@@ -94,7 +96,7 @@ impl WrappedKeyDir {
             .read_to_end(&mut bytes)
             .map_err(|e| WrappedKeyFileError::io("read", &path, e))?;
         if bytes.len() > MAX_WRAPPED_LEN {
-            return Err(WrappedKeyFileError::TooLarge { len: bytes.len() });
+            return Err(WrappedKeyFileError::TooLarge { len: None });
         }
         Ok(Some(bytes))
     }
@@ -199,8 +201,9 @@ fn is_valid_name(name: &str) -> bool {
 pub(crate) enum WrappedKeyFileError {
     /// The key name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
     InvalidName { name: String },
-    /// The bytes to store, or the file read, are longer than [`MAX_WRAPPED_LEN`].
-    TooLarge { len: usize },
+    /// The bytes to store (`len` is their length), or the file read (`len` is `None`: only the
+    /// first bytes past the limit were read), are longer than [`MAX_WRAPPED_LEN`].
+    TooLarge { len: Option<usize> },
     /// A file system call failed.
     Io {
         op: &'static str,
@@ -229,9 +232,13 @@ impl fmt::Display for WrappedKeyFileError {
                 f,
                 "key name {name:?} is not 1 to {MAX_NAME_LEN} of A-Z, a-z, 0-9, _ and -"
             ),
-            Self::TooLarge { len } => write!(
+            Self::TooLarge { len: Some(len) } => write!(
                 f,
-                "a wrapped key of {len} bytes or more is longer than {MAX_WRAPPED_LEN} bytes"
+                "the {len} bytes to store are more than the limit of {MAX_WRAPPED_LEN} bytes"
+            ),
+            Self::TooLarge { len: None } => write!(
+                f,
+                "the stored file is more than the limit of {MAX_WRAPPED_LEN} bytes"
             ),
             Self::Io { op, path, source } => {
                 write!(f, "cannot {op} {}: {source}", path.display())
@@ -519,14 +526,20 @@ mod tests {
             matches!(error, WrappedKeyFileError::TooLarge { .. }),
             "{error}"
         );
+        // The message gives the exact length of the bytes to store.
+        assert!(
+            error.to_string().contains("65537 bytes to store"),
+            "{error}"
+        );
         assert!(!dir.keys_dir().exists());
         // A file over the limit put there by something else is refused on read and kept.
         let path = write_raw(&dir, "k2.wrapped", &vec![7; MAX_WRAPPED_LEN + 1]);
         let error = store.get("k2").expect_err("too large");
         assert!(
-            matches!(error, WrappedKeyFileError::TooLarge { .. }),
+            matches!(error, WrappedKeyFileError::TooLarge { len: None }),
             "{error}"
         );
+        assert!(error.to_string().contains("stored file"), "{error}");
         assert!(path.exists());
     }
 
