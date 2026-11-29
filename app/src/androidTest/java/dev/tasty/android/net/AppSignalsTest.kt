@@ -33,7 +33,7 @@ class AppSignalsTest {
     private val scope = CoroutineScope(Dispatchers.Default + Job())
     private val started = mutableListOf<AppSignals>()
 
-    /** Passes the calls on to the real ConnectivityManager and keeps what was passed. */
+    /** Passes the calls on to the real ConnectivityManager and keeps what was registered. */
     private class RecordingSource(
         private val real: DefaultNetworkSource,
     ) : DefaultNetworkSource {
@@ -41,8 +41,8 @@ class AppSignalsTest {
         val unregistered = mutableListOf<ConnectivityManager.NetworkCallback>()
 
         override fun register(callback: ConnectivityManager.NetworkCallback) {
-            registered += callback
             real.register(callback)
+            registered += callback
         }
 
         override fun unregister(callback: ConnectivityManager.NetworkCallback) {
@@ -194,12 +194,32 @@ class AppSignalsTest {
         // sources), so more rounds than that fail when stop leaves enough callbacks registered to
         // reach the limit. A few leaked callbacks would still pass. Asking the system whether one
         // callback is still registered gives different answers on different Android versions.
+        // The system counts a release only later, so a quick round can meet the limit for a
+        // moment: start then throws, and is tried again until LIMIT_WAIT_MS has passed. Leaked
+        // callbacks are never counted out, so a leak still fails.
+        var retries = 0
         repeat(ROUNDS) {
-            start(signals)
+            retries += startWaitingForTheLimit(signals)
             stop(signals)
         }
+        Log.i(TAG, "rounds=$ROUNDS retries over the request limit=$retries")
         assertEquals(2 + ROUNDS, source.registered.size)
         assertEquals(source.registered, source.unregistered)
+    }
+
+    /** Starts [signals], trying again while the system refuses the registration; returns the retries. */
+    private fun startWaitingForTheLimit(signals: AppSignals): Int {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LIMIT_WAIT_MS)
+        var retries = 0
+        while (true) {
+            var thrown: Throwable? = null
+            instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+            val error = thrown ?: return retries
+            // The system's exception for the limit is not in the public SDK, so it is told by name.
+            if (error.javaClass.simpleName != "TooManyRequestsException" || System.nanoTime() > deadline) throw error
+            retries++
+            Thread.sleep(20)
+        }
     }
 
     @Test
@@ -248,5 +268,6 @@ class AppSignalsTest {
     private companion object {
         const val TAG = "AppSignalsTest"
         const val ROUNDS = 150
+        const val LIMIT_WAIT_MS = 5_000L
     }
 }
