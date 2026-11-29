@@ -58,6 +58,25 @@ class AppSignalsTest {
         override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
     }
 
+    /** Fails the first registration, as the system does over its request limit, then passes on. */
+    private class FailingOnceSource(
+        private val real: DefaultNetworkSource,
+    ) : DefaultNetworkSource {
+        val attempts = mutableListOf<ConnectivityManager.NetworkCallback>()
+        val unregistered = mutableListOf<ConnectivityManager.NetworkCallback>()
+
+        override fun register(callback: ConnectivityManager.NetworkCallback) {
+            attempts += callback
+            if (attempts.size == 1) throw IllegalStateException("refused for the test")
+            real.register(callback)
+        }
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) {
+            unregistered += callback
+            real.unregister(callback)
+        }
+    }
+
     @After
     fun stopAll() {
         instrumentation.runOnMainSync { started.forEach { it.stop() } }
@@ -171,8 +190,9 @@ class AppSignalsTest {
         stop(signals)
         assertEquals(source.registered, source.unregistered)
 
-        // The system takes at most 100 network requests from one app, so more rounds than that
-        // only pass when every stop really released its callback. Asking the system whether one
+        // The system takes a limited number of network requests from one app (100 in the Android
+        // sources), so more rounds than that fail when stop leaves enough callbacks registered to
+        // reach the limit. A few leaked callbacks would still pass. Asking the system whether one
         // callback is still registered gives different answers on different Android versions.
         repeat(ROUNDS) {
             start(signals)
@@ -180,6 +200,34 @@ class AppSignalsTest {
         }
         assertEquals(2 + ROUNDS, source.registered.size)
         assertEquals(source.registered, source.unregistered)
+    }
+
+    @Test
+    fun aFailedRegistrationLeavesTheSignalsStopped() {
+        val source = FailingOnceSource(ConnectivityDefaultNetworkSource(connectivity))
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, source)
+        val events = collect(signals)
+        started += signals
+
+        var thrown: Throwable? = null
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertTrue("start threw $thrown", thrown is IllegalStateException)
+        // Not started: the lifecycle has no observer and stop has nothing to release.
+        owner.currentState = Lifecycle.State.STARTED
+        assertNull(events.none())
+        stop(signals)
+        assertEquals(emptyList<ConnectivityManager.NetworkCallback>(), source.unregistered)
+
+        // The next start registers again and reports.
+        start(signals)
+        assertEquals(2, source.attempts.size)
+        // The lifecycle is already started, so Foreground comes too; the order of the two can vary.
+        val seen = listOf(events.next(), events.next())
+        assertTrue("events $seen", AppEvent.Foreground in seen)
+        assertEquals(systemDefaultNetwork(), seen.filterIsInstance<AppEvent.NetworkChanged>().single().handle)
+        stop(signals)
+        assertEquals(listOf(source.attempts[1]), source.unregistered)
     }
 
     @Test
