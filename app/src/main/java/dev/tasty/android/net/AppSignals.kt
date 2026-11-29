@@ -115,15 +115,33 @@ class AppSignals internal constructor(
             }
         }
 
-    /** Starts reporting. Calling it again while started does nothing. */
+    /**
+     * Starts reporting. Calling it again while started does nothing. When the network callback
+     * cannot be registered (for example over the system's limit of network requests per app), the
+     * exception reaches the caller and the signals stay stopped, so a later call can try again.
+     */
     @MainThread
     fun start() {
         synchronized(lock) {
             if (callback != null) return
             val cb = DefaultCallback()
+            // Set before registering so that a first call that comes on the system thread while
+            // register runs is kept: it waits for the lock and then sees cb as the current callback.
             callback = cb
-            networks.register(cb)
-            lifecycle.addObserver(observer)
+            try {
+                networks.register(cb)
+            } catch (e: Throwable) {
+                callback = null
+                throw e
+            }
+            try {
+                lifecycle.addObserver(observer)
+            } catch (e: Throwable) {
+                // The lifecycle refuses observers off the main thread.
+                networks.unregister(cb)
+                callback = null
+                throw e
+            }
         }
     }
 
