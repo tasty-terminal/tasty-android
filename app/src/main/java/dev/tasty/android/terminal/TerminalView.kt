@@ -47,19 +47,24 @@ class TerminalView(
 
     /**
      * True while a page covers the terminal. The view then gives up the focus, closes the soft
-     * keyboard, and sends no key or keyboard input to the shell.
+     * keyboard, drops its keyboard connection, and sends no key or keyboard input to the shell.
+     * Without dropping the connection, a hardware key would still reach the keyboard app through
+     * it, and the keyboard app would show itself again over the page.
      */
     var covered: Boolean = false
         set(value) {
             if (field == value) return
             field = value
             composing = ""
-            if (value) {
-                val keyboard = context.getSystemService(InputMethodManager::class.java)
-                windowToken?.let { keyboard?.hideSoftInputFromWindow(it, 0) }
-            }
+            val keyboard = context.getSystemService(InputMethodManager::class.java)
+            if (value) windowToken?.let { keyboard?.hideSoftInputFromWindow(it, 0) }
             isFocusable = !value
             isFocusableInTouchMode = !value
+            if (value) {
+                clearFocus()
+                // covered is already true here, so the restart finds no text editor and leaves no connection.
+                keyboard?.restartInput(this)
+            }
         }
 
     private val textPaint =
@@ -310,9 +315,10 @@ class TerminalView(
         return true
     }
 
-    override fun onCheckIsTextEditor(): Boolean = true
+    override fun onCheckIsTextEditor(): Boolean = !covered
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (covered) return null
         // A visible-password field keeps the keyboard from autocorrecting or predicting words.
         outAttrs.inputType =
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
