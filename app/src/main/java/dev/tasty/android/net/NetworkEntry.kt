@@ -2,10 +2,12 @@ package dev.tasty.android.net
 
 import android.content.Context
 import androidx.annotation.WorkerThread
+import dev.tasty.android.core.filePeerKeyStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.TastyNet
 import uniffi.tasty_net.TastyNetConfig
@@ -13,14 +15,17 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * The entry object of the Tasty network library ([TastyNet]) over one key folder. Making it makes
- * or reads the device key in that folder.
+ * The entry object of the Tasty network library ([TastyNet]) over one key folder, with the app's
+ * file peer key store in the folder's [PEERS_DIR_NAME] folder as its trust store. Making it makes
+ * or reads the device key in the key folder. The handshakes of [net] check and record peers in
+ * [peerStore]; the app reads records for display through the same object.
  *
  * The library wants one [TastyNet] per app process, so the app takes its entry from [forApp].
  * Tests open entries over their own folders with [open].
  */
 class NetworkEntry private constructor(
     val net: TastyNet,
+    val peerStore: PeerKeyStore,
 ) : AutoCloseable {
     /** Frees the library object. The app's entry from [forApp] lives as long as the process. */
     override fun close() = net.close()
@@ -38,7 +43,10 @@ class NetworkEntry private constructor(
          * @throws SetupFailure when the device key cannot be made or read.
          */
         @WorkerThread
-        fun open(keyDir: File): NetworkEntry = NetworkEntry(TastyNet(config(keyDir), null))
+        fun open(keyDir: File): NetworkEntry {
+            val store = filePeerKeyStore(File(keyDir, PEERS_DIR_NAME).absolutePath)
+            return NetworkEntry(TastyNet(config(keyDir), store), store)
+        }
 
         /**
          * The entry of this app process over the key folder of [DeviceIdentity.KEY_DIR_NAME] under the
@@ -82,6 +90,9 @@ class NetworkEntry private constructor(
             random.nextBytes(bytes)
             return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
         }
+
+        /** The folder under the key folder that holds one record per peer. */
+        const val PEERS_DIR_NAME = "peers"
 
         private const val INSTANCE_ID_BYTES = 16
     }
