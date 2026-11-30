@@ -1,0 +1,300 @@
+package dev.tasty.android.net
+
+import androidx.annotation.WorkerThread
+import dev.tasty.android.core.AliasDestinationProblem
+import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.TastyDiscovery
+import dev.tasty.android.core.sshAliasDestinationProblem
+import dev.tasty.android.core.tastyDiscoveryResolved
+import dev.tasty.android.net.SshTargetException.Kind
+import uniffi.tasty_net.KeyFingerprintRecord
+import uniffi.tasty_net.MemoryKeyFailure
+import uniffi.tasty_net.PortDiscoveryInput
+import uniffi.tasty_net.PortModeKind
+import uniffi.tasty_net.SshKey
+import uniffi.tasty_net.SshTargetFailure
+import uniffi.tasty_net.SshTargetInput
+import uniffi.tasty_net.TastyNet
+
+/**
+ * Registers the SSH profiles as SSH targets of the library ([TastyNet.setSshTarget]), each under
+ * its Host alias, with the alias as the destination (so `ssh/config` decides user, host and port),
+ * the profile's port discovery with the Tasty defaults filled in, and its [KeyVault] keys in
+ * memory. Every call that opens an SSH connection calls [ensure] first.
+ *
+ * Reuse and invalidation:
+ * - A registration is kept for the process and reused while its profile (alias, key names,
+ *   discovery) and the change count of each of its keys ([KeyVault.generation]) are the same.
+ *   It is not dropped in the background.
+ * - When the vault inserts or deletes a key under a name, the registrations that use the name
+ *   are removed in the vault's change lock, so an open that starts after the change registers
+ *   again. An attempt that already holds the old registration can still finish with the old key.
+ * - New keys are made outside the lock (a passphrase may be asked meanwhile). Then, in the lock,
+ *   the profile is read again and compared with the one the keys were made from, with the change
+ *   counts; when anything changed, the made keys are closed and the work starts over, so a key
+ *   deleted meanwhile is never registered.
+ * - A profile that keeps its alias is replaced in one [TastyNet.setSshTarget]; when making its
+ *   keys fails, the old registration stays. A renamed profile's old alias is removed. [forget]
+ *   removes a profile that is gone.
+ *
+ * The key copies: each key is read from the key store, checked and decoded as UTF-8 text, and
+ * handed to the library as a string. The bindings pass the string to the library without another
+ * copy on the Rust side, and the library wipes what it receives; libraries it uses to parse the
+ * key may keep copies of their own. The byte array from the key store is wiped when the read ends.
+ * The decoded string, a typed passphrase and the UTF-8 buffer the bindings make from them stay on
+ * the Java heap until they are collected and cannot be wiped, so this class keeps no reference to
+ * them after the key is made.
+ *
+ * The `SshKey` handles this class makes are closed exactly once on every way out; the
+ * registration keeps its own reference to each key. The calls block on the key store and the
+ * library, so they must not run on the UI thread.
+ */
+class SshTargets internal constructor(
+    private val net: TastyNet,
+    private val vault: KeyVault,
+    private val profiles: SshProfiles,
+    private val keyMaker: KeyMaker,
+) {
+    constructor(net: TastyNet, vault: KeyVault, profiles: SshProfiles) :
+        this(net, vault, profiles, KeyMaker.LIBRARY)
+
+    /** Makes and closes the library's key objects; tests count them. */
+    internal interface KeyMaker {
+        fun make(text: String): SshKey
+
+        fun makeEncrypted(
+            text: String,
+            passphrase: String,
+        ): SshKey
+
+        fun close(key: SshKey)
+
+        companion object {
+            val LIBRARY =
+                object : KeyMaker {
+                    override fun make(text: String) = SshKey(text)
+
+                    override fun makeEncrypted(
+                        text: String,
+                        passphrase: String,
+                    ) = SshKey.newEncrypted(text, passphrase)
+
+                    override fun close(key: SshKey) = key.close()
+                }
+        }
+    }
+
+    /** What a registration was made from. Holds no key material. */
+    private data class Stamp(
+        val alias: String,
+        val keyNames: List<String>,
+        val discovery: TastyDiscovery,
+        val generations: List<Long>,
+    )
+
+    /** The registration of each profile ID, read and written in the vault's change lock. */
+    private val registered = HashMap<String, Stamp>()
+
+    private val onKeyChange: (String) -> Unit = { name ->
+        // Called in the vault's change lock.
+        val gone = registered.filterValues { name in it.keyNames }
+        for ((id, stamp) in gone) {
+            net.removeSshTarget(stamp.alias)
+            registered.remove(id)
+        }
+    }
+
+    init {
+        vault.addChangeListener(onKeyChange)
+    }
+
+    /** Stops following the key store. The registrations stay in the library. */
+    fun close() = vault.removeChangeListener(onKeyChange)
+
+    /**
+     * Registers [profile] unless its registration is still current, and returns the fingerprints
+     * of its keys (empty when reused). When the stored profile changed meanwhile, the stored one is
+     * registered; when it was removed, nothing is. [passphrase] is asked for a key that is locked with one; it
+     * returns the typed characters, which are cleared once used, or null to give up.
+     *
+     * @throws SshTargetException for the alias, a key, a profile that was removed or keeps
+     *   changing, or the library's refusal. A failure leaves the profile's old registration as it is.
+     */
+    @WorkerThread
+    fun ensure(
+        profile: SshProfile,
+        passphrase: (keyName: String) -> CharArray? = { null },
+    ): List<KeyFingerprintRecord> {
+        var current = profile
+        repeat(MAX_TRIES) {
+            sshAliasDestinationProblem(current.alias)?.let { problem ->
+                throw SshTargetException(Kind.AliasNotDestination, current.alias, aliasProblem = problem)
+            }
+            val stamp =
+                vault.withChangeLock {
+                    stampOf(current).takeUnless { registered[current.id] == it }
+                } ?: return emptyList()
+            val keys = mutableListOf<SshKey>()
+            try {
+                for (name in current.keyNames) keys += makeKey(name, passphrase)
+                // The profile file is read outside the change lock; the key counts are compared in it.
+                val now = profiles.get(current.id) ?: throw SshTargetException(Kind.Changed, current.alias)
+                if (now == current) {
+                    val fingerprints =
+                        vault.withChangeLock {
+                            if (stampOf(current) == stamp) register(current, stamp, keys) else null
+                        }
+                    if (fingerprints != null) return fingerprints
+                }
+                current = now
+            } finally {
+                keys.forEach(keyMaker::close)
+            }
+        }
+        throw SshTargetException(Kind.Changed, current.alias)
+    }
+
+    /** Removes the registration of the profile [profileId]; true when there was one. */
+    fun forget(profileId: String): Boolean =
+        vault.withChangeLock {
+            val stamp = registered.remove(profileId) ?: return@withChangeLock false
+            net.removeSshTarget(stamp.alias)
+        }
+
+    /** Registers [keys] for [profile] in the change lock; the caller closes its handles after. */
+    private fun register(
+        profile: SshProfile,
+        stamp: Stamp,
+        keys: List<SshKey>,
+    ): List<KeyFingerprintRecord> {
+        val discovery = tastyDiscoveryResolved(profile.discovery)
+        val input =
+            SshTargetInput(
+                destination = profile.alias,
+                port = null,
+                identityFile = null,
+                options = emptyList(),
+                discovery =
+                    PortDiscoveryInput(
+                        mode = PortModeKind.AUTO,
+                        remoteProgram = discovery.remoteProgram,
+                        remoteArgs = discovery.remoteArgs,
+                        dataDir = discovery.dataDir,
+                        portFile = discovery.portFile,
+                        explicitPortFile = discovery.explicitPortFile,
+                    ),
+                keys = keys,
+            )
+        // The record is not closed: that would close the keys, which the caller closes once.
+        val fingerprints =
+            try {
+                net.setSshTarget(profile.alias, input)
+            } catch (e: SshTargetFailure) {
+                throw SshTargetException(Kind.Refused, profile.alias, cause = e)
+            }
+        val before = registered.put(profile.id, stamp)
+        if (before != null && before.alias != profile.alias) net.removeSshTarget(before.alias)
+        return fingerprints
+    }
+
+    private fun stampOf(profile: SshProfile) =
+        Stamp(profile.alias, profile.keyNames, profile.discovery, profile.keyNames.map(vault::generation))
+
+    /** Makes the key [name]: without a passphrase first, then with one when it is locked. */
+    private fun makeKey(
+        name: String,
+        passphrase: (String) -> CharArray?,
+    ): SshKey {
+        try {
+            return readKey(name) { keyMaker.make(it) }
+        } catch (e: MemoryKeyFailure.PassphraseRequired) {
+            val typed = passphrase(name) ?: throw SshTargetException(Kind.PassphraseRequired, name, cause = e)
+            try {
+                val text = String(typed)
+                return readKey(name) { keyMaker.makeEncrypted(it, text) }
+            } catch (again: MemoryKeyFailure.PassphraseRequired) {
+                throw SshTargetException(Kind.PassphraseRequired, name, cause = again)
+            } finally {
+                typed.fill('\u0000')
+            }
+        }
+    }
+
+    /** Reads the key [name] as text in the key store's read and hands it to [make]. */
+    private fun readKey(
+        name: String,
+        make: (String) -> SshKey,
+    ): SshKey {
+        val key =
+            try {
+                vault.useSecret(name) { bytes ->
+                    if (!SshKeys.isUtf8(bytes)) {
+                        throw SshTargetException(Kind.KeyUnreadable, name)
+                    }
+                    make(String(bytes, Charsets.UTF_8))
+                }
+            } catch (e: MemoryKeyFailure) {
+                if (e is MemoryKeyFailure.PassphraseRequired) throw e
+                val kind =
+                    when (e) {
+                        is MemoryKeyFailure.PassphraseRequired -> Kind.PassphraseRequired
+                        is MemoryKeyFailure.WrongPassphrase -> Kind.WrongPassphrase
+                        is MemoryKeyFailure.Unsupported -> Kind.KeyUnsupported
+                        is MemoryKeyFailure.NotText, is MemoryKeyFailure.Unreadable -> Kind.KeyUnreadable
+                        is MemoryKeyFailure.Other -> Kind.KeyFailed
+                    }
+                throw SshTargetException(kind, name, cause = e)
+            } catch (e: KeyVaultException) {
+                throw SshTargetException(Kind.KeyStore, name, cause = e)
+            }
+        return key ?: throw SshTargetException(Kind.KeyMissing, name)
+    }
+
+    companion object {
+        /** How many times [ensure] starts over when the profile or its keys change meanwhile. */
+        const val MAX_TRIES = 3
+    }
+}
+
+/**
+ * Why [SshTargets.ensure] did not register a profile. [subject] is the alias or the key name the
+ * kind is about. No message carries key material or a passphrase.
+ */
+class SshTargetException(
+    val kind: Kind,
+    val subject: String,
+    val aliasProblem: AliasDestinationProblem? = null,
+    cause: Throwable? = null,
+) : Exception("${kind.name}: $subject", cause) {
+    enum class Kind {
+        /** The alias reads as another destination ([aliasProblem]); it cannot be an SSH target. */
+        AliasNotDestination,
+
+        /** The key store has no key under the name. */
+        KeyMissing,
+
+        /** The key store failed to read the key (see the cause). */
+        KeyStore,
+
+        /** The stored key is not UTF-8 text or not a key the library reads. */
+        KeyUnreadable,
+
+        /** A key format the library does not take. */
+        KeyUnsupported,
+
+        /** The key is locked and no passphrase was given. */
+        PassphraseRequired,
+
+        /** The passphrase does not open the key. */
+        WrongPassphrase,
+
+        /** Another failure of the library's key reading. */
+        KeyFailed,
+
+        /** The profile or its keys kept changing while the keys were made. */
+        Changed,
+
+        /** The library refused the target (see the cause). */
+        Refused,
+    }
+}

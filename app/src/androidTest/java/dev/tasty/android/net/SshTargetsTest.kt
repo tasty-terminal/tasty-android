@@ -1,0 +1,395 @@
+package dev.tasty.android.net
+
+import android.util.Base64
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.AliasDestinationProblem
+import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.TastyDiscovery
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.tasty_net.PortDiscoveryInput
+import uniffi.tasty_net.PortModeKind
+import uniffi.tasty_net.SshKey
+import java.io.File
+import java.lang.reflect.Modifier
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.IdentityHashMap
+
+/**
+ * Registers SSH profiles with the library through [SshTargets] on a device: the target values,
+ * the keys in memory, the reuse and the invalidation. Each test uses its own folders and Keystore
+ * alias and removes only them.
+ */
+@RunWith(AndroidJUnit4::class)
+class SshTargetsTest {
+    private lateinit var parent: File
+    private lateinit var alias: String
+    private lateinit var entry: NetworkEntry
+    private lateinit var vault: KeyVault
+    private lateinit var keys: SshKeys
+    private lateinit var profiles: SshProfiles
+    private lateinit var maker: CountingMaker
+    private lateinit var targets: SshTargets
+
+    /** Makes keys with the library and records each handle made and closed. */
+    private class CountingMaker : SshTargets.KeyMaker {
+        val made = mutableListOf<SshKey>()
+        val closed = mutableListOf<SshKey>()
+
+        override fun make(text: String) =
+            SshTargets.KeyMaker.LIBRARY
+                .make(text)
+                .also { made += it }
+
+        override fun makeEncrypted(
+            text: String,
+            passphrase: String,
+        ) = SshTargets.KeyMaker.LIBRARY
+            .makeEncrypted(text, passphrase)
+            .also { made += it }
+
+        override fun close(key: SshKey) {
+            closed += key
+            key.close()
+        }
+
+        /** Every handle made was closed exactly once. */
+        fun checkClosed() {
+            val made = IdentityHashMap<SshKey, Int>().apply { made.forEach { put(it, 0) } }
+            for (key in closed) made[key] = (made[key] ?: error("closed a handle not made here")) + 1
+            assertTrue("closes: ${made.values}", made.values.all { it == 1 })
+        }
+    }
+
+    @Before
+    fun makeFolders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        parent = File(context.cacheDir, "tasty-sshtargets-test-${System.nanoTime()}")
+        check(parent.mkdirs()) { "cannot create $parent" }
+        alias = "tasty-key-vault-test-${System.nanoTime()}"
+        check(alias != KeyVault.APP_ALIAS)
+        entry = NetworkEntry.open(File(parent, DeviceIdentity.KEY_DIR_NAME))
+        vault = KeyVault(File(parent, KeyVault.DIR_NAME), alias)
+        keys = SshKeys(vault, entry.sshFolder)
+        profiles = SshProfiles(File(parent, SshProfiles.DIR_NAME))
+        maker = CountingMaker()
+        targets = SshTargets(entry.net, vault, profiles, maker)
+    }
+
+    @After
+    fun removeFoldersAndAlias() {
+        targets.close()
+        entry.close()
+        parent.deleteRecursively()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
+    }
+
+    /** The OpenSSH fingerprint of a public key line: SHA-256 of the key blob, unpadded base64. */
+    private fun fingerprintOf(line: String): String {
+        val blob = Base64.decode(line.split(' ')[1], Base64.DEFAULT)
+        val digest = MessageDigest.getInstance("SHA-256").digest(blob)
+        return "SHA256:" + Base64.encodeToString(digest, Base64.NO_PADDING or Base64.NO_WRAP)
+    }
+
+    private fun registered() = entry.net.sshTargets().associateBy { it.alias }
+
+    private fun registeredKeys(alias: String) = registered().getValue(alias).keys.map { it.fingerprint }
+
+    private fun failure(block: () -> Unit) = assertThrows(SshTargetException::class.java, block)
+
+    @Test
+    fun aProfileIsRegisteredUnderItsAliasWithTheDefaultsAndItsKey() {
+        val line = keys.make("k", "phone key").publicLine!!
+        val profile = profiles.add("box", listOf("k"))
+        val fingerprints = targets.ensure(profile)
+        Log.i(TAG, "registered: $fingerprints")
+        assertEquals(listOf(fingerprintOf(line)), fingerprints.map { it.fingerprint })
+        assertEquals("ssh-ed25519", fingerprints.single().keyType)
+
+        val record = registered().getValue("box")
+        assertEquals("box", record.destination)
+        assertNull(record.port)
+        assertNull(record.identityFile)
+        assertEquals(emptyList<String>(), record.options)
+        assertEquals(
+            PortDiscoveryInput(PortModeKind.AUTO, "tasty", listOf("port"), ".tasty", "tasty.port", null),
+            record.discovery,
+        )
+        assertEquals(listOf(fingerprintOf(line)), record.keys.map { it.fingerprint })
+        assertEquals(1, maker.made.size)
+        maker.checkClosed()
+
+        // Reused while nothing changed.
+        assertEquals(emptyList<Any>(), targets.ensure(profile))
+        assertEquals(1, maker.made.size)
+        assertEquals(listOf("box"), registered().keys.toList())
+    }
+
+    @Test
+    fun theProfilesDiscoveryValuesAreKeptAndTheMissingOnesFilled() {
+        val discovery = TastyDiscovery("/opt/tasty/bin/tasty", listOf("port", ""), null, "p.port", null)
+        val profile = profiles.add("box", emptyList(), discovery)
+        targets.ensure(profile)
+        assertEquals(
+            PortDiscoveryInput(PortModeKind.AUTO, "/opt/tasty/bin/tasty", listOf("port", ""), ".tasty", "p.port", null),
+            registered().getValue("box").discovery,
+        )
+        assertEquals(emptyList<String>(), registered().getValue("box").keys)
+    }
+
+    @Test
+    fun aLockedKeyKeepsTheOldRegistrationUntilItsPassphraseOpensIt() {
+        val plain = keys.make("k", "plain").publicLine!!
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val first = profiles.add("box", listOf("k"))
+        targets.ensure(first)
+        val second = first.copy(keyNames = listOf("locked"))
+        check(profiles.update(second))
+
+        val noAnswer = failure { targets.ensure(second) }
+        assertEquals(SshTargetException.Kind.PassphraseRequired, noAnswer.kind)
+        assertEquals("locked", noAnswer.subject)
+        assertEquals(listOf(fingerprintOf(plain)), registeredKeys("box"))
+
+        val wrong = "not it".toCharArray()
+        val wrongFailure = failure { targets.ensure(second) { wrong } }
+        assertEquals(SshTargetException.Kind.WrongPassphrase, wrongFailure.kind)
+        assertTrue(wrong.all { it == '\u0000' })
+        assertEquals(listOf(fingerprintOf(plain)), registeredKeys("box"))
+
+        val right = "test passphrase".toCharArray()
+        val asked = mutableListOf<String>()
+        val fingerprints =
+            targets.ensure(second) {
+                asked += it
+                right
+            }
+        assertEquals(listOf("locked"), asked)
+        assertTrue(right.all { it == '\u0000' })
+        assertEquals(listOf(fingerprintOf(SshKeyFixtures.OPENSSH_LOCKED_PUB)), fingerprints.map { it.fingerprint })
+        assertEquals(fingerprints.map { it.fingerprint }, registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aMissingKeyOrStoredBytesThatAreNotTextAreRefused() {
+        val missing = profiles.add("missing", listOf("none"))
+        val gone = failure { targets.ensure(missing) }
+        assertEquals(SshTargetException.Kind.KeyMissing, gone.kind)
+        assertEquals("none", gone.subject)
+
+        check(vault.store("bad", byteArrayOf(-1, -2, 'a'.code.toByte())) == KeyVault.StoreResult.Inserted)
+        val bad = profiles.add("bad", listOf("bad"))
+        assertEquals(SshTargetException.Kind.KeyUnreadable, failure { targets.ensure(bad) }.kind)
+
+        check(vault.store("text", "not a key".toByteArray()) == KeyVault.StoreResult.Inserted)
+        val text = profiles.add("text", listOf("text"))
+        val unreadable = failure { targets.ensure(text) }
+        Log.i(TAG, "not a key: ${unreadable.kind} ${unreadable.cause}")
+        assertEquals(SshTargetException.Kind.KeyUnreadable, unreadable.kind)
+
+        assertEquals(emptyMap<String, Any>(), registered())
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aProfileWithSeveralKeysClosesEveryHandleAlsoWhenALaterKeyFails() {
+        keys.make("a", "a")
+        keys.make("b", "b")
+        val profile = profiles.add("box", listOf("a", "b", "none"))
+        assertEquals(SshTargetException.Kind.KeyMissing, failure { targets.ensure(profile) }.kind)
+        assertEquals(2, maker.made.size)
+        maker.checkClosed()
+
+        val two = profile.copy(keyNames = listOf("a", "b"))
+        check(profiles.update(two))
+        assertEquals(2, targets.ensure(two).size)
+        assertEquals(4, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aChangedKeyDropsTheRegistrationsThatUseIt() {
+        val old = keys.make("k", "old").publicLine!!
+        val profile = profiles.add("box", listOf("k"))
+        val other = profiles.add("other")
+        targets.ensure(profile)
+        targets.ensure(other)
+
+        // The same name stored again keeps the key and the registration.
+        assertEquals(KeyVault.StoreResult.Exists, keys.make("k", "again").stored)
+        assertEquals(listOf(fingerprintOf(old)), registeredKeys("box"))
+        assertEquals(emptyList<Any>(), targets.ensure(profile))
+
+        check(vault.delete("k"))
+        assertEquals(listOf("other"), registered().keys.toList())
+        assertEquals(SshTargetException.Kind.KeyMissing, failure { targets.ensure(profile) }.kind)
+
+        val new = keys.make("k", "new").publicLine!!
+        assertNotEquals(old, new)
+        assertEquals(listOf(fingerprintOf(new)), targets.ensure(profile).map { it.fingerprint })
+        assertEquals(listOf(fingerprintOf(new)), registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aKeyStoredWhenItsPublicKeyFileCannotBeWrittenStillDropsTheRegistration() {
+        keys.make("k", "old")
+        val profile = profiles.add("box", listOf("k"))
+        targets.ensure(profile)
+        check(vault.delete("k"))
+        assertEquals(emptyMap<String, Any>(), registered())
+
+        // A folder where the public key file goes makes its write fail after the key is stored. The
+        // vault's delete leaves the old public key file, so it goes first.
+        check(entry.sshFolder.publicKeyFile("k").delete())
+        check(entry.sshFolder.publicKeyFile("k").mkdirs())
+        val before = vault.generation("k")
+        val refused = runCatching { keys.make("k", "new") }.exceptionOrNull()
+        Log.i(TAG, "public key file: $refused")
+        assertTrue(refused != null)
+        assertEquals(before + 1, vault.generation("k"))
+        val fingerprints = targets.ensure(profile)
+        assertEquals(1, fingerprints.size)
+        assertEquals(fingerprints.map { it.fingerprint }, registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aKeyDeletedWhileThePassphraseIsAskedIsNotRegistered() {
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("locked"))
+        val failure =
+            failure {
+                targets.ensure(profile) {
+                    check(vault.delete("locked"))
+                    "test passphrase".toCharArray()
+                }
+            }
+        assertEquals(SshTargetException.Kind.KeyMissing, failure.kind)
+        assertEquals(emptyMap<String, Any>(), registered())
+        // The key is read again after the passphrase, finds nothing and makes no handle.
+        assertEquals(0, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aProfileChangedWhileThePassphraseIsAskedIsRegisteredAsStored() {
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("locked"))
+        var renamed: SshProfile? = null
+        val fingerprints =
+            targets.ensure(profile) {
+                if (renamed == null) renamed = profiles.rename(profile.id, "box-2")
+                "test passphrase".toCharArray()
+            }
+        assertEquals(1, fingerprints.size)
+        assertEquals(listOf("box-2"), registered().keys.toList())
+        assertEquals(2, maker.made.size)
+        maker.checkClosed()
+
+        // A removed profile is forgotten first; registering it again finds it gone.
+        check(profiles.remove(profile.id))
+        assertTrue(targets.forget(profile.id))
+        val removed = failure { targets.ensure(renamed!!) { "test passphrase".toCharArray() } }
+        assertEquals(SshTargetException.Kind.Changed, removed.kind)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aRenamedProfileLeavesOnlyItsNewAlias() {
+        keys.make("k", "c")
+        val profile = profiles.add("box", listOf("k"))
+        targets.ensure(profile)
+        val renamed = profiles.rename(profile.id, "box-2")!!
+        targets.ensure(renamed)
+        assertEquals(listOf("box-2"), registered().keys.toList())
+
+        assertTrue(targets.forget(profile.id))
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertTrue(!targets.forget(profile.id))
+    }
+
+    @Test
+    fun anAliasThatReadsAsAnotherDestinationIsRefused() {
+        val cases =
+            listOf(
+                "me@box" to AliasDestinationProblem.HAS_AT,
+                "-oProxyCommand=x" to AliasDestinationProblem.LEADING_DASH,
+                "box;x" to AliasDestinationProblem.FORBIDDEN_CHARACTER,
+            )
+        for ((name, problem) in cases) {
+            val profile = profiles.add(name)
+            val refused = failure { targets.ensure(profile) }
+            assertEquals(name, SshTargetException.Kind.AliasNotDestination, refused.kind)
+            assertEquals(name, problem, refused.aliasProblem)
+        }
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(0, maker.made.size)
+    }
+
+    @Test
+    fun noKeyMaterialIsKeptInTheTargetsObject() {
+        keys.make("k", "c")
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        targets.ensure(profiles.add("box", listOf("k", "locked"))) { "test passphrase".toCharArray() }
+
+        val found = mutableListOf<String>()
+        val seen = IdentityHashMap<Any, Unit>()
+
+        fun walk(
+            value: Any?,
+            path: String,
+        ) {
+            if (value == null || seen.put(value, Unit) != null) return
+            when (value) {
+                is ByteArray, is CharArray, is SshKey -> {
+                    found += "$path: ${value.javaClass.simpleName}"
+                }
+
+                is String -> {
+                    if ("PRIVATE" in value || "passphrase" in value) found += path
+                }
+
+                is Map<*, *> -> {
+                    value.keys.forEach { walk(it, "$path.key") }
+                    value.forEach { (k, v) -> walk(v, "$path[$k]") }
+                }
+
+                is Iterable<*> -> {
+                    value.forEachIndexed { i, v -> walk(v, "$path[$i]") }
+                }
+
+                else -> {
+                    // Only this class and what it made; the library, vault and profile objects are not.
+                    val type = value.javaClass
+                    val base = SshTargets::class.java.name
+                    if (type.name != base && !type.name.startsWith("$base$")) return
+                    for (field in type.declaredFields) {
+                        if (Modifier.isStatic(field.modifiers)) continue
+                        field.isAccessible = true
+                        walk(field.get(value), "$path.${field.name}")
+                    }
+                }
+            }
+        }
+        walk(targets, "targets")
+        Log.i(TAG, "fields walked: ${seen.size}")
+        assertTrue(seen.size > 3)
+        assertEquals(emptyList<String>(), found)
+    }
+
+    private companion object {
+        const val TAG = "SshTargetsTest"
+    }
+}
