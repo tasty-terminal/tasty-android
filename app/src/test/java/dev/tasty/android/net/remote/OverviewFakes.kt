@@ -162,7 +162,8 @@ class OverviewHarness : AutoCloseable {
 
     private val executor =
         Executors.newSingleThreadExecutor { task ->
-            Thread(task, "overview-io").apply { setUncaughtExceptionHandler { _, e -> escaped += e } }
+            // A failure that hold() put in escaped already is not added twice.
+            Thread(task, "overview-io").apply { setUncaughtExceptionHandler { _, e -> escaped.addIfAbsent(e) } }
         }
     val io = executor.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -179,14 +180,25 @@ class OverviewHarness : AutoCloseable {
     /**
      * Keeps the work thread busy until the returned function is called, so work queued meanwhile
      * waits as it would behind another task. If the function is not called in time the thread is
-     * let go, and [close] fails the test, since the queued work may then have run too early.
+     * let go, since the queued work may then have run too early: the failure is put in [escaped] on
+     * the work thread before it goes on, so [close] fails the test.
      */
     fun hold(): () -> Unit {
         val released = CountDownLatch(1)
         val started = CountDownLatch(1)
         executor.execute {
             started.countDown()
-            check(released.await(5, TimeUnit.SECONDS)) { "the test did not release the work thread" }
+            val freed =
+                try {
+                    released.await(5, TimeUnit.SECONDS)
+                } catch (e: InterruptedException) {
+                    false
+                }
+            if (!freed) {
+                val failure = IllegalStateException("the test did not release the work thread")
+                escaped += failure
+                throw failure
+            }
         }
         check(started.await(5, TimeUnit.SECONDS))
         return { released.countDown() }
@@ -195,6 +207,8 @@ class OverviewHarness : AutoCloseable {
     override fun close() {
         scope.cancel()
         executor.shutdownNow()
+        // Waits for the work thread, so a failure it is still putting in escaped is not missed.
+        check(executor.awaitTermination(5, TimeUnit.SECONDS)) { "the work thread did not end" }
         check(escaped.isEmpty()) { "the repository's work threw: $escaped" }
     }
 
