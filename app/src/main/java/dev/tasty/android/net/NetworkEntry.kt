@@ -1,0 +1,88 @@
+package dev.tasty.android.net
+
+import android.content.Context
+import androidx.annotation.WorkerThread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import uniffi.tasty_net.SetupFailure
+import uniffi.tasty_net.TastyNet
+import uniffi.tasty_net.TastyNetConfig
+import java.io.File
+import java.security.SecureRandom
+
+/**
+ * The entry object of the Tasty network library ([TastyNet]) over one key folder. Making it makes
+ * or reads the device key in that folder.
+ *
+ * The library wants one [TastyNet] per app process, so the app takes its entry from [forApp].
+ * Tests open entries over their own folders with [open].
+ */
+class NetworkEntry private constructor(
+    val net: TastyNet,
+) : AutoCloseable {
+    /** Frees the library object. The app's entry from [forApp] lives as long as the process. */
+    override fun close() = net.close()
+
+    companion object {
+        private val appLock = Mutex()
+
+        @Volatile private var app: NetworkEntry? = null
+
+        private val random = SecureRandom()
+
+        /**
+         * Opens an entry over [keyDir]. It blocks on file I/O, so it must not run on the UI thread.
+         *
+         * @throws SetupFailure when the device key cannot be made or read.
+         */
+        @WorkerThread
+        fun open(keyDir: File): NetworkEntry = NetworkEntry(TastyNet(config(keyDir), null))
+
+        /**
+         * The entry of this app process over the key folder of [DeviceIdentity.KEY_DIR_NAME] under the
+         * no-backup files folder. The first call opens it on [Dispatchers.IO]; later calls return the
+         * same entry. A failed open is not kept, so the next call tries again.
+         *
+         * @throws SetupFailure when the device key cannot be made or read.
+         */
+        suspend fun forApp(context: Context): NetworkEntry {
+            app?.let { return it }
+            return appLock.withLock {
+                app ?: withContext(Dispatchers.IO) {
+                    open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME))
+                }.also { app = it }
+            }
+        }
+
+        /**
+         * The setup of an entry over [keyDir].
+         *
+         * - The instance ID is a new random value (16 bytes as hex) for every entry, so every process
+         *   has its own. It is not stored: in the v0.1.0 library a handshake only uses it to tell a
+         *   connection to this same instance from one to another, and no rule there has the peer keep it.
+         * - The capability list is empty: the app opens request channels but serves none, so it has no
+         *   handler for `net.request` to offer.
+         * - There is no P2P path; the app reaches its peers over SSH. Without P2P no `p2p.lock` is made in
+         *   the key folder.
+         */
+        fun config(keyDir: File): TastyNetConfig =
+            TastyNetConfig(
+                keyDir = keyDir.absolutePath,
+                instanceId = newInstanceId(),
+                caps = emptyList(),
+                p2p = null,
+                settings = emptyList(),
+            )
+
+        /** 16 random bytes as 32 lowercase hex digits. */
+        internal fun newInstanceId(): String {
+            val bytes = ByteArray(INSTANCE_ID_BYTES)
+            random.nextBytes(bytes)
+            return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        }
+
+        private const val INSTANCE_ID_BYTES = 16
+    }
+}
