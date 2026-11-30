@@ -1676,7 +1676,7 @@ dependencies = [
 [[package]]
 name = "tasty-net-identity"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=36cd2a29adeb33e0b8383767db74ec233c07535c#36cd2a29adeb33e0b8383767db74ec233c07535c"
+source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
