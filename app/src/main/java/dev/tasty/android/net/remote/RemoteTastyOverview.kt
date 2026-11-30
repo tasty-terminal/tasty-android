@@ -1,6 +1,7 @@
 package dev.tasty.android.net.remote
 
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.RemoteErrorKind
 import dev.tasty.android.net.AppEvent
@@ -77,7 +78,9 @@ class RemoteTastyOverview(
     private val callTimeout: Duration = CALL_TIMEOUT,
     private val onAppDefect: (String) -> Unit = { Log.e(TAG, it) },
 ) {
-    private val lock = Any()
+    // Internal so the tests can check that calls to the remote run outside it.
+    @VisibleForTesting
+    internal val lock = Any()
 
     // Channels are ended here, not on the caller's scope, so cancelling that scope (for example
     // right after close) does not skip an end.
@@ -101,6 +104,9 @@ class RemoteTastyOverview(
     // a read; the first foreground event after it then reads nothing more (rule 2). Cleared by that
     // event and by going to the background.
     private var returnRead = false
+
+    // Work queued by a call made while this thread held the lock, to run once it is released.
+    private val waiting = ArrayDeque<Start>()
 
     // Rule 1: started before the constructor returns, so the signals sent after it reach it (the
     // oldest are lost only if it falls behind; rule 2 covers that).
@@ -142,7 +148,7 @@ class RemoteTastyOverview(
             }
         }
         previous?.let(::finishLater)
-        start?.invoke()
+        runUnlocked(start)
     }
 
     /** Reads the overview again through the current channel. Without one it does nothing. */
@@ -152,7 +158,7 @@ class RemoteTastyOverview(
                 if (closed || !foreground) return
                 channel?.let(::readLocked)
             }
-        start?.invoke()
+        runUnlocked(start)
     }
 
     /** Ends the channel and stops following the app signals; the repository does nothing after this. */
@@ -168,6 +174,7 @@ class RemoteTastyOverview(
             publishLocked(OverviewState.Closed(ClosedCause.RepositoryClosed))
         }
         previous?.let(::finishLater)
+        runUnlocked()
     }
 
     private fun onAppEvent(event: AppEvent) {
@@ -192,6 +199,7 @@ class RemoteTastyOverview(
             if (previous != null) publishLocked(OverviewState.Closed(ClosedCause.InBackground))
         }
         previous?.let(::finishLater)
+        runUnlocked()
     }
 
     /** [readAgain]: the signal was [AppEvent.Foreground], which reads again through a channel. */
@@ -223,7 +231,7 @@ class RemoteTastyOverview(
                 }
                 started
             }
-        start?.invoke()
+        runUnlocked(start)
     }
 
     /** Numbers a reopen; it starts when the returned [Start] is called, after the lock is released. */
@@ -246,7 +254,7 @@ class RemoteTastyOverview(
                     }
                 }
                 if (late) finishLater(reopened)
-                start?.invoke()
+                runUnlocked(start)
             }
         }
     }
@@ -352,6 +360,7 @@ class RemoteTastyOverview(
             publishLocked(next)
         }
         ended?.let(::finishLater)
+        runUnlocked()
     }
 
     /**
@@ -364,8 +373,29 @@ class RemoteTastyOverview(
     }
 
     private fun finishLater(channel: OverviewChannel) {
-        ending.launch { channel.finish() }
+        runUnlocked { ending.launch { channel.finish() } }
     }
+
+    /**
+     * Runs [work] outside the lock, then the work that waits. Every read, reopen and end starts
+     * here. A state collector that resumes on this thread inside [publishLocked] can call back in
+     * (refresh, close) while the outer call still holds the lock; work started there is only
+     * queued, and the outer call runs it once it has left the lock. Only taking work from the
+     * queue holds the lock, never running it.
+     */
+    private fun runUnlocked(work: Start? = null) {
+        if (Thread.holdsLock(lock)) {
+            if (work != null) waiting.addLast(work)
+            return
+        }
+        var next = work ?: takeWaiting()
+        while (next != null) {
+            next()
+            next = takeWaiting()
+        }
+    }
+
+    private fun takeWaiting(): Start? = synchronized(lock) { waiting.removeFirstOrNull() }
 
     companion object {
         private const val TAG = "RemoteTastyOverview"

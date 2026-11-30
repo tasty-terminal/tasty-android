@@ -90,6 +90,9 @@ class FakeInterpreter(
  */
 class FakeChannel(
     private val caps: Set<String> = setOf(RemoteTastyOverview.NET_REQUEST),
+    // Runs at the start of hasCap, call and finish, for checks of where they run.
+    private val probe: () -> Unit = {},
+    // Last, so that a trailing lambda is the answer.
     private val answer: (Int) -> CallResult = { CallResult.Ok(R3_REPLY) },
 ) : OverviewChannel {
     data class Call(
@@ -102,6 +105,7 @@ class FakeChannel(
     val finishes = AtomicInteger()
 
     override fun hasCap(name: String): Boolean {
+        probe()
         checkAlive()
         return name in caps
     }
@@ -111,6 +115,7 @@ class FakeChannel(
         paramsJson: String,
         timeout: Duration,
     ): CallResult {
+        probe()
         checkAlive()
         val index = calls.size
         calls += Call(method, paramsJson, timeout)
@@ -118,6 +123,7 @@ class FakeChannel(
     }
 
     override fun finish() {
+        probe()
         finishes.incrementAndGet()
     }
 

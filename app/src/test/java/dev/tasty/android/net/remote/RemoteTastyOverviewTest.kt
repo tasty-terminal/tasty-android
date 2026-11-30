@@ -338,6 +338,49 @@ class RemoteTastyOverviewTest {
     }
 
     @Test
+    fun aRefreshFromAnImmediateCollectorRunsOutsideTheLock() {
+        // The work and the state collector both run at once on the calling thread, so the
+        // collector's refresh comes in while connect still holds the lock.
+        lateinit var repo: RemoteTastyOverview
+        val heldLock = CopyOnWriteArrayList<Boolean>()
+        val channel = FakeChannel(probe = { heldLock += Thread.holdsLock(repo.lock) })
+        repo = repository(io = Dispatchers.Unconfined)
+        val refreshed = AtomicBoolean(false)
+        val collector =
+            harness.scope.launch {
+                repo.state.collect {
+                    if (it == OverviewState.Loading && refreshed.compareAndSet(false, true)) repo.refresh()
+                }
+            }
+        repo.connect(channel)
+        collector.cancel()
+
+        assertTrue(refreshed.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+        assertEquals(1, channel.calls.size)
+        assertEquals(listOf(false, false), heldLock)
+    }
+
+    @Test
+    fun aCloseFromAnImmediateCollectorEndsOutsideTheLock() {
+        lateinit var repo: RemoteTastyOverview
+        val heldLock = CopyOnWriteArrayList<Boolean>()
+        val channel = FakeChannel(probe = { heldLock += Thread.holdsLock(repo.lock) })
+        repo = repository(io = Dispatchers.Unconfined)
+        val collector =
+            harness.scope.launch {
+                repo.state.collect { if (it == OverviewState.Loading) repo.close() }
+            }
+        repo.connect(channel)
+        collector.cancel()
+
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+        assertEquals(0, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+        assertEquals(listOf(false), heldLock)
+    }
+
+    @Test
     fun anAnswerThatComesBackAfterClosingIsDropped() {
         val repo = repository()
         val held = HeldAnswer(CallResult.Ok(R3_REPLY))
