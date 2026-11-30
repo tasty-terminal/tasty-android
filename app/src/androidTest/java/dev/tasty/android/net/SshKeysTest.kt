@@ -120,9 +120,9 @@ class SshKeysTest {
         assertEquals(KeyVault.StoreResult.Exists, keys.make("k", "c").stored)
         assertEquals("$line\n", pub.readText())
 
-        // Anything else than the line is replaced: another key, the same key with another
-        // comment, the line with more lines after it, a file over the size limit, bytes that are
-        // not UTF-8.
+        // Anything else than the line and one LF is replaced: another key, the same key with
+        // another comment, the line with more lines after it, a file over the size limit, bytes
+        // that are not UTF-8, the line without a line break, with CRLF and with CR only.
         val others =
             listOf(
                 "${SshKeyFixtures.OPENSSH_PLAIN_PUB}\n".toByteArray(),
@@ -130,6 +130,9 @@ class SshKeysTest {
                 "$line\nssh-ed25519 AAAA extra\n".toByteArray(),
                 ByteArray(16 * 1024 + 1) { 'a'.code.toByte() },
                 byteArrayOf(-1, -2, '\n'.code.toByte()),
+                line.toByteArray(),
+                "$line\r\n".toByteArray(),
+                "$line\r".toByteArray(),
             )
         for ((i, other) in others.withIndex()) {
             pub.writeBytes(other)

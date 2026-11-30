@@ -60,7 +60,11 @@ class SshFolder(
         line: String,
     ) = sshPublicKeyWrite(dir.absolutePath, name, line)
 
-    /** The public key line of [name] without its line break, or null when it has no file. */
+    /**
+     * The public key line of [name] without its line break, or null when it has no file. A file
+     * that is not exactly one line and one `\n` (no line break, `\r\n`, `\r`, more lines) throws
+     * [SshFileException.InvalidContent].
+     */
     @WorkerThread
     fun readPublicKey(name: String): String? = sshPublicKeyRead(dir.absolutePath, name)
 

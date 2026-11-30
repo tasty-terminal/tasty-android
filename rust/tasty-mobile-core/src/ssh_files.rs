@@ -218,7 +218,7 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
     let dir = &folder_path(&dir)?;
     let path = public_path(dir, &name)?;
     check_dir(dir)?;
-    if line.is_empty() || line.chars().any(char::is_control) {
+    if !is_public_line(&line) {
         return Err(SshFileError::InvalidContent {
             reason: "a public key is one line without control characters".to_owned(),
         });
@@ -233,7 +233,9 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
 }
 
 /// The public key line of `name` in the SSH folder `dir`, without its line break, or `None`
-/// when the file is missing.
+/// when the file is missing. The file must hold exactly what [`ssh_public_key_write`] writes:
+/// one line (not empty, no control character) and one `\n`. Anything else, such as no line
+/// break, `\r\n`, `\r` or a second line, is [`SshFileError::InvalidContent`].
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
@@ -247,8 +249,17 @@ pub fn ssh_public_key_read(dir: String, name: String) -> Result<Option<String>, 
     let text = String::from_utf8(bytes).map_err(|_| SshFileError::InvalidContent {
         reason: format!("{} is not UTF-8 text", path.display()),
     })?;
-    let line = text.strip_suffix('\n').unwrap_or(&text);
-    Ok(Some(line.strip_suffix('\r').unwrap_or(line).to_owned()))
+    match text.strip_suffix('\n') {
+        Some(line) if is_public_line(line) => Ok(Some(line.to_owned())),
+        _ => Err(SshFileError::InvalidContent {
+            reason: format!("{} is not one line and a line break", path.display()),
+        }),
+    }
+}
+
+/// Whether `line` can be the line of a public key file: not empty, no control character.
+fn is_public_line(line: &str) -> bool {
+    !line.is_empty() && !line.chars().any(char::is_control)
 }
 
 #[cfg(test)]
@@ -364,8 +375,25 @@ mod tests {
             ssh_public_key_read(dir.ssh_string(), "k".into()).expect("read"),
             Some("ssh-ed25519 B".into())
         );
-        // A file written elsewhere with CRLF reads as the line.
-        std::fs::write(&path, "ssh-ed25519 C\r\n").expect("write CRLF");
+        // Anything else than one line and one LF is refused, so the caller writes it again.
+        for text in [
+            "ssh-ed25519 C",
+            "ssh-ed25519 C\r\n",
+            "ssh-ed25519 C\r",
+            "ssh-ed25519 C\n\n",
+            "ssh-ed25519 C\nssh-ed25519 D\n",
+            "\n",
+            "",
+        ] {
+            std::fs::write(&path, text).expect("write");
+            let result = ssh_public_key_read(dir.ssh_string(), "k".into());
+            assert!(
+                matches!(result, Err(SshFileError::InvalidContent { .. })),
+                "{text:?}: {result:?}"
+            );
+        }
+        // The control: the same line with one LF reads.
+        std::fs::write(&path, "ssh-ed25519 C\n").expect("write");
         assert_eq!(
             ssh_public_key_read(dir.ssh_string(), "k".into()).expect("read"),
             Some("ssh-ed25519 C".into())
