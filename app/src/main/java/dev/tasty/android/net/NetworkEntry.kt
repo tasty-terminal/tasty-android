@@ -70,9 +70,9 @@ class NetworkEntry private constructor(
          * - The instance ID is a new random value (16 bytes as hex) for every entry, so every process
          *   has its own. In the v0.1.0 library a handshake sends it (on the token path also signs it with
          *   the rest of the handshake) and tells a connection to this same instance from one to another
-         *   by it, and the connection list keeps the peer's value while the connection lasts. It is not
-         *   stored: no rule in the v0.1.0 documents has a peer keep it beyond a connection, across
-         *   restarts or installs.
+         *   by it, and the connection list keeps the peer's value (in its display form) in memory for the
+         *   connection and for up to `connections.keep_closed` ended entries. It is not stored: no rule in
+         *   the v0.1.0 documents has a peer keep it across restarts or installs.
          * - The capability list is empty: the app serves no request channel, so it has no handler for
          *   `net.request` to offer.
          * - There is no P2P path. In this version of the bindings P2P is the only path that opens
