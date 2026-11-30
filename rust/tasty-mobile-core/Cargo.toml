@@ -18,3 +18,5 @@ tasty-net-identity.workspace = true
 libc = "0.2.191"
 tasty-attach-protocol.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+# Network bindings, kept in the library by the use line in src/lib.rs.
+tasty-net-ffi.workspace = true

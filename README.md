@@ -36,6 +36,8 @@ The app runs a local shell through `rust/tasty-mobile-core`, which wraps the des
 
 It also loads or creates the Tasty network device key through `tasty-net-identity`, a git dependency pinned to the commit of a release tag of github.com/zilhak/tasty-network (now v0.1.0). To move to a newer commit, set the full sha as `rev` in `rust/Cargo.toml` and run `cargo fetch` in `rust/` with the existing `Cargo.lock`. It records the new commit and adds only the packages that commit needs; `cargo update -p tasty-net-identity` can also change which locked version other packages use, so do not use it for this. Check that the `Cargo.lock` diff touches only `tasty-net-identity` and its new dependencies, run `cargo check --workspace --all-targets --locked`, then commit the manifest and `Cargo.lock` together.
 
+The UniFFI bindings of the Tasty network library, `tasty-net-ffi`, come from the same repository and are pinned to the same rev. `tasty-mobile-core` links them as an rlib, so `libtasty_mobile_core.so` carries the exports of both crates and the generator writes the Kotlin of both from it (`uniffi.tasty_net` next to `dev.tasty.android.core`). Bump the two revs together, in the same commit, so `Cargo.lock` keeps one tasty-network commit.
+
 Gradle builds it as part of the app:
 
 - `cargoNdkBuild` builds `libtasty_mobile_core.so` in release mode for `arm64-v8a` and `x86_64`. Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator.

@@ -5,6 +5,9 @@
 //! It also holds the device key of the Tasty network (`device`), the trusted device IDs of
 //! remote peers (`peer_store`) and the wrapped private keys (`wrapped_keys`), and reads the
 //! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`).
+//!
+//! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
+//! library, so one `.so` carries the exports of both crates.
 
 mod device;
 mod overview;
@@ -41,6 +44,10 @@ pub use wrapped_keys::{
     WrappedKeyError, wrapped_key_check_name, wrapped_key_delete, wrapped_key_get, wrapped_key_list,
     wrapped_key_put_if_absent,
 };
+
+// tasty-net-ffi is linked as an rlib. An rlib that nothing in this crate refers to is not
+// linked, and its UniFFI exports would be missing from the library; this line keeps it.
+use tasty_net_ffi as _;
 
 uniffi::setup_scaffolding!();
 

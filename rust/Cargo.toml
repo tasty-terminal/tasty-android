@@ -17,6 +17,9 @@ serde_json = "1"
 # Device key and device ID of the Tasty network. Pinned to the commit of the v0.1.0 tag of
 # github.com/zilhak/tasty-network; bump the rev on purpose and keep Cargo.lock in step.
 tasty-net-identity = { git = "https://github.com/zilhak/tasty-network", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
+# UniFFI bindings of the Tasty network library, linked into the app library as an rlib. Pinned
+# to the same commit of the v0.1.0 tag as tasty-net-identity; bump both revs together.
+tasty-net-ffi = { git = "https://github.com/zilhak/tasty-network", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
 # Wire types of the attach protocol (workspace.overview and error codes). Pinned to a pushed
 # develop commit of github.com/zilhak/tasty, separate from the tasty-terminal rev above; bump
 # the rev on purpose and keep Cargo.lock in step.
