@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
+import uniffi.tasty_net.SshPrompt
+import uniffi.tasty_net.SshSetup
 import uniffi.tasty_net.TastyNet
 import uniffi.tasty_net.TastyNetConfig
 import java.io.File
@@ -22,10 +24,20 @@ import java.security.SecureRandom
  *
  * The library wants one [TastyNet] per app process, so the app takes its entry from [forApp].
  * Tests open entries over their own folders with [open].
+ *
+ * The entry is made with the embedded SSH backend set up over two folders next to the key folder:
+ * the SSH home [sshHome] and the SSH folder [sshFolder] ([sshSetup]). Making the entry passes their
+ * paths only: the library opens no SSH file and no connection until an SSH call, and the folders
+ * are made and checked before the first one. So the device key does not depend on
+ * the state of the SSH files.
  */
 class NetworkEntry private constructor(
     val net: TastyNet,
     val peerStore: PeerKeyStore,
+    /** The SSH home folder the library expands `~/` and `%d` against. */
+    val sshHome: File,
+    /** The SSH folder the library reads as `~/.ssh`. */
+    val sshFolder: SshFolder,
 ) : AutoCloseable {
     /** Frees the library object. The app's entry from [forApp] lives as long as the process. */
     override fun close() = net.close()
@@ -38,14 +50,26 @@ class NetworkEntry private constructor(
         private val random = SecureRandom()
 
         /**
-         * Opens an entry over [keyDir]. It blocks on file I/O, so it must not run on the UI thread.
+         * Opens an entry over [keyDir], with the SSH home [SSH_HOME_DIR_NAME] and the SSH folder
+         * [SshFolder.DIR_NAME] in the same parent folder, and [prompt] answering the questions of
+         * SSH connections (none: every question gets no answer). It blocks on file I/O, so it must
+         * not run on the UI thread.
          *
-         * @throws SetupFailure when the device key cannot be made or read.
+         * @throws SetupFailure when the device key cannot be made or read, and
+         *   [SetupFailure.InvalidSshHome] or [SetupFailure.InvalidSshSetting] when the library
+         *   refuses the SSH setup (checked before the device key is made).
          */
         @WorkerThread
-        fun open(keyDir: File): NetworkEntry {
+        fun open(
+            keyDir: File,
+            prompt: SshPrompt? = null,
+        ): NetworkEntry {
+            val parent = keyDir.absoluteFile.parentFile ?: keyDir.absoluteFile
+            val sshHome = File(parent, SSH_HOME_DIR_NAME)
+            val sshFolder = SshFolder(File(parent, SshFolder.DIR_NAME))
             val store = filePeerKeyStore(File(keyDir, PEERS_DIR_NAME).absolutePath)
-            return NetworkEntry(TastyNet(config(keyDir), store), store)
+            val net = TastyNet.newWithSsh(config(keyDir), sshSetup(sshHome, sshFolder), store, prompt)
+            return NetworkEntry(net, store, sshHome, sshFolder)
         }
 
         /**
@@ -53,7 +77,8 @@ class NetworkEntry private constructor(
          * no-backup files folder. The first call opens it on [Dispatchers.IO]; later calls return the
          * same entry. A failed open is not kept, so the next call tries again.
          *
-         * @throws SetupFailure when the device key cannot be made or read.
+         * @throws SetupFailure when the device key cannot be made or read, or the library refuses
+         *   the SSH setup.
          */
         suspend fun forApp(context: Context): NetworkEntry {
             app?.let { return it }
@@ -75,9 +100,9 @@ class NetworkEntry private constructor(
          *   the v0.1.0 documents has a peer keep it across restarts or installs.
          * - The capability list is empty: the app serves no request channel, so it has no handler for
          *   `net.request` to offer.
-         * - There is no P2P path. In this version of the bindings P2P is the only path that opens
-         *   connections, so every open fails with `NoPath`; the SSH path the app is planned to use comes
-         *   with a later version of the bindings. Without P2P no `p2p.lock` is made in the key folder.
+         * - There is no P2P path, so `openAttach` and `openRequest` (P2P only) fail with `NoPath`.
+         *   The app connects over SSH (`openSshAttach`, `openSshRequest`, set up by [sshSetup]).
+         *   Without P2P no `p2p.lock` is made in the key folder.
          */
         fun config(keyDir: File): TastyNetConfig =
             TastyNetConfig(
@@ -88,12 +113,43 @@ class NetworkEntry private constructor(
                 settings = emptyList(),
             )
 
+        /**
+         * The SSH setup of an entry with the SSH home [home] and the SSH folder [folder].
+         *
+         * - The SSH folder is the app's `ssh` folder under the no-backup files folder, read as
+         *   `~/.ssh`. The SSH home is an empty folder of its own under the same folder, so `~/` and
+         *   `%d` in the configuration do not lead to the app's key folders. It moves only the base of
+         *   those paths: absolute paths in the configuration are read as given.
+         * - The library adds no system configuration and no global known hosts file, so host keys
+         *   come only from the user's known hosts list: `known_hosts` and `known_hosts2` in the SSH
+         *   folder, or instead the files the configuration names in `UserKnownHostsFile`. The app sets
+         *   no host key policy of its own: `StrictHostKeyChecking` of the configuration holds, except
+         *   that the library skips `no` and `off`.
+         * - No settings: the library's values hold (for one, `embedded.prompt_timeout` and
+         *   `embedded.auth_timeout`). The local user name is the library's default, from `USER`.
+         */
+        fun sshSetup(
+            home: File,
+            folder: SshFolder,
+        ): SshSetup =
+            SshSetup(
+                home = home.absolutePath,
+                sshDir = folder.dir.absolutePath,
+                settings = emptyList(),
+            )
+
         /** 16 random bytes as 32 lowercase hex digits. */
         internal fun newInstanceId(): String {
             val bytes = ByteArray(INSTANCE_ID_BYTES)
             random.nextBytes(bytes)
             return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
         }
+
+        /**
+         * The SSH home folder under the no-backup files folder, next to the key folder. It holds no
+         * file of the app.
+         */
+        const val SSH_HOME_DIR_NAME = "ssh-home"
 
         /** The folder under the key folder that holds one record per peer. */
         const val PEERS_DIR_NAME = "peers"
