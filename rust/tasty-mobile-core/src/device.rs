@@ -166,6 +166,56 @@ mod tests {
         assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
     }
 
+    /// The setup the app gives the network bindings, over `key_dir`.
+    fn bindings_config(key_dir: String) -> tasty_net_ffi::TastyNetConfig {
+        tasty_net_ffi::TastyNetConfig {
+            key_dir,
+            instance_id: "test".into(),
+            caps: vec![],
+            p2p: None,
+            settings: vec![],
+        }
+    }
+
+    #[test]
+    fn the_bindings_read_the_device_id_the_identity_crate_made() {
+        let dir = TempDir::new("same-id");
+        let made = DeviceKey::load_or_create(Path::new(&dir.key_dir()))
+            .expect("make the key")
+            .id()
+            .to_string();
+        let key_file = Path::new(&dir.key_dir()).join(tasty_net_identity::DEVICE_KEY_FILE);
+        let bytes = std::fs::read(&key_file).expect("read the key file");
+        let net = tasty_net_ffi::TastyNet::new(bindings_config(dir.key_dir()), None)
+            .expect("open the bindings");
+        assert_eq!(net.device_id(), made);
+        assert_eq!(
+            load_or_create_device_key(dir.key_dir())
+                .expect("the export")
+                .device_id,
+            made
+        );
+        assert_eq!(std::fs::read(&key_file).expect("read again"), bytes);
+    }
+
+    #[test]
+    fn the_identity_crate_reads_the_device_id_the_bindings_made() {
+        let dir = TempDir::new("same-id-back");
+        let net = tasty_net_ffi::TastyNet::new(bindings_config(dir.key_dir()), None)
+            .expect("open the bindings");
+        let read = DeviceKey::load_or_create(Path::new(&dir.key_dir()))
+            .expect("read the key")
+            .id()
+            .to_string();
+        assert_eq!(net.device_id(), read);
+        assert_eq!(
+            load_or_create_device_key(dir.key_dir())
+                .expect("the export")
+                .device_id,
+            read
+        );
+    }
+
     #[test]
     fn a_corrupt_key_file_is_reported_and_kept() {
         let dir = TempDir::new("corrupt");
