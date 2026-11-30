@@ -18,8 +18,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The reply of the R3 answer's shape: one workspace with two surfaces. */
-const val R3_REPLY = "r3-reply"
+/**
+ * A reply of the R3 answer's shape: one workspace with two surfaces, as the remote sends it. The
+ * fake readers below map exactly this text to [R3_OVERVIEW], so a test sees it reach the reader as
+ * the channel returned it.
+ */
+const val R3_REPLY =
+    """{"workspaces":[{"id":1,"name":"main","subtitle":"~/src","busy_count":1,"mirror":false,""" +
+        """"surfaces":[{"id":10,"kind":"terminal","title":"zsh","busy":true},""" +
+        """{"id":11,"kind":"explorer","title":"files","busy":false,"holder":7,"granted_seq":42}]}],""" +
+        """"capabilities":["workspace.overview"]}"""
 
 /** A reply whose `result` is a JSON array. */
 const val ARRAY_REPLY = "[]"
