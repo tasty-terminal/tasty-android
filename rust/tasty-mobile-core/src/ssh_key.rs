@@ -643,6 +643,7 @@ mod tests {
         }
         eprintln!("CHECKED ssh_keygen_reads_a_made_key: {printed}");
     }
+
     #[test]
     fn the_public_line_of_a_made_key_is_its_own() {
         for comment in ["me@phone", "", "공백 있는 설명"] {
