@@ -1,0 +1,94 @@
+package dev.tasty.android.net
+
+import android.system.Os
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.SshFileException
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Runs the SSH folder through Kotlin, the UniFFI binding and the Rust file layer on a device. */
+@RunWith(AndroidJUnit4::class)
+class SshFolderTest {
+    private lateinit var parent: File
+    private lateinit var folder: SshFolder
+
+    @Before
+    fun makeFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        parent = File(context.cacheDir, "tasty-sshfolder-test-${System.nanoTime()}")
+        check(parent.mkdirs()) { "cannot create $parent" }
+        // Not created yet, so prepare also creates the folder.
+        folder = SshFolder(File(parent, SshFolder.DIR_NAME))
+    }
+
+    @After
+    fun removeFolder() {
+        parent.deleteRecursively()
+    }
+
+    private fun mode(file: File): String = (Os.stat(file.path).st_mode and 0b111_111_111).toString(8)
+
+    @Test
+    fun prepareMakesPrivateEmptyFilesAndKeepsWhatIsThere() {
+        folder.prepare()
+        val modes = listOf(folder.dir, folder.configFile, folder.knownHostsFile).map(::mode)
+        Log.i(TAG, "prepare: files=${folder.dir.list()?.sorted()} modes=$modes")
+        assertEquals(listOf("700", "600", "600"), modes)
+        assertEquals(0L, folder.configFile.length())
+        assertEquals(0L, folder.knownHostsFile.length())
+        folder.writeConfig("Host a\n".toByteArray())
+        folder.prepare()
+        assertEquals("Host a\n", folder.configFile.readText())
+        assertEquals(listOf("config", "known_hosts"), folder.dir.list()?.sorted())
+    }
+
+    @Test
+    fun pastedConfigIsStoredByteForByte() {
+        // A directive OpenSSH does not know, CRLF and bytes that are not UTF-8: kept as they are.
+        val pasted = "Host *\r\n  NoSuchDirective yes\n".toByteArray() + byteArrayOf(0, -1, -2)
+        folder.writeConfig(pasted)
+        assertArrayEquals(pasted, folder.configFile.readBytes())
+        assertEquals("700", mode(folder.dir))
+        assertEquals("600", mode(folder.configFile))
+    }
+
+    @Test
+    fun aPublicKeyRoundTrips() {
+        assertNull(folder.readPublicKey("k"))
+        val line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA phone"
+        folder.writePublicKey("k", line)
+        assertEquals("$line\n", folder.publicKeyFile("k").readText())
+        assertEquals("600", mode(folder.publicKeyFile("k")))
+        assertEquals(line, folder.readPublicKey("k"))
+    }
+
+    @Test
+    fun badNamesAndLinesAreRefused() {
+        assertThrows(SshFileException.InvalidName::class.java) { folder.writePublicKey("../x", "ssh-ed25519 A") }
+        assertThrows(SshFileException.InvalidContent::class.java) { folder.writePublicKey("k", "a\nb") }
+        assertFalse(folder.publicKeyFile("k").exists())
+    }
+
+    @Test
+    fun forAppIsUnderTheNoBackupFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = SshFolder.forApp(context)
+        assertEquals(File(context.noBackupFilesDir, "ssh"), app.dir)
+        assertTrue(app.configFile.path.startsWith(context.noBackupFilesDir.path))
+    }
+
+    private companion object {
+        const val TAG = "SshFolderTest"
+    }
+}

@@ -4,8 +4,8 @@
 //! and draw its screen. Kotlin owns the theme, so colors cross the boundary unresolved.
 //! It also holds the device key of the Tasty network (`device`), the trusted device IDs of
 //! remote peers (`peer_store`) and the wrapped private keys (`wrapped_keys`), and reads the
-//! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`), and
-//! makes SSH user keys (`ssh_key`).
+//! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`). For
+//! SSH it makes user keys (`ssh_key`) and keeps the app's SSH folder (`ssh_files`).
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates.
@@ -17,6 +17,8 @@ mod remote_error;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod secret_file;
 mod snapshot;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod ssh_files;
 mod ssh_key;
 mod tree;
 mod workspace;
@@ -37,6 +39,10 @@ pub use peer_store::{
 };
 pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub use ssh_files::{
+    SshFileError, ssh_config_write, ssh_folder_prepare, ssh_public_key_read, ssh_public_key_write,
+};
 pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key, openssh_public_line};
 pub use tree::SplitOrientation;
 pub use workspace::{
