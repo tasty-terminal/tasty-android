@@ -1,0 +1,539 @@
+//! The app's own values of the SSH profiles, in `profiles.toml`.
+//!
+//! A profile is one Host of the app's `ssh/config`. The config is OpenSSH's and holds the
+//! connection; this file holds what OpenSSH has no place for:
+//!
+//! - `id`: an ID the app gives the profile once, kept when the Host alias is renamed, so records
+//!   keyed by the profile (the trusted device ID of a remote Tasty, for one) stay with it;
+//! - `alias`: the Host alias of the profile in `ssh/config`;
+//! - `keys`: the names of the wrapped keys to hand the SSH library as the keys of this target;
+//! - `discovery`: how to find the port of the remote Tasty, in the shape of the SSH library's
+//!   port discovery settings (`PortDiscoveryConfig` of tasty-network v0.1.0). Each value is
+//!   optional; a missing one means the Tasty default. `port_file` (the file name inside
+//!   `data_dir`) and `explicit_port_file` (a remote path read instead) are separate values.
+//!
+//! The file is not secret. It is published whole (`secret_file`), private to the app like the
+//! other files. A file that does not read, has an unknown key, another version or a value that
+//! breaks a rule below is reported and left as it is; it is never overwritten from a partial
+//! read.
+//!
+//! Linux and Android only, like `secret_file`.
+
+use std::error::Error;
+use std::fmt;
+use std::io::{self, Read};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::secret_file::{self, SecretFileError};
+use crate::wrapped_keys::{is_valid_name, open_regular};
+
+/// The file name of the profile file.
+pub(crate) const FILE_NAME: &str = "profiles.toml";
+/// The format version this app writes and reads.
+const VERSION: u32 = 1;
+/// The largest profile file, in bytes.
+const MAX_FILE_LEN: usize = 1024 * 1024;
+/// The longest Host alias, in bytes.
+const MAX_ALIAS_LEN: usize = 255;
+/// The first lines of the file.
+const HEADER: &str = "# The Tasty values of the app's SSH profiles. Written by the app.\n\n";
+
+/// How to find the port of the remote Tasty for a profile. A missing value means the Tasty
+/// default. Strings are not empty and have no control character.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct TastyDiscovery {
+    /// The program the subcommand mode runs on the remote host (a name on the remote `PATH`
+    /// or a full path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_program: Option<String>,
+    /// The arguments after `remote_program`. An argument may be empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_args: Option<Vec<String>>,
+    /// The folder under the remote home folder that holds the port file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<String>,
+    /// The file name of the port file inside `data_dir`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_file: Option<String>,
+    /// A remote path to read instead of `data_dir` and `port_file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_port_file: Option<String>,
+}
+
+impl TastyDiscovery {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The app's values of one SSH profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(deny_unknown_fields)]
+pub struct SshProfile {
+    /// The lasting ID: 32 lowercase hex digits, from [`ssh_profile_new_id`].
+    pub id: String,
+    /// The Host alias in `ssh/config`: 1 to 255 bytes without white space, control characters
+    /// or the pattern characters `*`, `?`, `!`, `,` and `"`.
+    pub alias: String,
+    /// The names of the wrapped keys for this target, in order, without repeats.
+    #[serde(rename = "keys", default, skip_serializing_if = "Vec::is_empty")]
+    pub key_names: Vec<String>,
+    /// How to find the port of the remote Tasty.
+    #[serde(default, skip_serializing_if = "TastyDiscovery::is_empty")]
+    pub discovery: TastyDiscovery,
+}
+
+/// The whole file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileFile {
+    version: u32,
+    #[serde(rename = "profile", default)]
+    profiles: Vec<SshProfile>,
+}
+
+/// Why the profiles could not be loaded, saved or given an ID. Branch on the variant; `reason`
+/// is a message for logs.
+#[derive(Debug, PartialEq, Eq, uniffi::Error)]
+pub enum SshProfileError {
+    /// The file does not read as this app's profile file: TOML errors, unknown keys, another
+    /// version, or a value that breaks a rule. It was left as it is.
+    BadFile { reason: String },
+    /// A profile to save breaks a rule (see the fields of [`SshProfile`]), or two profiles
+    /// share an ID or an alias. Nothing was written.
+    Invalid { reason: String },
+    /// The file is larger than 1 MiB.
+    TooLarge { reason: String },
+    /// The OS random source failed, so no ID was made.
+    Random { reason: String },
+    /// A file system call failed.
+    Io { reason: String },
+    /// Files cannot be published safely here.
+    Unsupported { reason: String },
+}
+
+impl fmt::Display for SshProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadFile { reason }
+            | Self::Invalid { reason }
+            | Self::TooLarge { reason }
+            | Self::Random { reason }
+            | Self::Io { reason }
+            | Self::Unsupported { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl Error for SshProfileError {}
+
+impl From<SecretFileError> for SshProfileError {
+    fn from(error: SecretFileError) -> Self {
+        let reason = error.to_string();
+        match error {
+            SecretFileError::Io { .. } => Self::Io { reason },
+            SecretFileError::Unsupported { .. } => Self::Unsupported { reason },
+        }
+    }
+}
+
+/// Whether `id` is 32 lowercase hex digits.
+fn is_valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether `alias` can name one Host in `ssh/config`.
+fn is_valid_alias(alias: &str) -> bool {
+    (1..=MAX_ALIAS_LEN).contains(&alias.len())
+        && !alias
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "*?!,\"".contains(c))
+}
+
+/// Checks one discovery string: not empty, no control character.
+fn check_value(field: &str, value: &str, allow_empty: bool) -> Result<(), String> {
+    if !allow_empty && value.is_empty() {
+        return Err(format!(
+            "{field} is empty; leave it out for the Tasty default"
+        ));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(format!("{field} has a control character"));
+    }
+    Ok(())
+}
+
+/// Checks every rule of a profile list.
+fn check_profiles(profiles: &[SshProfile]) -> Result<(), String> {
+    let mut ids = std::collections::HashSet::new();
+    let mut aliases = std::collections::HashSet::new();
+    for profile in profiles {
+        let id = &profile.id;
+        if !is_valid_id(id) {
+            return Err(format!("profile ID {id:?} is not 32 lowercase hex digits"));
+        }
+        if !ids.insert(id.as_str()) {
+            return Err(format!("two profiles have the ID {id}"));
+        }
+        let alias = &profile.alias;
+        if !is_valid_alias(alias) {
+            return Err(format!(
+                "the alias {alias:?} of profile {id} is not 1 to {MAX_ALIAS_LEN} bytes without \
+                 white space, control characters, *, ?, !, , and \""
+            ));
+        }
+        if !aliases.insert(alias.as_str()) {
+            return Err(format!("two profiles have the alias {alias:?}"));
+        }
+        let mut names = std::collections::HashSet::new();
+        for name in &profile.key_names {
+            if !is_valid_name(name) {
+                return Err(format!(
+                    "the key name {name:?} of profile {id} is not 1 to 64 of A-Z, a-z, 0-9, _ and -"
+                ));
+            }
+            if !names.insert(name.as_str()) {
+                return Err(format!("profile {id} names the key {name} twice"));
+            }
+        }
+        let d = &profile.discovery;
+        let in_profile = |e: String| format!("profile {id}: {e}");
+        for (field, value) in [
+            ("remote_program", &d.remote_program),
+            ("data_dir", &d.data_dir),
+            ("port_file", &d.port_file),
+            ("explicit_port_file", &d.explicit_port_file),
+        ] {
+            if let Some(value) = value {
+                check_value(field, value, false).map_err(in_profile)?;
+            }
+        }
+        for arg in d.remote_args.iter().flatten() {
+            check_value("an argument of remote_args", arg, true).map_err(in_profile)?;
+        }
+    }
+    Ok(())
+}
+
+/// The profiles in the folder `dir` (the file `profiles.toml`), in file order; none when the
+/// file is missing.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_profiles_load(dir: String) -> Result<Vec<SshProfile>, SshProfileError> {
+    let path = Path::new(&dir).join(FILE_NAME);
+    let file = match open_regular(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(SshProfileError::Io {
+                reason: format!("cannot open {}: {e}", path.display()),
+            });
+        }
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_LEN as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| SshProfileError::Io {
+            reason: format!("cannot read {}: {e}", path.display()),
+        })?;
+    if bytes.len() > MAX_FILE_LEN {
+        return Err(SshProfileError::TooLarge {
+            reason: format!("{} is larger than {MAX_FILE_LEN} bytes", path.display()),
+        });
+    }
+    let bad = |reason: String| SshProfileError::BadFile {
+        reason: format!("{}: {reason}", path.display()),
+    };
+    let text = String::from_utf8(bytes).map_err(|_| bad("not UTF-8 text".to_owned()))?;
+    let file: ProfileFile = toml::from_str(&text).map_err(|e| bad(e.to_string()))?;
+    if file.version != VERSION {
+        return Err(bad(format!(
+            "version {} is not {VERSION}, the version this app reads",
+            file.version
+        )));
+    }
+    check_profiles(&file.profiles).map_err(bad)?;
+    Ok(file.profiles)
+}
+
+/// Replaces the profiles in the folder `dir` with `profiles`, after checking every rule. The
+/// folder is created when missing.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_profiles_save(dir: String, profiles: Vec<SshProfile>) -> Result<(), SshProfileError> {
+    check_profiles(&profiles).map_err(|reason| SshProfileError::Invalid { reason })?;
+    let file = ProfileFile {
+        version: VERSION,
+        profiles,
+    };
+    let body = toml::to_string(&file).map_err(|e| SshProfileError::Invalid {
+        reason: format!("cannot write the profiles as TOML: {e}"),
+    })?;
+    let text = format!("{HEADER}{body}");
+    if text.len() > MAX_FILE_LEN {
+        return Err(SshProfileError::TooLarge {
+            reason: format!("the profiles take more than {MAX_FILE_LEN} bytes"),
+        });
+    }
+    let dir = Path::new(&dir);
+    Ok(secret_file::replace(
+        dir,
+        "profiles",
+        &dir.join(FILE_NAME),
+        text.as_bytes(),
+    )?)
+}
+
+/// A new profile ID: 16 random bytes as 32 lowercase hex digits.
+#[uniffi::export]
+pub fn ssh_profile_new_id() -> Result<String, SshProfileError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| SshProfileError::Random {
+        reason: format!("the OS random source failed: {e}"),
+    })?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    /// A fresh test folder, removed on drop. Its `tasty` folder does not exist yet.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default();
+            let parent = std::env::temp_dir().join(format!(
+                "tasty-mobile-core-profiles-{name}-{}-{nanos}",
+                std::process::id()
+            ));
+            std::fs::create_dir(&parent).expect("create the test folder");
+            Self(parent)
+        }
+
+        fn dir(&self) -> PathBuf {
+            self.0.join("tasty")
+        }
+
+        fn dir_string(&self) -> String {
+            self.dir().to_string_lossy().into_owned()
+        }
+
+        fn file(&self) -> PathBuf {
+            self.dir().join(FILE_NAME)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ignored = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn profile(id: &str, alias: &str) -> SshProfile {
+        SshProfile {
+            id: id.to_owned(),
+            alias: alias.to_owned(),
+            key_names: Vec::new(),
+            discovery: TastyDiscovery::default(),
+        }
+    }
+
+    const ID_A: &str = "0123456789abcdef0123456789abcdef";
+    const ID_B: &str = "fedcba9876543210fedcba9876543210";
+
+    fn full() -> Vec<SshProfile> {
+        vec![
+            SshProfile {
+                id: ID_A.into(),
+                alias: "work".into(),
+                key_names: vec!["phone".into(), "old-key".into()],
+                discovery: TastyDiscovery {
+                    remote_program: Some("/opt/tasty/bin/tasty".into()),
+                    remote_args: Some(vec!["port".into(), String::new()]),
+                    data_dir: Some(".tasty-dev".into()),
+                    port_file: Some("port".into()),
+                    explicit_port_file: Some("/run/tasty/port".into()),
+                },
+            },
+            profile(ID_B, "home.example.org"),
+        ]
+    }
+
+    #[test]
+    fn a_missing_file_has_no_profiles() {
+        let dir = TempDir::new("missing");
+        assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(Vec::new()));
+        assert!(!dir.dir().exists());
+    }
+
+    #[test]
+    fn profiles_round_trip_in_the_file_format() {
+        let dir = TempDir::new("round");
+        ssh_profiles_save(dir.dir_string(), full()).expect("save");
+        assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(full()));
+        let text = std::fs::read_to_string(dir.file()).expect("read");
+        let expected = format!(
+            "{HEADER}version = 1\n\n\
+             [[profile]]\n\
+             id = \"{ID_A}\"\n\
+             alias = \"work\"\n\
+             keys = [\"phone\", \"old-key\"]\n\n\
+             [profile.discovery]\n\
+             remote_program = \"/opt/tasty/bin/tasty\"\n\
+             remote_args = [\"port\", \"\"]\n\
+             data_dir = \".tasty-dev\"\n\
+             port_file = \"port\"\n\
+             explicit_port_file = \"/run/tasty/port\"\n\n\
+             [[profile]]\n\
+             id = \"{ID_B}\"\n\
+             alias = \"home.example.org\"\n"
+        );
+        assert_eq!(text, expected);
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.dir()), 0o700);
+        assert_eq!(mode(&dir.file()), 0o600);
+        // Saving none leaves a file with the version only.
+        ssh_profiles_save(dir.dir_string(), Vec::new()).expect("save none");
+        assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_renamed_alias_keeps_the_id() {
+        let dir = TempDir::new("rename");
+        let mut profiles = full();
+        ssh_profiles_save(dir.dir_string(), profiles.clone()).expect("save");
+        profiles[0].alias = "work-renamed".into();
+        ssh_profiles_save(dir.dir_string(), profiles).expect("save");
+        let loaded = ssh_profiles_load(dir.dir_string()).expect("load");
+        assert_eq!(loaded[0].id, ID_A);
+        assert_eq!(loaded[0].alias, "work-renamed");
+    }
+
+    #[test]
+    fn port_file_and_explicit_port_file_are_separate_values() {
+        let dir = TempDir::new("port");
+        let mut only_name = profile(ID_A, "a");
+        only_name.discovery.port_file = Some("port".into());
+        let mut only_path = profile(ID_B, "b");
+        only_path.discovery.explicit_port_file = Some("/tmp/port".into());
+        ssh_profiles_save(dir.dir_string(), vec![only_name.clone(), only_path.clone()])
+            .expect("save");
+        let loaded = ssh_profiles_load(dir.dir_string()).expect("load");
+        assert_eq!(loaded, [only_name, only_path]);
+        assert_eq!(loaded[0].discovery.explicit_port_file, None);
+        assert_eq!(loaded[1].discovery.port_file, None);
+    }
+
+    #[test]
+    fn profiles_that_break_a_rule_are_not_saved() {
+        let dir = TempDir::new("invalid");
+        let with = |change: &dyn Fn(&mut SshProfile)| {
+            let mut p = profile(ID_A, "a");
+            change(&mut p);
+            vec![p]
+        };
+        let cases: Vec<(&str, Vec<SshProfile>)> = vec![
+            ("short id", with(&|p| p.id = "abc".into())),
+            ("upper id", with(&|p| p.id = ID_A.to_uppercase())),
+            ("empty alias", with(&|p| p.alias = String::new())),
+            ("space", with(&|p| p.alias = "a b".into())),
+            ("pattern", with(&|p| p.alias = "*.example.org".into())),
+            ("negation", with(&|p| p.alias = "!a".into())),
+            (
+                "long alias",
+                with(&|p| p.alias = "a".repeat(MAX_ALIAS_LEN + 1)),
+            ),
+            ("key name", with(&|p| p.key_names = vec!["a/b".into()])),
+            (
+                "key twice",
+                with(&|p| p.key_names = vec!["k".into(), "k".into()]),
+            ),
+            (
+                "empty program",
+                with(&|p| p.discovery.remote_program = Some(String::new())),
+            ),
+            (
+                "newline",
+                with(&|p| p.discovery.data_dir = Some("a\nb".into())),
+            ),
+            (
+                "arg newline",
+                with(&|p| p.discovery.remote_args = Some(vec!["a\nb".into()])),
+            ),
+            ("same id", vec![profile(ID_A, "a"), profile(ID_A, "b")]),
+            ("same alias", vec![profile(ID_A, "a"), profile(ID_B, "a")]),
+        ];
+        for (case, profiles) in cases {
+            let error = ssh_profiles_save(dir.dir_string(), profiles).expect_err(case);
+            assert!(
+                matches!(error, SshProfileError::Invalid { .. }),
+                "{case}: {error:?}"
+            );
+        }
+        assert!(!dir.file().exists());
+        // The control: the longest alias and an alias with dots and a user-like @ are kept.
+        let longest = with(&|p| p.alias = "a".repeat(MAX_ALIAS_LEN));
+        ssh_profiles_save(dir.dir_string(), longest).expect("save");
+        ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "me@host.example-1")])
+            .expect("save");
+    }
+
+    #[test]
+    fn a_file_this_app_cannot_read_is_reported_and_kept() {
+        let dir = TempDir::new("bad");
+        std::fs::create_dir(dir.dir()).expect("create");
+        let header = format!("version = 1\n[[profile]]\nid = \"{ID_A}\"\nalias = \"a\"\n");
+        let cases = [
+            "not toml [".to_owned(),
+            "version = 2\n".to_owned(),
+            "profile = []\n".to_owned(),
+            format!("{header}colour = \"red\"\n"),
+            format!("{header}[profile.discovery]\nport = 1\n"),
+            "version = 1\n[[profile]]\nid = \"abc\"\nalias = \"a\"\n".to_owned(),
+            format!("{header}[[profile]]\nid = \"{ID_A}\"\nalias = \"b\"\n"),
+        ];
+        for case in &cases {
+            std::fs::write(dir.file(), case).expect("write");
+            let error = ssh_profiles_load(dir.dir_string()).expect_err(case);
+            assert!(
+                matches!(error, SshProfileError::BadFile { .. }),
+                "{case}: {error:?}"
+            );
+            assert_eq!(&std::fs::read_to_string(dir.file()).expect("read"), case);
+        }
+        std::fs::write(dir.file(), b"\xff\xfe").expect("write");
+        assert!(matches!(
+            ssh_profiles_load(dir.dir_string()),
+            Err(SshProfileError::BadFile { .. })
+        ));
+        // The control: the header alone reads.
+        std::fs::write(dir.file(), &header).expect("write");
+        assert_eq!(
+            ssh_profiles_load(dir.dir_string()),
+            Ok(vec![profile(ID_A, "a")])
+        );
+    }
+
+    #[test]
+    fn new_ids_are_valid_and_differ() {
+        let a = ssh_profile_new_id().expect("id");
+        let b = ssh_profile_new_id().expect("id");
+        assert!(is_valid_id(&a), "{a}");
+        assert!(is_valid_id(&b), "{b}");
+        assert_ne!(a, b);
+    }
+}

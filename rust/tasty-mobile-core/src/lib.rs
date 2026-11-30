@@ -5,7 +5,8 @@
 //! It also holds the device key of the Tasty network (`device`), the trusted device IDs of
 //! remote peers (`peer_store`) and the wrapped private keys (`wrapped_keys`), and reads the
 //! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`). For
-//! SSH it makes user keys (`ssh_key`) and keeps the app's SSH folder (`ssh_files`).
+//! SSH it makes user keys (`ssh_key`), keeps the app's SSH folder (`ssh_files`) and the
+//! app's own profile values (`profiles`).
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates.
@@ -13,6 +14,8 @@
 mod device;
 mod overview;
 mod peer_store;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod profiles;
 mod remote_error;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod secret_file;
@@ -36,6 +39,11 @@ pub use overview::{
 };
 pub use peer_store::{
     PeerKeyError, PeerPin, peer_key_get, peer_key_pin_if_absent, peer_key_reregister,
+};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub use profiles::{
+    SshProfile, SshProfileError, TastyDiscovery, ssh_profile_new_id, ssh_profiles_load,
+    ssh_profiles_save,
 };
 pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
