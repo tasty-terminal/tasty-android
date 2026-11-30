@@ -89,8 +89,10 @@ impl Error for SshKeyError {}
 /// Makes an Ed25519 key with `comment` and returns its OpenSSH private key text and public key
 /// line. The comment goes into both; it may be empty.
 ///
-/// The returned private key is secret. The caller wraps it and clears it; this side clears its
-/// own buffers, but the copy handed across the language boundary is the caller's to clear.
+/// The returned private key is secret. The caller wraps it and clears its copy. Clearing is best
+/// effort: this side clears the buffers it builds the key in, but UniFFI serializes the returned
+/// record into buffers of its own (the moved-out `Vec` and the serialization buffer handed to
+/// Kotlin) and frees them without clearing them; no code here can reach those.
 #[uniffi::export]
 pub fn make_ed25519_key(comment: String) -> Result<MadeSshKey, SshKeyError> {
     check_comment(&comment)?;
@@ -105,7 +107,8 @@ pub fn make_ed25519_key(comment: String) -> Result<MadeSshKey, SshKeyError> {
     let key = SigningKey::from_bytes(&seed);
     let mut private = encode_private(&key, u32::from_be_bytes(check), &comment);
     Ok(MadeSshKey {
-        // Moved out, not copied: the emptied buffer is all that is left to clear.
+        // Moved out, not copied, so this side leaves no copy of its own. UniFFI then serializes
+        // this Vec and frees it without clearing it (see above).
         private_openssh: std::mem::take(&mut *private),
         public_line: public_line(&key.verifying_key().to_bytes(), &comment),
     })
@@ -273,11 +276,13 @@ pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 /// check numbers match and the comment is not empty and has no control character.
 ///
 /// Every other format (PEM `BEGIN RSA PRIVATE KEY`, PKCS#8 `BEGIN PRIVATE KEY` or `BEGIN
-/// ENCRYPTED PRIVATE KEY`, PuTTY files) gives `None`: their public key cannot be read without
-/// the key math of each type or the passphrase. Whether a key can be used is not decided here;
-/// the SSH library decides that when it is handed the key.
+/// ENCRYPTED PRIVATE KEY`, PuTTY files) gives `None`: this does not read their public key.
+/// Whether a key can be used is not decided here; the SSH library decides that when it is
+/// handed the key.
 ///
-/// The bytes are secret; this side clears its copy.
+/// The bytes are secret. Clearing is best effort: this side clears the `Vec` it is given and the
+/// buffers it decodes into, but UniFFI first copies the bytes out of the buffer Kotlin handed
+/// over and frees that buffer without clearing it.
 #[uniffi::export]
 pub fn openssh_public_line(private_key: Vec<u8>) -> Option<String> {
     let private_key = Zeroizing::new(private_key);

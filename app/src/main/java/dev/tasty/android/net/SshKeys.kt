@@ -23,6 +23,11 @@ import java.nio.charset.CodingErrorAction
  * public key file is missing or names another key, [publicLine] writes it again from the stored
  * key; [make] and [importKey] do that when the name already has a key.
  *
+ * Private key bytes are cleared once they are wrapped or read, on every way out. This is best
+ * effort: the key bytes cross to the Rust core when a key is made and when its public key is read,
+ * and UniFFI copies them into buffers of its own on the way (on both sides of the boundary) that
+ * it frees without clearing. Only the arrays this class holds are cleared.
+ *
  * The calls use the Keystore and read and write files, so they must not run on the UI thread.
  * They throw [KeyVaultException] from the vault, [SshFileException] from the folder, and the
  * errors listed on each call.
