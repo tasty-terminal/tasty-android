@@ -9,12 +9,18 @@
 //! and refuses it. No private key is ever written here; private keys are wrapped in the key
 //! vault.
 //!
+//! Every call takes the folder path as text and first rebuilds it from its components, so a
+//! trailing `/` or `.` is dropped: with those, Linux follows a link at the last part of the
+//! path, and the check that the folder is not a link would look at the link's target. A path
+//! whose last part is not a name (`..`, `/` alone, an empty path) is refused with
+//! [`SshFileError::Unsafe`].
+//!
 //! Linux and Android only, like `secret_file`.
 
 use std::error::Error;
 use std::fmt;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::secret_file::{self, SecretFileError};
 use crate::wrapped_keys::{is_valid_name, open_regular};
@@ -122,6 +128,18 @@ fn check_dir(dir: &Path) -> Result<(), SshFileError> {
     check_entry(dir, true, 0o700)
 }
 
+/// The SSH folder path `dir` rebuilt from its components, which drops a trailing `/` or `.`,
+/// so a link at its last part is seen as a link. The last part must be a name.
+fn folder_path(dir: &str) -> Result<PathBuf, SshFileError> {
+    let path: PathBuf = Path::new(dir).components().collect();
+    match path.components().next_back() {
+        Some(Component::Normal(_)) => Ok(path),
+        _ => Err(SshFileError::Unsafe {
+            reason: format!("the SSH folder path {dir:?} does not end with a folder name"),
+        }),
+    }
+}
+
 /// The path of the public key file of `name`, after checking the name.
 fn public_path(dir: &Path, name: &str) -> Result<PathBuf, SshFileError> {
     if !is_valid_name(name) {
@@ -161,7 +179,7 @@ fn read_file(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, SshFileError>
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_folder_prepare(dir: String) -> Result<(), SshFileError> {
-    let dir = Path::new(&dir);
+    let dir = &folder_path(&dir)?;
     check_dir(dir)?;
     for name in [CONFIG, KNOWN_HOSTS] {
         let path = dir.join(name);
@@ -186,7 +204,7 @@ pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> 
             ),
         });
     }
-    let dir = Path::new(&dir);
+    let dir = &folder_path(&dir)?;
     check_dir(dir)?;
     Ok(secret_file::replace(dir, CONFIG, &dir.join(CONFIG), &text)?)
 }
@@ -197,7 +215,7 @@ pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> 
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(), SshFileError> {
-    let dir = Path::new(&dir);
+    let dir = &folder_path(&dir)?;
     let path = public_path(dir, &name)?;
     check_dir(dir)?;
     if line.is_empty() || line.chars().any(char::is_control) {
@@ -220,7 +238,7 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_public_key_read(dir: String, name: String) -> Result<Option<String>, SshFileError> {
-    let dir = Path::new(&dir);
+    let dir = &folder_path(&dir)?;
     let path = public_path(dir, &name)?;
     check_dir(dir)?;
     let Some(bytes) = read_file(&path, MAX_PUBLIC_LEN)? else {
@@ -391,6 +409,60 @@ mod tests {
             .expect("link");
         let error = ssh_public_key_read(dir.ssh_string(), "link".into()).expect_err("link");
         assert!(matches!(error, SshFileError::Io { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn a_linked_folder_is_refused_also_with_a_trailing_slash_or_dot() {
+        let dir = TempDir::new("trailing");
+        let elsewhere = dir.0.join("elsewhere");
+        std::fs::create_dir(&elsewhere).expect("create");
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700))
+            .expect("chmod");
+        std::os::unix::fs::symlink(&elsewhere, dir.ssh()).expect("link");
+        for suffix in ["", "/", "/.", "//", "/./"] {
+            let path = format!("{}{suffix}", dir.ssh_string());
+            let results = [
+                ssh_folder_prepare(path.clone()),
+                ssh_config_write(path.clone(), b"Host a\n".to_vec()),
+                ssh_public_key_write(path.clone(), "k".into(), "ssh-ed25519 A".into()),
+                ssh_public_key_read(path.clone(), "k".into()).map(|_| ()),
+            ];
+            for result in results {
+                assert!(
+                    matches!(result, Err(SshFileError::Unsafe { .. })),
+                    "{path}: {result:?}"
+                );
+            }
+        }
+        assert_eq!(std::fs::read_dir(&elsewhere).expect("list").count(), 0);
+
+        // A path that does not end with a name is refused.
+        for path in [
+            String::new(),
+            "/".to_owned(),
+            format!("{}/..", dir.ssh_string()),
+        ] {
+            let result = ssh_folder_prepare(path.clone());
+            assert!(
+                matches!(result, Err(SshFileError::Unsafe { .. })),
+                "{path:?}: {result:?}"
+            );
+        }
+
+        // The control: a real folder with a trailing slash or dot is used.
+        std::fs::remove_file(dir.ssh()).expect("remove the link");
+        ssh_folder_prepare(format!("{}/", dir.ssh_string())).expect("prepare");
+        ssh_public_key_write(
+            format!("{}/.", dir.ssh_string()),
+            "k".into(),
+            "ssh-ed25519 A".into(),
+        )
+        .expect("write");
+        assert_eq!(
+            ssh_public_key_read(dir.ssh_string(), "k".into()).expect("read"),
+            Some("ssh-ed25519 A".into())
+        );
+        assert_eq!(mode(&dir.ssh()), 0o700);
     }
 
     #[test]
