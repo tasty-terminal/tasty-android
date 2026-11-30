@@ -126,7 +126,6 @@ abstract class UniffiBindgen : DefaultTask() {
                 "uniffi-bindgen",
                 "--",
                 "generate",
-                "--library",
                 library.get().asFile.absolutePath,
                 "--language",
                 "kotlin",
