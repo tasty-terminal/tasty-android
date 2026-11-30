@@ -211,11 +211,13 @@ class PeerKeysTest {
         val peer = "forapp-test-${System.nanoTime()}"
         val record = File(appPeersDir, "$peer.id")
         val (first, second) = deviceIds(2)
-        // The entry of the process stays open for the rest of the run, so only this test's record is
-        // removed, not the folders.
+        // The entry of the process stays open for the rest of the run, so the folders stay. The record
+        // is removed only when this test made it: a record that was already there is someone else's.
+        var inserted = false
         try {
             val entry = runBlocking { NetworkEntry.forApp(context) }
             val pin = entry.peerStore.pinIfAbsent(peer, first)
+            inserted = pin == PinResult.Inserted
             Log.i(TAG, "forApp: dir=$appPeersDir pin=$pin")
             assertEquals(PinResult.Inserted, pin)
             assertTrue(record.isFile)
@@ -225,7 +227,7 @@ class PeerKeysTest {
             keys.reregister(peer, second)
             assertEquals(second, store(appPeersDir).get(peer))
         } finally {
-            record.delete()
+            if (inserted) record.delete()
         }
     }
 
