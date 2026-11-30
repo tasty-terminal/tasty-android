@@ -85,16 +85,28 @@ abstract class CargoNdkBuild : DefaultTask() {
     fun build() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
+        // cargo-ndk copies every .so it built (also a dependency's cdylib); package the app's only.
+        val staging = temporaryDir.resolve("jniLibs")
+        staging.deleteRecursively()
         exec.exec {
             workingDir = rustDir.get().asFile
             environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
             val targets = abis.get().flatMap { listOf("-t", it) }
             commandLine(
                 listOf("cargo", "ndk") + targets +
-                    listOf("-P", minSdk.get().toString(), "-o", out.absolutePath) +
+                    listOf("-P", minSdk.get().toString(), "-o", staging.absolutePath) +
                     listOf("build", "--release", "--locked", "-p", "tasty-mobile-core"),
             )
         }
+        for (abi in abis.get()) {
+            val library = staging.resolve("$abi/$LIBRARY")
+            check(library.isFile) { "cargo-ndk did not write $library" }
+            library.copyTo(out.resolve("$abi/$LIBRARY"))
+        }
+    }
+
+    companion object {
+        const val LIBRARY = "libtasty_mobile_core.so"
     }
 }
 
@@ -187,7 +199,7 @@ val uniffiBindgen =
     tasks.register<UniffiBindgen>("uniffiBindgen") {
         library.set(
             cargoNdkBuild.flatMap { build ->
-                build.outputDir.zip(build.abis) { dir, abis -> dir.file("${abis.first()}/libtasty_mobile_core.so") }
+                build.outputDir.zip(build.abis) { dir, abis -> dir.file("${abis.first()}/${CargoNdkBuild.LIBRARY}") }
             },
         )
         rustDir.set(rustWorkspace)
