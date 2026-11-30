@@ -31,6 +31,17 @@ interface OverviewChannel {
     fun finish()
 }
 
+/**
+ * Opens a request channel again to the remote the app remembers, when the app comes back to the
+ * foreground. Opening it (SSH, the profile and its key) is the job of the code that gave the first
+ * channel.
+ */
+fun interface OverviewChannelSource {
+    /** A new channel to the remembered remote, or null when there is none or it cannot be opened. */
+    @WorkerThread
+    fun reopen(): OverviewChannel?
+}
+
 /** What a [OverviewChannel.call] returned. */
 sealed interface CallResult {
     /** The `result` value of the answer as JSON text. */

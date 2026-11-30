@@ -3,9 +3,13 @@ package dev.tasty.android.net.remote
 import android.util.Log
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.RemoteErrorKind
+import dev.tasty.android.net.AppEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,15 +24,36 @@ import java.time.Duration
  * once, when the channel is replaced, has ended or the repository is closed. Calls and ends run on
  * [io]; the public calls return at once and may come from any thread.
  *
- * Every read gets a number, and a new read, a new channel or [close] takes the next one. A result
- * whose number is no longer the current one is dropped, so an answer that comes back after its
- * channel was replaced or closed never overwrites a newer state.
+ * The list is read when a channel is given (the first read, and again after a reconnect), on
+ * [refresh], and when the app comes back to the foreground. Changes of who holds a surface are not
+ * followed; that comes with a later stage.
  *
+ * App signals ([AppEvent] from `AppSignals.events`) are followed by four rules:
+ * 1. [events] is collected from the constructor on, before any channel is given, because the
+ *    signals keep no past events for a late collector.
+ * 2. Whether the app is in the foreground at the start comes from [inForeground], a query, not from
+ *    an event: no event comes for the side the app is already on.
+ * 3. While the app is in the background no request is sent. [AppEvent.Background] ends the channel
+ *    with [OverviewChannel.finish] (not left to the garbage collector), a channel given then is
+ *    ended at once, and [refresh] does nothing. [AppEvent.Foreground] asks [source] for a new
+ *    channel to the same remote and reads the list through it.
+ * 4. Every read and every reopen gets a number, and a new read, a new channel, going to the
+ *    background or [close] takes the next one. A result whose number is no longer the current one
+ *    is dropped, so an answer that comes back after its channel was replaced or ended never
+ *    overwrites a newer state, and a channel reopened too late is ended unused.
+ *
+ * @param events the app signals, collected until [close].
+ * @param inForeground whether the app is in the foreground now; asked once, after [events] is
+ *   collected, so a switch in between is not lost.
+ * @param source opens the channel again after the app comes back to the foreground.
  * @param requiredCapabilities capability names the overview must list, or the state is
  *   [OverviewState.MissingCapabilities]. The tasty contract has not named any yet.
  * @param onAppDefect records a failure that only a defect of the app can cause.
  */
 class RemoteTastyOverview(
+    events: Flow<AppEvent>,
+    inForeground: () -> Boolean,
+    private val source: OverviewChannelSource,
     private val scope: CoroutineScope,
     private val interpreter: OverviewInterpreter = NativeOverviewInterpreter,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -46,6 +71,19 @@ class RemoteTastyOverview(
     private var channel: OverviewChannel? = null
     private var generation = 0L
     private var closed = false
+    private var foreground = false
+
+    // Set when the background ended a channel, cleared when a channel is given again.
+    private var reopenOnForeground = false
+
+    // Rule 1: started before the constructor returns, so nothing sent after it is missed.
+    private val follower: Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { events.collect { onAppEvent(it) } }
+
+    init {
+        // Rule 2: the side the app is on now, asked after collecting started.
+        synchronized(lock) { foreground = inForeground() }
+    }
 
     /**
      * Takes [channel] over and reads the overview through it. A channel given before is ended. Give
@@ -54,13 +92,25 @@ class RemoteTastyOverview(
     fun connect(channel: OverviewChannel) {
         val previous: OverviewChannel?
         synchronized(lock) {
-            if (closed) {
-                previous = channel
-            } else {
-                previous = this.channel
-                this.channel = channel
-                mutableState.value = OverviewState.Loading
-                readLocked(channel)
+            when {
+                closed -> {
+                    previous = channel
+                }
+
+                !foreground -> {
+                    // Rule 3: no channel is kept in the background; the foreground opens it again.
+                    previous = channel
+                    reopenOnForeground = true
+                    mutableState.value = OverviewState.Closed(ClosedCause.InBackground)
+                }
+
+                else -> {
+                    previous = this.channel
+                    this.channel = channel
+                    reopenOnForeground = false
+                    mutableState.value = OverviewState.Loading
+                    readLocked(channel)
+                }
             }
         }
         previous?.let(::finishLater)
@@ -69,23 +119,83 @@ class RemoteTastyOverview(
     /** Reads the overview again through the current channel. Without one it does nothing. */
     fun refresh() {
         synchronized(lock) {
-            if (closed) return
+            if (closed || !foreground) return
             channel?.let(::readLocked)
         }
     }
 
-    /** Ends the channel; the repository does nothing after this. */
+    /** Ends the channel and stops following the app signals; the repository does nothing after this. */
     fun close() {
         val previous: OverviewChannel?
         synchronized(lock) {
             if (closed) return
             closed = true
+            follower.cancel()
             generation++
             previous = channel
             channel = null
             mutableState.value = OverviewState.Closed(ClosedCause.RepositoryClosed)
         }
         previous?.let(::finishLater)
+    }
+
+    private fun onAppEvent(event: AppEvent) {
+        // A new network may break the channel; the code that opened it gives a new one.
+        when (event) {
+            AppEvent.Background -> toBackground()
+            AppEvent.Foreground -> toForeground()
+            is AppEvent.NetworkChanged, AppEvent.NetworkLost -> Unit
+        }
+    }
+
+    private fun toBackground() {
+        val previous: OverviewChannel?
+        synchronized(lock) {
+            if (closed) return
+            foreground = false
+            // Rule 4: an answer or a reopen still running is dropped.
+            generation++
+            previous = channel
+            channel = null
+            if (previous != null) {
+                reopenOnForeground = true
+                mutableState.value = OverviewState.Closed(ClosedCause.InBackground)
+            }
+        }
+        previous?.let(::finishLater)
+    }
+
+    private fun toForeground() {
+        synchronized(lock) {
+            if (closed) return
+            foreground = true
+            // With a channel already there (the signals were started while in the foreground),
+            // the list is read again through it.
+            val current = channel
+            when {
+                current != null -> readLocked(current)
+                reopenOnForeground -> reopenLocked()
+            }
+        }
+    }
+
+    private fun reopenLocked() {
+        val number = ++generation
+        scope.launch(io) {
+            // Null: nothing to reopen or it could not be opened; the state stays closed.
+            val reopened = source.reopen() ?: return@launch
+            val late: Boolean
+            synchronized(lock) {
+                late = number != generation
+                if (!late) {
+                    channel = reopened
+                    reopenOnForeground = false
+                    mutableState.value = OverviewState.Loading
+                    readLocked(reopened)
+                }
+            }
+            if (late) reopened.finish()
+        }
     }
 
     private fun readLocked(channel: OverviewChannel) {

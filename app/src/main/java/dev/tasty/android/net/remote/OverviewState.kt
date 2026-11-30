@@ -90,6 +90,9 @@ enum class ClosedCause {
     /** The channel ended (the remote closed it or the connection broke). */
     ChannelEnded,
 
+    /** The app went to the background, which ends the channel. */
+    InBackground,
+
     /** The repository was closed. */
     RepositoryClosed,
 }

@@ -15,6 +15,9 @@ class RemoteTastyOverviewTest {
 
     private fun repository(requiredCapabilities: Set<String> = emptySet()) =
         RemoteTastyOverview(
+            events = harness.events,
+            inForeground = { true },
+            source = { null },
             scope = harness.scope,
             interpreter = interpreter,
             io = harness.io,

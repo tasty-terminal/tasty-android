@@ -4,11 +4,13 @@ import dev.tasty.android.core.RemoteErrorKind
 import dev.tasty.android.core.RemoteSurface
 import dev.tasty.android.core.RemoteWorkspace
 import dev.tasty.android.core.RemoteWorkspaceOverview
+import dev.tasty.android.net.AppEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -136,6 +138,9 @@ class OverviewHarness : AutoCloseable {
     val io = executor.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val defects = CopyOnWriteArrayList<String>()
+
+    /** The app signals the repository follows; sent from the test thread. */
+    val events = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
 
     /** Waits until the work queued on [io], and the work it queued in turn, has run. */
     fun settle() {
