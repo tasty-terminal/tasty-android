@@ -44,7 +44,11 @@ const BLOCK_LEN: usize = 8;
 /// The longest comment, in bytes.
 const MAX_COMMENT_LEN: usize = 1024;
 /// The ciphers of OpenSSH private keys that put an authentication tag after the private part.
-const AEAD_CIPHERS: [&[u8]; 2] = [b"chacha20-poly1305@openssh.com", b"aes256-gcm@openssh.com"];
+const AEAD_CIPHERS: [&[u8]; 3] = [
+    b"chacha20-poly1305@openssh.com",
+    b"aes128-gcm@openssh.com",
+    b"aes256-gcm@openssh.com",
+];
 
 /// A key made by [`make_ed25519_key`].
 #[derive(uniffi::Record)]
@@ -270,10 +274,12 @@ pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 /// line, Base64 lines (a `\r` before each `\n` is allowed), the END line, optional white space.
 /// The file must hold exactly one key. The line is the key type and the Base64 public key blob,
 /// both from the part of the file that is never encrypted, so a key locked with a passphrase
-/// gives its line too, with any cipher: after the private part only the 16-byte tag of
-/// `chacha20-poly1305@openssh.com` and `aes256-gcm@openssh.com` is allowed, nothing else. The comment is in the private part: it is added only when that part is
-/// not encrypted (cipher `none`), the key is `ssh-ed25519` (the one layout read here), the two
-/// check numbers match and the comment is not empty and has no control character.
+/// gives its line too. After the private part, the three AEAD ciphers of OpenSSH
+/// (`chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`) put a
+/// 16-byte tag, which must be there; every other cipher puts nothing, and any byte after the
+/// private part gives `None`. The comment is in the private part: it is added only when that
+/// part is not encrypted (cipher `none`), the key is `ssh-ed25519` (the one layout read here),
+/// the two check numbers match and the comment is not empty and has no control character.
 ///
 /// Every other format (PEM `BEGIN RSA PRIVATE KEY`, PKCS#8 `BEGIN PRIVATE KEY` or `BEGIN
 /// ENCRYPTED PRIVATE KEY`, PuTTY files) gives `None`: this does not read their public key.
@@ -714,9 +720,9 @@ mod tests {
     }
 
     /// ssh-keygen makes keys (Ed25519 without a passphrase, Ed25519 locked with the default
-    /// cipher and with each AEAD cipher, RSA) and writes their
-    /// `.pub`; the line read from each private key file matches it. The comment is expected only
-    /// for the unencrypted Ed25519 key. Skipped, with a line on stderr, when ssh-keygen is not
+    /// cipher and with each of the three AEAD ciphers, RSA) and writes their `.pub`; the line
+    /// read from each private key file matches it. The comment is expected only for the
+    /// unencrypted Ed25519 key. Skipped, with a line on stderr, when ssh-keygen is not
     /// installed.
     #[cfg(unix)]
     #[test]
@@ -741,6 +747,13 @@ mod tests {
                 "ed25519",
                 "a passphrase",
                 Some("chacha20-poly1305@openssh.com"),
+                false,
+            ),
+            (
+                "ed25519-gcm128",
+                "ed25519",
+                "a passphrase",
+                Some("aes128-gcm@openssh.com"),
                 false,
             ),
             (

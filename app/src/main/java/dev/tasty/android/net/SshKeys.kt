@@ -144,9 +144,12 @@ class SshKeys(
      *
      * The public key is read when the stored key is the text of an OpenSSH private key file
      * holding one key; that part of the file is not encrypted, so a key locked with a passphrase
-     * gives it too, but its comment only when the key is Ed25519 and not locked. Other formats
-     * (PEM, PKCS#8) give none, and then the public key file is not touched: a file left from an
-     * earlier key under the name is not returned.
+     * gives it too, but its comment only when the key is Ed25519 and not locked. A locked key is
+     * read when its cipher is one of the OpenSSH AEAD ciphers (chacha20-poly1305, aes128-gcm,
+     * aes256-gcm), which put a 16-byte tag after the private part, or another cipher, which puts
+     * nothing there; a file with other bytes there gives none. Other formats (PEM, PKCS#8) give
+     * none, and then the public key file is not touched: a file left from an earlier key under
+     * the name is not returned.
      *
      * The public key file is made to hold exactly the line and a line break: when it is missing,
      * larger than the limit, not UTF-8, more than one line or anything else than the line, it is
