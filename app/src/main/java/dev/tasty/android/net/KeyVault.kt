@@ -41,6 +41,11 @@ import javax.crypto.spec.GCMParameterSpec
  * no user authentication. A file whose Keystore key is gone or no longer unwraps it is reported
  * with a [KeyVaultException] and kept: the user makes or imports the key again.
  *
+ * Each name has a change count in the process ([generation]): it goes up when [store] inserts a
+ * key under the name and when [delete] removes one, in the same lock as the file change, and the
+ * change listeners ([addChangeListener]) are called in that lock too. All vaults over one folder
+ * share the counts.
+ *
  * The calls read and write files and use the Keystore, so they must not run on the UI thread.
  */
 class KeyVault(
@@ -96,7 +101,8 @@ class KeyVault(
         wrapped[MAGIC.size + 1] = IV_LEN.toByte()
         iv.copyInto(wrapped, MAGIC.size + 2)
         ciphertext.copyInto(wrapped, HEADER_LEN)
-        val inserted = files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) }
+        val inserted =
+            changing(name) { files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) } }
         return if (inserted) StoreResult.Inserted else StoreResult.Exists
     }
 
@@ -193,7 +199,61 @@ class KeyVault(
     @WorkerThread
     fun delete(name: String): Boolean {
         checkName(name)
-        return files { wrappedKeyDelete(dir.absolutePath, name) }
+        return changing(name) { files { wrappedKeyDelete(dir.absolutePath, name) } }
+    }
+
+    /**
+     * The change count of [name] in this folder: how many times this process inserted or deleted
+     * a key under it. Read it under [withChangeLock] to compare it with the files.
+     */
+    fun generation(name: String): Long = withChangeLock { changes().generations[name] ?: 0L }
+
+    /**
+     * Runs [block] in the lock that [store] and [delete] change the files and the counts in, so no
+     * change of this process happens meanwhile. It must not wait on anything slow.
+     */
+    fun <T> withChangeLock(block: () -> T): T = synchronized(CHANGE_LOCK) { block() }
+
+    /**
+     * Calls [listener] with the name after each inserted or deleted key of this folder, in the
+     * change lock. A listener that throws does not stop the change or the other listeners.
+     */
+    fun addChangeListener(listener: (String) -> Unit) {
+        withChangeLock { changes().listeners.add(listener) }
+    }
+
+    /** Stops calling [listener]. */
+    fun removeChangeListener(listener: (String) -> Unit) {
+        withChangeLock { changes().listeners.remove(listener) }
+    }
+
+    /** Runs the file change [block] of [name] in the change lock; when it changed, counts it. */
+    private fun changing(
+        name: String,
+        block: () -> Boolean,
+    ): Boolean =
+        withChangeLock {
+            val changed = block()
+            if (changed) {
+                val changes = changes()
+                changes.generations[name] = (changes.generations[name] ?: 0L) + 1
+                for (listener in changes.listeners.toList()) {
+                    try {
+                        listener(name)
+                    } catch (_: Exception) {
+                        // The key is changed already; the other listeners still hear of it.
+                    }
+                }
+            }
+            changed
+        }
+
+    private fun changes(): Changes = CHANGES.getOrPut(dir.absolutePath) { Changes() }
+
+    /** The change counts and listeners of one folder. */
+    private class Changes {
+        val generations = HashMap<String, Long>()
+        val listeners = mutableListOf<(String) -> Unit>()
     }
 
     /**
@@ -284,6 +344,12 @@ class KeyVault(
         private val MAGIC = "TSKV".toByteArray(Charsets.US_ASCII)
         private val HEADER_LEN = MAGIC.size + 1 + 1 + IV_LEN
         private val KEY_LOCK = Any()
+
+        /** The lock of every file change and its count, for all folders. */
+        private val CHANGE_LOCK = Any()
+
+        /** The changes of each folder, by absolute path; read and written in [CHANGE_LOCK]. */
+        private val CHANGES = HashMap<String, Changes>()
 
         private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 

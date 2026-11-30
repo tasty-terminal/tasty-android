@@ -246,6 +246,34 @@ class KeyVaultTest {
         }
     }
 
+    @Test
+    fun changesAreCountedPerNameOnlyWhenTheFilesChange() {
+        val vault = vault()
+        val heard = mutableListOf<String>()
+        val listener: (String) -> Unit = { heard += it }
+        vault.addChangeListener(listener)
+        try {
+            assertEquals(0L, vault.generation(NAME))
+            assertEquals(KeyVault.StoreResult.Inserted, vault.store(NAME, secret(32)))
+            assertEquals(1L, vault.generation(NAME))
+            // The name has a key: nothing changes, nothing is counted.
+            assertEquals(KeyVault.StoreResult.Exists, vault.store(NAME, secret(32)))
+            assertEquals(1L, vault.generation(NAME))
+            // Another vault over the same folder shares the counts.
+            assertEquals(1L, KeyVault(keysDir, alias).generation(NAME))
+            assertTrue(vault.delete(NAME))
+            assertEquals(2L, vault.generation(NAME))
+            assertFalse(vault.delete(NAME))
+            assertEquals(2L, vault.generation(NAME))
+            assertEquals(0L, vault.generation("key-2"))
+            assertEquals(listOf(NAME, NAME), heard)
+        } finally {
+            vault.removeChangeListener(listener)
+        }
+        vault.store(NAME, secret(32))
+        assertEquals(listOf(NAME, NAME), heard)
+    }
+
     private companion object {
         const val TAG = "KeyVaultTest"
         const val NAME = "key-1"
