@@ -48,7 +48,7 @@
   | 상태 | Kotlin 저장소(repository)와 ViewModel. 막히는 Rust 호출을 화면 스레드 밖에서 부른다 | `app/` |
   | 생성 바인딩 | UniFFI가 만든 Kotlin. 앱 크레이트의 패키지는 `dev.tasty.android.core`(`work/android-terminal`의 `rust/tasty-mobile-core/uniffi.toml`). Rust 라이브러리는 JNA로 싣는다 | 빌드 산출물(커밋하지 않는다) |
   | 앱 Rust | 앱 cdylib `tasty-mobile-core`. ABI마다 **Rust cdylib 하나**(`libtasty_mobile_core.so`)를 싣는다. JNA는 자기 네이티브 라이브러리를 따로 싣는다 | `rust/tasty-mobile-core` |
-  | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(`v0.1.0`의 ffi는 transport(SSH 없음)·p2p·identity·frame에 의존한다. p2p는 지금 링크되며 `TastyNetConfig.p2p`가 없어도 그 rlib과 quinn·rustls·ring이 들어온다. 내장 SSH는 FFI 2단계 판에서, topology는 토폴로지 바인딩 때 더해진다. `crates/tasty-net-ffi/Cargo.toml`·`docs/design/mobile.md` "크레이트"@v0.1.0, quinn·rustls·ring은 `crates/tasty-net-p2p/Cargo.toml`@v0.1.0 16·17행), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
+  | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(`v0.1.0`의 ffi는 transport(SSH 없음)·p2p·identity·frame에 의존한다. 그 태그의 ffi 의존 그래프에서는 p2p가 늘 링크되어 `TastyNetConfig.p2p`가 없어도 그 rlib과 quinn·rustls·ring이 들어온다. 앱의 `rust/Cargo.lock`에는 아직 `tasty-net-ffi`가 없고 앱 반영은 ③-a다. 내장 SSH는 FFI 2단계 판에서, topology는 토폴로지 바인딩 때 더해진다. `crates/tasty-net-ffi/Cargo.toml`·`docs/design/mobile.md` "크레이트"@v0.1.0, quinn·rustls·ring은 `crates/tasty-net-p2p/Cargo.toml`@v0.1.0 16·17행), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
 
 - 한 cdylib으로 묶는 근거: UniFFI 라이브러리 모드는 한 cdylib에 링크된 UniFFI 크레이트 전부의 바인딩을 한 번에 만든다. 그래서 앱 export와 tasty-network export를 `.so` 하나에서 함께 생성하고 부를 수 있다. Rust 표준 라이브러리와 전역 상태도 한 벌만 실린다. (런타임이 두 벌 실린다는 근거는 쓰지 않는다. `tasty-terminal`@`e1e705bc`는 tokio에 의존하지 않는다.)
 - 계약(R1 판정 기준):
