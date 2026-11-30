@@ -6,6 +6,7 @@ import android.system.Os
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
 import dev.tasty.android.core.opensshPublicLine
 import org.junit.After
@@ -119,17 +120,47 @@ class SshKeysTest {
         assertEquals(KeyVault.StoreResult.Exists, keys.make("k", "c").stored)
         assertEquals("$line\n", pub.readText())
 
-        // A file that names another key is replaced; one with the same key keeps its comment.
-        pub.writeText("${SshKeyFixtures.OPENSSH_PLAIN_PUB}\n")
-        assertEquals(line, keys.publicLine("k"))
-        assertEquals("$line\n", pub.readText())
-        pub.writeText("${keyWords(line)} renamed\n")
-        assertEquals("${keyWords(line)} renamed", keys.publicLine("k"))
+        // Anything else than the line is replaced: another key, the same key with another
+        // comment, the line with more lines after it, a file over the size limit, bytes that are
+        // not UTF-8.
+        val others =
+            listOf(
+                "${SshKeyFixtures.OPENSSH_PLAIN_PUB}\n".toByteArray(),
+                "${keyWords(line)} renamed\n".toByteArray(),
+                "$line\nssh-ed25519 AAAA extra\n".toByteArray(),
+                ByteArray(16 * 1024 + 1) { 'a'.code.toByte() },
+                byteArrayOf(-1, -2, '\n'.code.toByte()),
+            )
+        for ((i, other) in others.withIndex()) {
+            pub.writeBytes(other)
+            assertEquals("case $i", line, keys.publicLine("k"))
+            assertEquals("case $i", "$line\n", pub.readText())
+        }
+
+        // A link is not followed or replaced.
+        assertTrue(pub.delete())
+        Os.symlink(File(folder.dir, SshFolder.CONFIG).path, pub.path)
+        assertThrows(SshFileException.Io::class.java) { keys.publicLine("k") }
+        assertTrue(pub.delete())
 
         // A name without a key has no line, and a stray file for it is left alone.
         folder.writePublicKey("none", line)
         assertNull(keys.publicLine("none"))
         assertTrue(folder.publicKeyFile("none").exists())
+    }
+
+    @Test
+    fun aPublicKeyFileLeftFromAnEarlierKeyIsNotReturned() {
+        val old = keys.make("k", "old").publicLine!!
+        assertTrue(vault.delete("k"))
+        // A key whose public key cannot be read, under the name of the deleted one.
+        val pem = keys.importKey("k", SshKeyFixtures.PEM_EC.toByteArray())
+        assertEquals(KeyVault.StoreResult.Inserted, pem.stored)
+        assertNull(pem.publicLine)
+        assertNull(keys.publicLine("k"))
+        assertNull(keys.importKey("k", SshKeyFixtures.PEM_EC.toByteArray()).publicLine)
+        // The control: the stale file is still there, so it was really not returned.
+        assertEquals("$old\n", folder.publicKeyFile("k").readText())
     }
 
     @Test

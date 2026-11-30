@@ -17,8 +17,9 @@ import java.io.InputStream
  * with a passphrase stays locked; the passphrase is asked when the key is used and never stored.
  *
  * The wrapped key is stored first, then the public key file. When the second step fails, or the
- * public key file is missing or names another key, [publicLine] writes it again from the stored
- * key; [make] and [importKey] do that when the name already has a key.
+ * public key file is missing or holds anything else than the stored key's line, [publicLine]
+ * writes it again from the stored key; [make] and [importKey] do that when the name already has
+ * a key.
  *
  * Private key bytes are cleared once they are wrapped or read, on every way out. This is best
  * effort: the key bytes cross to the Rust core when a key is made and when its public key is read,
@@ -38,8 +39,8 @@ class SshKeys(
         /** Whether this call stored the key, or the name already had one (left unchanged). */
         val stored: KeyVault.StoreResult,
         /**
-         * The public key line of the key under the name, or null when it cannot be read from the
-         * key (see [publicLine]): the key is stored and has no public key file.
+         * The public key line of the key under the name as [publicLine] gives it, or null when it
+         * cannot be read from the key: the key is stored and no public key file is written for it.
          */
         val publicLine: String?,
     )
@@ -137,40 +138,37 @@ class SshKeys(
     }
 
     /**
-     * The public key line of the key [name], or null when the name has no key or its public key
-     * cannot be read from it.
+     * The public key line of the key [name], read from the stored key, or null when the name has
+     * no key or its public key cannot be read from it. A line that was not read from the stored
+     * key is never returned.
      *
-     * The public key is read from the stored key when it is the text of an OpenSSH private key
-     * file holding one key; that part of the file is not encrypted, so a key locked with a
-     * passphrase gives it too, but its comment only when the key is Ed25519 and not locked.
-     * Other formats (PEM, PKCS#8) give none.
+     * The public key is read when the stored key is the text of an OpenSSH private key file
+     * holding one key; that part of the file is not encrypted, so a key locked with a passphrase
+     * gives it too, but its comment only when the key is Ed25519 and not locked. Other formats
+     * (PEM, PKCS#8) give none, and then the public key file is not touched: a file left from an
+     * earlier key under the name is not returned.
      *
-     * When the public key file is missing, or its key differs from the stored key, it is written
-     * again from the stored key. A file with the same key and another comment is kept. When the
-     * public key cannot be read from the stored key, the file is not touched and its line, if
-     * any, is returned.
+     * The public key file is made to hold exactly the line and a line break: when it is missing,
+     * larger than the limit, not UTF-8, more than one line or anything else than the line, it is
+     * written again. A file that is a link or not a regular file is not written: that throws
+     * [SshFileException.Io].
      *
      * This unwraps the private key each time.
      */
     @WorkerThread
     fun publicLine(name: String): String? {
-        val fromKey = vault.useSecret(name) { FromKey(opensshPublicLine(it)) } ?: return null
+        val line = vault.useSecret(name) { opensshPublicLine(it) } ?: return null
         val written =
             try {
                 folder.readPublicKey(name)
             } catch (e: SshFileException.InvalidContent) {
                 null
+            } catch (e: SshFileException.TooLarge) {
+                null
             }
-        val line = fromKey.line ?: return written
-        if (written != null && keyWords(written) == keyWords(line)) return written
-        folder.writePublicKey(name, line)
+        if (written != line) folder.writePublicKey(name, line)
         return line
     }
-
-    /** What [publicLine] read from the stored key: [line] is null when it has no public key. */
-    private class FromKey(
-        val line: String?,
-    )
 
     companion object {
         /** The first line of a PuTTY private key file (`PuTTY-User-Key-File-2:` or `-3:`). */
@@ -178,14 +176,6 @@ class SshKeys(
 
         /** The white space skipped before the PuTTY check. */
         private const val ASCII_SPACE = " \t\r\n"
-
-        /** The key type and the Base64 key of a public key line, without the comment. */
-        private fun keyWords(line: String): List<String> =
-            line
-                .trim()
-                .split(' ')
-                .filter { it.isNotEmpty() }
-                .take(2)
 
         /**
          * Refuses bytes that cannot be a private key the SSH library reads. The rule, and all of
