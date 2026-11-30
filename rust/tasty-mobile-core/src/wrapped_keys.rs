@@ -147,7 +147,7 @@ impl WrappedKeyDir {
 /// (`O_NOFOLLOW`) and does not wait on a FIFO (`O_NONBLOCK`); the type is then checked on the
 /// opened handle, so nothing can swap the entry between the check and the read.
 #[cfg(unix)]
-fn open_regular(path: &Path) -> io::Result<File> {
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 
     let file = std::fs::OpenOptions::new()
@@ -180,7 +180,7 @@ fn open_regular(path: &Path) -> io::Result<File> {
 /// Opens `path` for reading only if it is a regular file (not a link or a folder). Off Unix the
 /// type is checked before the open; keys are written on Linux and Android only.
 #[cfg(not(unix))]
-fn open_regular(path: &Path) -> io::Result<File> {
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     let file_type = std::fs::symlink_metadata(path)?.file_type();
     if !file_type.is_file() {
         return Err(io::Error::other("it is not a regular file"));
@@ -189,7 +189,7 @@ fn open_regular(path: &Path) -> io::Result<File> {
 }
 
 /// Whether `name` is 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
-fn is_valid_name(name: &str) -> bool {
+pub(crate) fn is_valid_name(name: &str) -> bool {
     (1..=MAX_NAME_LEN).contains(&name.len())
         && name
             .bytes()
