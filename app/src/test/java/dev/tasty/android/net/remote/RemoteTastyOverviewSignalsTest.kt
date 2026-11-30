@@ -260,6 +260,47 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
     }
 
+    /** Sends [events] as a late collector takes them: when the app is already back in front. */
+    private fun sendLate(vararg events: AppEvent) {
+        check(foreground.get())
+        for (event in events) check(harness.events.tryEmit(event))
+    }
+
+    @Test
+    fun aBackgroundTakenLateWithTheForegroundStillEndsAndReopens() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        sendLate(AppEvent.Background, AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(1, first.finishes.get())
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aBackgroundTakenLateAfterTheChannelEndedReopens() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        repo.connect(FakeChannel.failing(ChannelFailure.Closed))
+        harness.settle()
+        assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
+
+        sendLate(AppEvent.Background, AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
     @Test
     fun aLostBackgroundIsMadeUpByTheNextSignal() {
         val repo = repository()

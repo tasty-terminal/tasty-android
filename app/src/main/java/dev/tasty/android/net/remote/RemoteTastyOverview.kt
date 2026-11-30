@@ -32,14 +32,18 @@ import java.time.Duration
  * App signals ([AppEvent] from `AppSignals.events`) are followed by four rules:
  * 1. [events] is collected from the constructor on, before any channel is given, because the
  *    signals keep no past events for a late collector.
- * 2. Whether the app is in the foreground comes from [inForeground], a query, not from the events:
- *    at the start no event comes for the side the app is already on, and a collector that falls
- *    behind loses the oldest events (`AppSignals.BUFFER`). So the query is asked at the start and
- *    again at every signal, and an event only says that the side may have changed.
- * 3. While the app is in the background no request is sent. [AppEvent.Background] ends the channel
- *    with [OverviewChannel.finish] (not left to the garbage collector), a channel given then is
- *    ended at once, and [refresh] does nothing. [AppEvent.Foreground] asks [source] for a new
- *    channel to the same remote and reads the list through it.
+ * 2. Whether the app is in the foreground now comes from [inForeground], a query: at the start no
+ *    event comes for the side the app is already on, and a collector that falls behind loses the
+ *    oldest events (`AppSignals.BUFFER`). The query is asked at the start and again at every
+ *    signal. A received [AppEvent.Background] is still acted on first whatever the query answers by
+ *    then, because a collector that is late can take it together with the [AppEvent.Foreground]
+ *    after it, when the query already says foreground for both.
+ * 3. While the app is in the background no request is sent. Going to the background (a received
+ *    [AppEvent.Background], or a query that says background) ends the channel with
+ *    [OverviewChannel.finish] (not left to the garbage collector) and keeps its remote to open
+ *    again; a channel given then is ended at once, and [refresh] does nothing. Coming back (a query
+ *    that says foreground after the background) asks [source] for a new channel to the same remote
+ *    and reads the list through it.
  * 4. Every read and every reopen gets a number, and a new read, a new channel, going to the
  *    background or [close] takes the next one. A result whose number is no longer the current one
  *    is dropped, so an answer that comes back after its channel was replaced or ended never
@@ -151,9 +155,11 @@ class RemoteTastyOverview(
     }
 
     private fun onAppEvent(event: AppEvent) {
-        // Rule 2: the side comes from the query, so a lost event is made up by the next signal.
-        // A network signal changes nothing else: a new network may break the channel, and the code
-        // that opened it gives a new one.
+        // Rule 2: a received background is acted on even when the query already says foreground (a
+        // late collector took it with the foreground after it); the query then decides the side,
+        // so a lost event is made up by the next signal. A network signal changes nothing else: a
+        // new network may break the channel, and the code that opened it gives a new one.
+        if (event == AppEvent.Background) toBackground()
         if (inForeground()) toForeground(readAgain = event == AppEvent.Foreground) else toBackground()
     }
 
