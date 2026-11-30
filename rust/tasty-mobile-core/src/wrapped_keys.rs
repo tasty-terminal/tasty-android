@@ -257,8 +257,8 @@ impl Error for WrappedKeyFileError {
     }
 }
 
-// Temporary bridge: when tasty-network ships its own UniFFI crate, the exports below move to
-// the ffi step of the network plan. Only app records cross the boundary.
+// The exports below are the app's own: the network bindings keep no wrapped keys, so these do
+// not move to tasty-net-ffi. Only app records cross the boundary.
 
 /// Why a wrapped key could not be stored, read, listed or deleted. Branch on the variant;
 /// `reason` is a message for logs.
