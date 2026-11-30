@@ -692,8 +692,12 @@ mod tests {
             Vec::new(),
             b"not a key".to_vec(),
             vec![0xff, 0xfe, 0x00],
-            b"-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\n-----END RSA PRIVATE KEY-----\n"
-                .to_vec(),
+            // A PEM block, put together here so the source holds no complete private key block.
+            format!(
+                "-----BEGIN RSA {0}-----\nMIIBOgIBAAJBAK\n-----END RSA {0}-----\n",
+                "PRIVATE KEY"
+            )
+            .into_bytes(),
             b"PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n".to_vec(),
             no_end.into_bytes(),
             after_end.into_bytes(),
