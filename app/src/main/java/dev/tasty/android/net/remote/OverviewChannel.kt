@@ -16,7 +16,10 @@ interface OverviewChannel {
     /** Whether the peer offered capability [name] in its handshake, spelled as the peer sent it. */
     fun hasCap(name: String): Boolean
 
-    /** Sends [method] with [paramsJson] and waits up to [timeout] for the answer. */
+    /**
+     * Sends [method] with [paramsJson] and waits up to [timeout] for the answer. The timeout starts
+     * once the request is written.
+     */
     @WorkerThread
     fun call(
         method: String,

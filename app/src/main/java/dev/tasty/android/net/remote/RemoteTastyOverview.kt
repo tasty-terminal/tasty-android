@@ -328,15 +328,17 @@ class RemoteTastyOverview(
         const val METHOD = "workspace.overview"
 
         /**
-         * The parameters of [METHOD]. The R3 answer names only the method and the reply, so the
-         * call starts with an empty object; check it when tasty ships the method.
+         * The parameters of [METHOD]. The method takes none: the remote reads `{}` (or no params)
+         * and answers other keys with -32602 (invalid params). The binding always takes parameter
+         * text and refuses text that is not JSON, so the app sends the empty object.
          */
         const val PARAMS = "{}"
 
         /**
-         * How long one overview call waits for its answer. A person is waiting on the list, and the
-         * answer is one small state read, so a remote that has not answered in 10 seconds is shown
-         * as timed out rather than left spinning. The channel stays open and a refresh tries again.
+         * How long one overview call waits for its answer once the request is written; writing it
+         * is not counted. A person is waiting on the list, and the answer is one small state read,
+         * so a remote that has not answered within 10 seconds of the request is shown as timed out
+         * rather than left loading. The channel stays open and a refresh tries again.
          */
         val CALL_TIMEOUT: Duration = Duration.ofSeconds(10)
 

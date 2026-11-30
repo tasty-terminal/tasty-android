@@ -40,7 +40,8 @@ sealed interface OverviewState {
     /**
      * The remote answered with an error other than a missing method. [code] is the JSON text of
      * the code as sent (a string code keeps its quotes) and null when the key is missing; [message]
-     * is null when it is missing or null.
+     * is null when it is missing or null. Both are the remote's text, as it sent them: values not
+     * to be trusted, to show at most as a detail, never as the app's own words.
      */
     data class RemoteError(
         val code: String?,
@@ -52,7 +53,10 @@ sealed interface OverviewState {
         val part: MalformedPart,
     ) : OverviewState
 
-    /** The answer did not fit in one frame. The list may be long; it is not empty. */
+    /**
+     * The answer did not fit in one frame. Only its size is known: it may be a long list or a short
+     * one with many capability names. It does not say the list is empty.
+     */
     data object ResponseTooLarge : OverviewState
 
     /** No answer within the call timeout. The channel is kept, so a refresh tries again. */
