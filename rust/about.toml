@@ -39,10 +39,45 @@ license = "MIT"
 path = "LICENSE"
 checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
 
+[tasty-net-ffi.clarify]
+license = "MIT"
+
+[[tasty-net-ffi.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-net-frame.clarify]
+license = "MIT"
+
+[[tasty-net-frame.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
 [tasty-net-identity.clarify]
 license = "MIT"
 
 [[tasty-net-identity.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-net-p2p.clarify]
+license = "MIT"
+
+[[tasty-net-p2p.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-net-rendezvous.clarify]
+license = "MIT"
+
+[[tasty-net-rendezvous.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-net-transport.clarify]
+license = "MIT"
+
+[[tasty-net-transport.clarify.git]]
 path = "LICENSE"
 checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
 
