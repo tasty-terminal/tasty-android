@@ -1,0 +1,248 @@
+package dev.tasty.android.net
+
+import android.content.Context
+import androidx.annotation.WorkerThread
+import dev.tasty.android.core.SshFileException
+import dev.tasty.android.core.SshKeyException
+import dev.tasty.android.core.makeEd25519Key
+import dev.tasty.android.core.opensshPublicLine
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+
+/**
+ * The app's SSH user keys: the private key wrapped in [vault] and the public key line in
+ * [folder] (`<name>.pub`), under one name. No plaintext private key file is ever written.
+ *
+ * A key is either made here (Ed25519, stored as the text of an OpenSSH private key file without
+ * a passphrase) or imported as the bytes of a private key file, stored as they are. A key locked
+ * with a passphrase stays locked; the passphrase is asked when the key is used and never stored.
+ *
+ * The wrapped key is stored first, then the public key file. When the second step fails, or the
+ * public key file is missing or names another key, [publicLine] writes it again from the stored
+ * key; [make] and [importKey] do that when the name already has a key.
+ *
+ * The calls use the Keystore and read and write files, so they must not run on the UI thread.
+ * They throw [KeyVaultException] from the vault, [SshFileException] from the folder, and the
+ * errors listed on each call.
+ */
+class SshKeys(
+    private val vault: KeyVault,
+    private val folder: SshFolder,
+) {
+    /** The result of [make] and [importKey]. */
+    data class Added(
+        /** Whether this call stored the key, or the name already had one (left unchanged). */
+        val stored: KeyVault.StoreResult,
+        /**
+         * The public key line of the key under the name, or null when it cannot be read from the
+         * key (see [publicLine]): the key is stored and has no public key file.
+         */
+        val publicLine: String?,
+    )
+
+    /**
+     * Makes an Ed25519 key with [comment] and stores it as [name] unless the name has a key. The
+     * made private key text is cleared right after it is wrapped.
+     *
+     * @throws SshKeyException when the comment has a control character or is longer than 1024
+     *   bytes, or the OS random source fails.
+     */
+    @WorkerThread
+    fun make(
+        name: String,
+        comment: String,
+    ): Added {
+        val made = makeEd25519Key(comment)
+        val stored =
+            try {
+                vault.store(name, made.privateOpenssh)
+            } finally {
+                made.privateOpenssh.fill(0)
+            }
+        return when (stored) {
+            KeyVault.StoreResult.Inserted -> {
+                folder.writePublicKey(name, made.publicLine)
+                Added(stored, made.publicLine)
+            }
+
+            KeyVault.StoreResult.Exists -> {
+                Added(stored, publicLine(name))
+            }
+        }
+    }
+
+    /**
+     * Stores the bytes of a private key file, as a file picker or a paste gives them, as [name]
+     * unless the name has a key. [privateKey] is cleared when this returns or throws.
+     *
+     * The bytes are checked only as far as [checkImportable] says; the SSH library decides
+     * whether it can use the key when it is handed the key. The public key file is written when
+     * the public key can be read from the bytes (see [publicLine]).
+     *
+     * @throws SshKeyImportException when [checkImportable] refuses the bytes.
+     */
+    @WorkerThread
+    fun importKey(
+        name: String,
+        privateKey: ByteArray,
+    ): Added {
+        try {
+            checkImportable(privateKey)
+            val stored = vault.store(name, privateKey)
+            if (stored == KeyVault.StoreResult.Exists) return Added(stored, publicLine(name))
+            val line = opensshPublicLine(privateKey)
+            if (line != null) folder.writePublicKey(name, line)
+            return Added(stored, line)
+        } finally {
+            privateKey.fill(0)
+        }
+    }
+
+    /**
+     * Reads a private key file from [input] (for one, a content URI opened from a file picker)
+     * and imports it as [importKey] does. The stream is not closed. A file longer than
+     * [KeyVault.MAX_SECRET_LEN] is refused with [KeyVaultException.Kind.TooLarge] after reading
+     * one byte past the limit.
+     *
+     * @throws java.io.IOException when the stream fails.
+     */
+    @WorkerThread
+    fun importKey(
+        name: String,
+        input: InputStream,
+    ): Added {
+        // One buffer of the full size, so no growing copy is left behind.
+        val buffer = ByteArray(KeyVault.MAX_SECRET_LEN + 1)
+        try {
+            var length = 0
+            while (length < buffer.size) {
+                val read = input.read(buffer, length, buffer.size - length)
+                if (read < 0) break
+                length += read
+            }
+            if (length > KeyVault.MAX_SECRET_LEN) {
+                throw KeyVaultException(
+                    KeyVaultException.Kind.TooLarge,
+                    "the key file is longer than ${KeyVault.MAX_SECRET_LEN} bytes",
+                )
+            }
+            return importKey(name, buffer.copyOf(length))
+        } finally {
+            buffer.fill(0)
+        }
+    }
+
+    /**
+     * The public key line of the key [name], or null when the name has no key or its public key
+     * cannot be read from it.
+     *
+     * The public key is read from the stored key when it is the text of an OpenSSH private key
+     * file holding one key; that part of the file is not encrypted, so a key locked with a
+     * passphrase gives it too, but its comment only when the key is Ed25519 and not locked.
+     * Other formats (PEM, PKCS#8) give none.
+     *
+     * When the public key file is missing, or its key differs from the stored key, it is written
+     * again from the stored key. A file with the same key and another comment is kept. When the
+     * public key cannot be read from the stored key, the file is not touched and its line, if
+     * any, is returned.
+     *
+     * This unwraps the private key each time.
+     */
+    @WorkerThread
+    fun publicLine(name: String): String? {
+        val fromKey = vault.useSecret(name) { FromKey(opensshPublicLine(it)) } ?: return null
+        val written =
+            try {
+                folder.readPublicKey(name)
+            } catch (e: SshFileException.InvalidContent) {
+                null
+            }
+        val line = fromKey.line ?: return written
+        if (written != null && keyWords(written) == keyWords(line)) return written
+        folder.writePublicKey(name, line)
+        return line
+    }
+
+    /** What [publicLine] read from the stored key: [line] is null when it has no public key. */
+    private class FromKey(
+        val line: String?,
+    )
+
+    companion object {
+        /** The first line of a PuTTY private key file (`PuTTY-User-Key-File-2:` or `-3:`). */
+        private val PUTTY_MAGIC = "PuTTY-User-Key-File-".toByteArray(Charsets.US_ASCII)
+
+        /** The white space skipped before the PuTTY check. */
+        private const val ASCII_SPACE = " \t\r\n"
+
+        /** The key type and the Base64 key of a public key line, without the comment. */
+        private fun keyWords(line: String): List<String> =
+            line
+                .trim()
+                .split(' ')
+                .filter { it.isNotEmpty() }
+                .take(2)
+
+        /**
+         * Refuses bytes that cannot be a private key the SSH library reads. The rule, and all of
+         * it:
+         * - empty bytes are [SshKeyImportException.Kind.Empty];
+         * - bytes that are not valid UTF-8 are [SshKeyImportException.Kind.NotText]: the library
+         *   takes private key files as text (OpenSSH, PEM and PKCS#8, also encrypted);
+         * - text whose first characters after spaces, tabs and line breaks are `PuTTY-User-Key-File-` is
+         *   [SshKeyImportException.Kind.Unsupported]: the library does not read PuTTY keys.
+         *
+         * Anything else is accepted and stored as it is; the library decides when it is handed
+         * the key, and refuses there what it does not read.
+         */
+        fun checkImportable(privateKey: ByteArray) {
+            if (privateKey.isEmpty()) {
+                throw SshKeyImportException(SshKeyImportException.Kind.Empty, "the key file is empty")
+            }
+            val decoder =
+                Charsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+            try {
+                val chars = decoder.decode(ByteBuffer.wrap(privateKey))
+                // The decoded copy holds the secret too.
+                if (chars.hasArray()) chars.array().fill('\u0000')
+            } catch (e: CharacterCodingException) {
+                throw SshKeyImportException(SshKeyImportException.Kind.NotText, "the key file is not UTF-8 text", e)
+            }
+            var start = 0
+            while (start < privateKey.size && privateKey[start].toInt().toChar() in ASCII_SPACE) start++
+            val head = privateKey.copyOfRange(start, minOf(privateKey.size, start + PUTTY_MAGIC.size))
+            if (head.contentEquals(PUTTY_MAGIC)) {
+                throw SshKeyImportException(
+                    SshKeyImportException.Kind.Unsupported,
+                    "PuTTY key files are not supported; convert the key to the OpenSSH format",
+                )
+            }
+        }
+
+        /** The SSH keys of this app install: the app's [KeyVault] and [SshFolder]. */
+        fun forApp(context: Context): SshKeys = SshKeys(KeyVault.forApp(context), SshFolder.forApp(context))
+    }
+}
+
+/** Why [SshKeys.importKey] refused the bytes of a private key file. Branch on [kind]. */
+class SshKeyImportException(
+    val kind: Kind,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+    enum class Kind {
+        /** The key file is empty. */
+        Empty,
+
+        /** The key file is not UTF-8 text. */
+        NotText,
+
+        /** The key file is in a format the SSH library does not read (PuTTY). */
+        Unsupported,
+    }
+}
