@@ -2,15 +2,16 @@
 //!
 //! Wraps the desktop `tasty-terminal` crate (PTY + VTE) so Kotlin can run a local shell
 //! and draw its screen. Kotlin owns the theme, so colors cross the boundary unresolved.
-//! It also holds the device key of the Tasty network (`device`), the trusted device IDs of
-//! remote peers (`peer_store`) and the wrapped private keys (`wrapped_keys`), and reads the
-//! workspace overview and error objects of a remote Tasty (`overview`, `remote_error`). For
-//! SSH it makes user keys (`ssh_key`), keeps the app's SSH folder (`ssh_files`) and the
-//! app's own profile values (`profiles`).
+//! It also holds the trusted device IDs of remote peers (`peer_store`) and the wrapped private
+//! keys (`wrapped_keys`), and reads the workspace overview and error objects of a remote Tasty
+//! (`overview`, `remote_error`). For SSH it makes user keys (`ssh_key`), keeps the app's SSH
+//! folder (`ssh_files`) and the app's own profile values (`profiles`).
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
-//! library, so one `.so` carries the exports of both crates.
+//! library, so one `.so` carries the exports of both crates. The bindings make or read the device
+//! key, and use the file store of `peer_store` as their trust store.
 
+#[cfg(test)]
 mod device;
 mod overview;
 mod peer_store;
@@ -32,15 +33,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tasty_terminal::{Pty, Terminal, TerminalConfig, TerminalViewport, spawn_terminal};
 
-pub use device::{DeviceKeyError, DeviceKeyInfo, load_or_create_device_key};
 pub use overview::{
     OverviewError, RemoteSurface, RemoteWorkspace, RemoteWorkspaceOverview,
     parse_workspace_overview,
 };
 pub use peer_store::file_peer_key_store;
-pub use peer_store::{
-    PeerKeyError, PeerPin, peer_key_get, peer_key_pin_if_absent, peer_key_reregister,
-};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use profiles::{
     SshProfile, SshProfileError, TastyDiscovery, ssh_profile_new_id, ssh_profiles_load,

@@ -7,18 +7,20 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.tasty_net.PinResult
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Runs the device key through Kotlin, the UniFFI binding and the Rust library on a device. */
+/** Runs the device key through Kotlin, the UniFFI bindings of the network library and Rust on a device. */
 @RunWith(AndroidJUnit4::class)
 class DeviceIdentityTest {
     private lateinit var parent: File
@@ -37,25 +39,30 @@ class DeviceIdentityTest {
         parent.deleteRecursively()
     }
 
+    /** The device ID of a new entry over [dir], closed after reading. */
+    private fun deviceIdIn(dir: File): String = NetworkEntry.open(dir).use { DeviceIdentity(it).deviceId() }
+
     @Test
     fun createsAndReloadsTheSameDeviceId() {
-        val first = DeviceIdentity(keyDir).deviceId()
-        val second = DeviceIdentity(keyDir).deviceId()
-        Log.i(TAG, "reload: first=$first second=$second")
+        val first = deviceIdIn(keyDir)
+        val second = deviceIdIn(keyDir)
+        val other = deviceIdIn(File(parent, "other"))
+        Log.i(TAG, "reload: first=$first second=$second other=$other")
         assertTrue(first, DEVICE_ID.matches(first))
         assertEquals(first, second)
+        assertNotEquals(first, other)
         assertTrue(File(keyDir, "device_key").isFile)
     }
 
     @Test
     fun anExistingKeyIsNotReplaced() {
-        val first = DeviceIdentity(keyDir).deviceId()
+        val first = deviceIdIn(keyDir)
         val keyFile = File(keyDir, "device_key")
         val bytes = keyFile.readBytes()
         val modified = keyFile.lastModified()
         // The clock of the file system may be coarse; wait so a rewrite would move the time.
         Thread.sleep(1_100)
-        val again = DeviceIdentity(keyDir).deviceId()
+        val again = deviceIdIn(keyDir)
         Log.i(TAG, "keep: first=$first again=$again modified=$modified")
         assertEquals(first, again)
         assertArrayEquals(bytes, keyFile.readBytes())
@@ -68,12 +75,13 @@ class DeviceIdentityTest {
         val barrier = CyclicBarrier(threads)
         val pool = Executors.newFixedThreadPool(threads)
         try {
+            // Each thread opens its own entry, not the one of the process.
             val futures =
                 List(threads) {
                     pool.submit(
                         Callable {
                             barrier.await(10, TimeUnit.SECONDS)
-                            DeviceIdentity(keyDir).deviceId()
+                            deviceIdIn(keyDir)
                         },
                     )
                 }
@@ -87,54 +95,59 @@ class DeviceIdentityTest {
     }
 
     @Test
-    fun forAppKeepsTheKeyUnderTheNoBackupFolder() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val appKeyDir = File(context.noBackupFilesDir, "net")
-        // Only remove the folder afterwards when this test made it; a key that was already there stays.
-        val existed = appKeyDir.exists()
-        try {
-            val first = DeviceIdentity.forApp(context).deviceId()
-            val second = DeviceIdentity.forApp(context).deviceId()
-            Log.i(TAG, "forApp: dir=$appKeyDir existed=$existed first=$first second=$second")
-            assertTrue(File(appKeyDir, "device_key").isFile)
-            assertTrue(first, DEVICE_ID.matches(first))
-            assertEquals(first, second)
-            // A key already in the expected folder must not hide forApp using another folder.
-            assertEquals(DeviceIdentity(appKeyDir).deviceId(), first)
-        } finally {
-            if (!existed) appKeyDir.deleteRecursively()
-        }
+    fun oneFolderKeepsTheDeviceKeyAndThePeerRecords() {
+        val peer = "profile-1"
+        val keyFile = File(keyDir, "device_key")
+        val record = File(File(keyDir, NetworkEntry.PEERS_DIR_NAME), "$peer.id")
+        // The peer record holds this device's own ID; any valid ID would do.
+        val first =
+            NetworkEntry.open(keyDir).use { entry ->
+                val id = entry.net.deviceId()
+                assertEquals(PinResult.Inserted, entry.peerStore.pinIfAbsent(peer, id))
+                id
+            }
+        val key = keyFile.readBytes()
+        val recorded = record.readBytes()
+        val again =
+            NetworkEntry.open(keyDir).use { entry ->
+                assertEquals(first, entry.peerStore.get(peer))
+                entry.net.deviceId()
+            }
+        Log.i(TAG, "one folder: first=$first again=$again entries=${keyDir.list()?.sorted()}")
+        assertEquals(first, again)
+        assertArrayEquals(key, keyFile.readBytes())
+        assertArrayEquals(recorded, record.readBytes())
+        assertEquals("$first\n", record.readText())
     }
 
     @Test
-    fun theNetworkEntryReadsTheDeviceIdOfTheSameFolder() {
-        val made = DeviceIdentity(keyDir).deviceId()
-        val bytes = File(keyDir, "device_key").readBytes()
-        val opened = NetworkEntry.open(keyDir).use { it.net.deviceId() }
-        Log.i(TAG, "same folder: made=$made opened=$opened")
-        assertEquals(made, opened)
-        assertArrayEquals(bytes, File(keyDir, "device_key").readBytes())
+    fun theAppEntryKeepsTheKeyUnderTheNoBackupFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val appKeyDir = File(context.noBackupFilesDir, "net")
+        val existed = appKeyDir.exists()
+        // The entry of the process stays open for the rest of the run, so its folder is not removed.
+        val first = runBlocking { DeviceIdentity.forApp(context) }.deviceId()
+        val entry = runBlocking { NetworkEntry.forApp(context) }
+        Log.i(TAG, "forApp: dir=$appKeyDir existed=$existed first=$first")
+        assertSame(entry, runBlocking { NetworkEntry.forApp(context) })
+        assertTrue(File(appKeyDir, "device_key").isFile)
+        assertTrue(first, DEVICE_ID.matches(first))
+        assertEquals(first, entry.net.deviceId())
+        // A key already in the expected folder must not hide the entry using another folder.
+        assertEquals(first, deviceIdIn(appKeyDir))
     }
 
     @Test
-    fun theAppEntryReadsTheDeviceIdOfTheAppKeyFolder() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val appKeyDir = File(context.noBackupFilesDir, "net")
-        // Only remove the folder afterwards when this test made it; a key that was already there stays.
-        val existed = appKeyDir.exists()
-        try {
-            val made = DeviceIdentity.forApp(context).deviceId()
-            val entry = runBlocking { NetworkEntry.forApp(context) }
-            Log.i(TAG, "app folder: existed=$existed made=$made entry=${entry.net.deviceId()}")
-            assertEquals(made, entry.net.deviceId())
-            assertSame(entry, runBlocking { NetworkEntry.forApp(context) })
-        } finally {
-            if (!existed) appKeyDir.deleteRecursively()
-        }
+    fun everyEntryGetsItsOwnInstanceId() {
+        val ids = List(4) { NetworkEntry.config(keyDir).instanceId }
+        Log.i(TAG, "instance IDs: $ids")
+        assertTrue(ids.toString(), ids.all { INSTANCE_ID.matches(it) })
+        assertEquals(ids.toString(), ids.size, ids.toSet().size)
     }
 
     private companion object {
         const val TAG = "DeviceIdentityTest"
         val DEVICE_ID = Regex("[0-9a-f]{64}")
+        val INSTANCE_ID = Regex("[0-9a-f]{32}")
     }
 }

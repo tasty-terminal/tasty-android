@@ -1,36 +1,30 @@
 package dev.tasty.android.net
 
 import android.content.Context
-import androidx.annotation.WorkerThread
-import dev.tasty.android.core.DeviceKeyException
-import dev.tasty.android.core.loadOrCreateDeviceKey
-import java.io.File
+import uniffi.tasty_net.SetupFailure
 
 /**
- * The device key of the Tasty network, kept in [keyDir]. The key is created the first time it
- * is asked for; every instance that uses the same folder gets the same device ID.
- *
- * The calls read and write files, so they must not run on the UI thread.
+ * The device ID of the Tasty network that [entry] made or read in its key folder. Every entry over
+ * the same folder has the same device ID; the secret key stays in the library.
  */
 class DeviceIdentity(
-    private val keyDir: File,
+    private val entry: NetworkEntry,
 ) {
-    /**
-     * The device ID (the public key) as 64 lowercase hex digits.
-     *
-     * @throws DeviceKeyException when the key cannot be read or created.
-     */
-    @WorkerThread
-    fun deviceId(): String = loadOrCreateDeviceKey(keyDir.absolutePath).deviceId
+    /** The device ID (the public key) as 64 lowercase hex digits. */
+    fun deviceId(): String = entry.net.deviceId()
 
     companion object {
-        /** The folder under [Context.getNoBackupFilesDir] that holds the app's key. */
+        /**
+         * The folder under [Context.getNoBackupFilesDir] that holds the app's key, so the key is never
+         * part of a cloud backup or a device transfer, and a new device gets a new device ID.
+         */
         const val KEY_DIR_NAME = "net"
 
         /**
-         * The identity of this app install. The key is kept under the no-backup files folder, so it is
-         * never part of a cloud backup or a device transfer, and a new device gets a new device ID.
+         * The identity of this app install, from the entry of this process ([NetworkEntry.forApp]).
+         *
+         * @throws SetupFailure when the device key cannot be made or read.
          */
-        fun forApp(context: Context): DeviceIdentity = DeviceIdentity(File(context.noBackupFilesDir, KEY_DIR_NAME))
+        suspend fun forApp(context: Context): DeviceIdentity = DeviceIdentity(NetworkEntry.forApp(context))
     }
 }

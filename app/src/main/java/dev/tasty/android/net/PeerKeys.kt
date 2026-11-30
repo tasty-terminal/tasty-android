@@ -2,64 +2,52 @@ package dev.tasty.android.net
 
 import android.content.Context
 import androidx.annotation.WorkerThread
-import dev.tasty.android.core.PeerKeyException
-import dev.tasty.android.core.PeerPin
-import dev.tasty.android.core.peerKeyGet
-import dev.tasty.android.core.peerKeyPinIfAbsent
-import dev.tasty.android.core.peerKeyReregister
-import java.io.File
+import uniffi.tasty_net.PeerStoreException
+import uniffi.tasty_net.SetupFailure
+import uniffi.tasty_net.TastyNet
 
 /**
- * The trusted device IDs of remote Tasty peers, one record per peer in [dir]. A peer is named by
- * the ID the app gives its profile (1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`), not by an alias
- * the user can edit. Device IDs are 64 lowercase hex digits.
+ * The trusted device IDs of remote Tasty peers, as the app shows and changes them. A peer is named
+ * by the ID the app gives its profile (1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`), not by an
+ * alias the user can edit. Device IDs are 64 lowercase hex digits.
+ *
+ * The first record of a peer is written by the handshakes of the entry's [TastyNet] through its
+ * peer key store. Records are read through that store and replaced only through
+ * [TastyNet.reregisterPeer], so a re-registration goes through the same entry.
  *
  * The calls read and write files, so they must not run on the UI thread.
  */
 class PeerKeys(
-    private val dir: File,
+    private val entry: NetworkEntry,
 ) {
     /**
      * The recorded device ID of [peer], or null when it has no record.
      *
-     * @throws PeerKeyException when the record cannot be read.
+     * @throws PeerStoreException when the record cannot be read.
      */
     @WorkerThread
-    fun get(peer: String): String? = peerKeyGet(dir.absolutePath, peer)
-
-    /**
-     * Records [deviceId] for [peer] when it has no record; otherwise leaves the record as it is.
-     * Of several first calls for one peer only one gets [PeerPin.inserted]; the others get the
-     * device ID that call recorded.
-     *
-     * @throws PeerKeyException when the record cannot be read or written.
-     */
-    @WorkerThread
-    fun pinIfAbsent(
-        peer: String,
-        deviceId: String,
-    ): PeerPin = peerKeyPinIfAbsent(dir.absolutePath, peer, deviceId)
+    fun get(peer: String): String? = entry.peerStore.get(peer)
 
     /**
      * Replaces the record of [peer] with [deviceId]. Only the user's explicit re-registration may
-     * call this, never a connection.
+     * call this, after a connection was refused because the peer's key changed.
      *
-     * @throws PeerKeyException when the record cannot be written.
+     * @throws PeerStoreException when the record cannot be written.
      */
     @WorkerThread
     fun reregister(
         peer: String,
         deviceId: String,
-    ) = peerKeyReregister(dir.absolutePath, peer, deviceId)
+    ) = entry.net.reregisterPeer(peer, deviceId)
 
     companion object {
-        /** The folder under [Context.getNoBackupFilesDir] that holds the records. */
-        const val DIR_NAME = "net/peers"
-
         /**
-         * The records of this app install, next to the device key under the no-backup files
-         * folder, so they are never part of a cloud backup or a device transfer.
+         * The records of this app install, in the [NetworkEntry.PEERS_DIR_NAME] folder next to the
+         * device key under the no-backup files folder, so they are never part of a cloud backup or a
+         * device transfer.
+         *
+         * @throws SetupFailure when the entry of this process cannot be opened.
          */
-        fun forApp(context: Context): PeerKeys = PeerKeys(File(context.noBackupFilesDir, DIR_NAME))
+        suspend fun forApp(context: Context): PeerKeys = PeerKeys(NetworkEntry.forApp(context))
     }
 }
