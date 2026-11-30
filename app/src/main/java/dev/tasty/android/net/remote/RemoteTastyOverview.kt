@@ -40,13 +40,17 @@ private typealias Start = () -> Unit
  *    oldest events (`AppSignals.BUFFER`). The query is asked at the start and again at every
  *    signal. A received [AppEvent.Background] is still acted on first whatever the query answers by
  *    then, because a collector that is late can take it together with the [AppEvent.Foreground]
- *    after it, when the query already says foreground for both.
+ *    after it, when the query already says foreground for both. One return reads the list once:
+ *    when a signal other than [AppEvent.Foreground] brought the app back (such a late background,
+ *    or a query that says foreground at a network signal) and that started a reopen or a read, the
+ *    first [AppEvent.Foreground] after it reads nothing more. A [AppEvent.Foreground] while the app
+ *    stays in front reads again.
  * 3. While the app is in the background no request is sent. Going to the background (a received
  *    [AppEvent.Background], or a query that says background) ends the channel with
  *    [OverviewChannel.finish] (not left to the garbage collector) and keeps its remote to open
  *    again; a channel given then is ended at once, and [refresh] does nothing. Coming back (a query
  *    that says foreground after the background) asks [source] for a new channel to the same remote
- *    and reads the list through it.
+ *    and reads the list through it, once per return (rule 2).
  * 4. Every read and every reopen gets a number, and a new read, a new channel, going to the
  *    background or [close] takes the next one. A result whose number is no longer the current one
  *    is dropped, so an answer that comes back after its channel was replaced or ended never
@@ -92,6 +96,11 @@ class RemoteTastyOverview(
     // Set once a channel was given: there is a remote to open again after the background, also
     // when its channel ended on its own before that.
     private var remembered = false
+
+    // Set when a signal other than a foreground event brought the app back and started a reopen or
+    // a read; the first foreground event after it then reads nothing more (rule 2). Cleared by that
+    // event and by going to the background.
+    private var returnRead = false
 
     // Rule 1: started before the constructor returns, so the signals sent after it reach it (the
     // oldest are lost only if it falls behind; rule 2 covers that).
@@ -175,6 +184,7 @@ class RemoteTastyOverview(
         synchronized(lock) {
             if (closed || !foreground) return
             foreground = false
+            returnRead = false
             // Rule 4: an answer or a reopen still running is dropped.
             generation++
             previous = channel
@@ -196,11 +206,22 @@ class RemoteTastyOverview(
                 // when the app comes back from the background: a channel that ended while the app
                 // stayed in front is given again by the code that opened it.
                 val current = channel
-                when {
-                    current != null && (readAgain || !wasForeground) -> readLocked(current)
-                    current == null && remembered && !wasForeground -> reopenLocked()
-                    else -> null
+                val returned = !wasForeground
+                // First branch: the return was read already; this is the foreground event that came
+                // with it.
+                val started =
+                    when {
+                        !returned && readAgain && returnRead -> null
+                        current != null && (readAgain || returned) -> readLocked(current)
+                        current == null && remembered && returned -> reopenLocked()
+                        else -> null
+                    }
+                if (returned) {
+                    returnRead = started != null && !readAgain
+                } else if (readAgain) {
+                    returnRead = false
                 }
+                started
             }
         start?.invoke()
     }

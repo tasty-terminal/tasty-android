@@ -279,12 +279,39 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(first)
         harness.settle()
 
+        // Both signals are taken before the reopen runs.
+        val release = harness.hold()
         sendLate(AppEvent.Background, AppEvent.Foreground)
+        release()
         harness.settle()
 
         assertEquals(1, first.finishes.get())
         assertEquals(1, source.asked.get())
         assertEquals(1, reopened.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aForegroundTakenAfterTheReturnWasReadReadsNothingMore() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        repo.connect(FakeChannel())
+        harness.settle()
+
+        // The reopen and its read finish before the foreground signal of the same return is taken.
+        sendLate(AppEvent.Background)
+        harness.settle()
+        assertEquals(1, reopened.calls.size)
+        sendLate(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+
+        // A later foreground signal while the app stays in front reads again.
+        sendLate(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(2, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }
 
@@ -297,7 +324,9 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
         assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
 
+        val release = harness.hold()
         sendLate(AppEvent.Background, AppEvent.Foreground)
+        release()
         harness.settle()
 
         assertEquals(1, source.asked.get())
