@@ -18,7 +18,7 @@ tasty-net-identity.workspace = true
 libc = "0.2.191"
 tasty-attach-protocol.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-# Network bindings, kept in the library by the use line in src/lib.rs.
+# Network bindings, linked into the app library; the peer key store implements their trait.
 tasty-net-ffi.workspace = true
 # Ed25519 SSH user keys (ssh_key). The same version and features as tasty-net-identity uses for
 # the device key, so no other package comes in.

@@ -37,6 +37,7 @@ pub use overview::{
     OverviewError, RemoteSurface, RemoteWorkspace, RemoteWorkspaceOverview,
     parse_workspace_overview,
 };
+pub use peer_store::file_peer_key_store;
 pub use peer_store::{
     PeerKeyError, PeerPin, peer_key_get, peer_key_pin_if_absent, peer_key_reregister,
 };
@@ -61,10 +62,6 @@ pub use wrapped_keys::{
     WrappedKeyError, wrapped_key_check_name, wrapped_key_delete, wrapped_key_get, wrapped_key_list,
     wrapped_key_put_if_absent,
 };
-
-// tasty-net-ffi is linked as an rlib. An rlib that nothing in this crate refers to is not
-// linked, and its UniFFI exports would be missing from the library; this line keeps it.
-use tasty_net_ffi as _;
 
 uniffi::setup_scaffolding!();
 

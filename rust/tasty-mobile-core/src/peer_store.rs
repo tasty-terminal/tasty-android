@@ -167,6 +167,66 @@ impl From<PeerFileError> for StoreError {
     }
 }
 
+/// The store of the network bindings: the bindings call it during a handshake, on the thread that
+/// opened the connection, and the app reads records through it for display.
+///
+/// `replace` is called only by `TastyNet::reregister_peer`, the user's re-registration after a
+/// key change; no connection replaces a record. Every error is
+/// [`tasty_net_ffi::PeerStoreError::Failed`] with the file store's message, which names the peer
+/// and the record path but holds no secret (device IDs are public keys).
+impl tasty_net_ffi::PeerKeyStore for FilePeerKeyStore {
+    fn get(&self, peer: String) -> Result<Option<String>, tasty_net_ffi::PeerStoreError> {
+        let id = PeerKeyStore::get(self, &PeerRef::new(peer)).map_err(store_failure)?;
+        Ok(id.map(|id| id.to_string()))
+    }
+
+    fn pin_if_absent(
+        &self,
+        peer: String,
+        device_id: String,
+    ) -> Result<tasty_net_ffi::PinResult, tasty_net_ffi::PeerStoreError> {
+        let id = parse_id(&device_id)?;
+        let outcome =
+            PeerKeyStore::pin_if_absent(self, &PeerRef::new(peer), &id).map_err(store_failure)?;
+        Ok(match outcome {
+            PinOutcome::Inserted => tasty_net_ffi::PinResult::Inserted,
+            PinOutcome::Existing(existing) => tasty_net_ffi::PinResult::Existing {
+                device_id: existing.to_string(),
+            },
+        })
+    }
+
+    fn replace(
+        &self,
+        peer: String,
+        device_id: String,
+    ) -> Result<(), tasty_net_ffi::PeerStoreError> {
+        let id = parse_id(&device_id)?;
+        PeerKeyStore::replace(self, &PeerRef::new(peer), &id).map_err(store_failure)
+    }
+}
+
+/// The bindings' error for a store error: the message of the file store error inside it.
+fn store_failure(error: StoreError) -> tasty_net_ffi::PeerStoreError {
+    tasty_net_ffi::PeerStoreError::Failed {
+        reason: error.into_inner().to_string(),
+    }
+}
+
+fn parse_id(hex: &str) -> Result<DeviceId, tasty_net_ffi::PeerStoreError> {
+    hex.parse()
+        .map_err(|e| tasty_net_ffi::PeerStoreError::Failed {
+            reason: format!("device ID {hex:?}: {e}"),
+        })
+}
+
+/// The peer key store over the record folder `dir`, for `TastyNet`'s setup and for reading
+/// records. The folder is created when the first record is written.
+#[uniffi::export]
+pub fn file_peer_key_store(dir: String) -> std::sync::Arc<dyn tasty_net_ffi::PeerKeyStore> {
+    std::sync::Arc::new(FilePeerKeyStore::new(dir))
+}
+
 // Temporary bridge: when tasty-network ships its own UniFFI crate, the exports below move to
 // the ffi step of the network plan. Only app records cross the boundary, never tasty-network
 // types.
@@ -889,6 +949,135 @@ mod tests {
                 inserted: false,
                 device_id: second
             }
+        );
+    }
+
+    /// The bindings' store over the store folder of `dir`.
+    fn bindings_store(dir: &TempDir) -> Arc<dyn tasty_net_ffi::PeerKeyStore> {
+        file_peer_key_store(dir.store_dir().to_string_lossy().into_owned())
+    }
+
+    /// The network bindings over the key folder `key_dir`, with `store` as their trust store.
+    fn bindings(
+        key_dir: &Path,
+        store: &Arc<dyn tasty_net_ffi::PeerKeyStore>,
+    ) -> Arc<tasty_net_ffi::TastyNet> {
+        let config = tasty_net_ffi::TastyNetConfig {
+            key_dir: key_dir.to_string_lossy().into_owned(),
+            instance_id: "test".into(),
+            caps: vec![],
+            p2p: None,
+            settings: vec![],
+        };
+        tasty_net_ffi::TastyNet::new(config, Some(Arc::clone(store))).expect("open the bindings")
+    }
+
+    fn failure_reason(error: tasty_net_ffi::PeerStoreError) -> String {
+        let tasty_net_ffi::PeerStoreError::Failed { reason } = error;
+        reason
+    }
+
+    #[test]
+    fn the_bindings_store_reports_its_errors() {
+        let dir = TempDir::new("bindings-errors");
+        let store = bindings_store(&dir);
+        let valid = id(1).to_string();
+        for bad in ["", "zz", valid.to_uppercase().as_str(), &valid[..63]] {
+            let reason =
+                failure_reason(store.pin_if_absent("p1".into(), bad.into()).expect_err(bad));
+            assert!(reason.contains("device ID"), "{bad:?}: {reason}");
+            let reason = failure_reason(store.replace("p1".into(), bad.into()).expect_err(bad));
+            assert!(reason.contains("device ID"), "{bad:?}: {reason}");
+        }
+        let reason = failure_reason(store.get("a/b".into()).expect_err("peer"));
+        assert!(reason.contains("peer name"), "{reason}");
+        let reason = failure_reason(
+            store
+                .pin_if_absent("a.b".into(), valid.clone())
+                .expect_err("peer"),
+        );
+        assert!(reason.contains("peer name"), "{reason}");
+        assert_eq!(store.get("p1".into()).expect("get"), None);
+        write_raw(&dir, "p2", b"broken\n");
+        let reason = failure_reason(store.get("p2".into()).expect_err("corrupt"));
+        assert!(reason.contains("corrupt"), "{reason}");
+        assert!(!dir.store_dir().join("p1.id").exists());
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "writes records with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn the_bindings_reregister_through_the_store_they_were_given() {
+        let dir = TempDir::new("bindings-write");
+        let store = bindings_store(&dir);
+        let net = bindings(&dir.0.join("key"), &store);
+        let (first, second) = (id(1).to_string(), id(2).to_string());
+        assert_eq!(
+            store
+                .pin_if_absent("p1".into(), first.clone())
+                .expect("pin"),
+            tasty_net_ffi::PinResult::Inserted
+        );
+        assert_eq!(
+            store
+                .pin_if_absent("p1".into(), second.clone())
+                .expect("pin again"),
+            tasty_net_ffi::PinResult::Existing {
+                device_id: first.clone()
+            }
+        );
+        net.reregister_peer("p1".into(), second.clone())
+            .expect("reregister");
+        assert_eq!(store.get("p1".into()).expect("get"), Some(second.clone()));
+        assert_eq!(
+            store.pin_if_absent("p1".into(), first).expect("old id"),
+            tasty_net_ffi::PinResult::Existing { device_id: second }
+        );
+        // The bindings wrote the file store's record, in its format.
+        assert_eq!(
+            dir.store().get(&peer("p1")).expect("file store"),
+            Some(id(2))
+        );
+        let reason = failure_reason(
+            net.reregister_peer("p1".into(), "zz".into())
+                .expect_err("bad ID"),
+        );
+        assert!(!reason.is_empty());
+        assert_eq!(entries(&dir), vec!["p1.id".to_owned()]);
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "writes records with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn one_folder_keeps_the_device_key_and_the_records() {
+        let dir = TempDir::new("one-folder");
+        let key_dir = dir.0.join("net");
+        let store = file_peer_key_store(key_dir.join("peers").to_string_lossy().into_owned());
+        let net = bindings(&key_dir, &store);
+        let device_id = net.device_id();
+        store
+            .pin_if_absent("p1".into(), id(1).to_string())
+            .expect("pin");
+        let key_file = key_dir.join(tasty_net_identity::DEVICE_KEY_FILE);
+        let (key, record) = (
+            std::fs::read(&key_file).expect("read the key"),
+            std::fs::read(key_dir.join("peers").join("p1.id")).expect("read the record"),
+        );
+        drop(net);
+        let again = bindings(&key_dir, &store);
+        assert_eq!(again.device_id(), device_id);
+        assert_eq!(std::fs::read(&key_file).expect("read the key again"), key);
+        assert_eq!(
+            std::fs::read(key_dir.join("peers").join("p1.id")).expect("read the record again"),
+            record
+        );
+        assert_eq!(
+            store.get("p1".into()).expect("get"),
+            Some(id(1).to_string())
         );
     }
 
