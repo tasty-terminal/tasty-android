@@ -25,8 +25,8 @@ class RemoteTastyOverviewTest {
         source: OverviewChannelSource = OverviewChannelSource { null },
     ): RemoteTastyOverview =
         RemoteTastyOverview(
-            events = harness.events,
-            inForeground = { true },
+            // In the foreground, and nothing switches.
+            signals = harness.signals,
             source = source,
             scope = harness.scope,
             interpreter = interpreter,

@@ -5,11 +5,14 @@ import dev.tasty.android.core.RemoteSurface
 import dev.tasty.android.core.RemoteWorkspace
 import dev.tasty.android.core.RemoteWorkspaceOverview
 import dev.tasty.android.net.AppEvent
+import dev.tasty.android.net.AppSide
+import dev.tasty.android.net.AppSignalSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
@@ -153,6 +156,52 @@ class HeldAnswer(
 }
 
 /**
+ * App signals for the tests, numbered as `AppSignals` numbers them, starting on the side given.
+ * A switch and the delivery of its event are separate: [switchTo] publishes the new side at once
+ * and only returns the event, so a test can deliver it later or never (an event lost from the
+ * buffer). The query always gives the latest switch.
+ */
+class FakeSignals(
+    foreground: Boolean = true,
+) : AppSignalSource {
+    private val flow = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
+    override val events: Flow<AppEvent> = flow
+
+    @Volatile
+    private var side =
+        if (foreground) AppSide(foreground = true, transition = 1, backgroundTransition = 0) else AppSide.NotStarted
+
+    /** Runs once, inside the next query, after the query has read the side it returns. */
+    @Volatile
+    var onQuery: (() -> Unit)? = null
+
+    override fun current(): AppSide {
+        val seen = side
+        onQuery?.let {
+            onQuery = null
+            it()
+        }
+        return seen
+    }
+
+    /** Switches to [foreground] (again in front: a replayed start) and returns its event, not delivered. */
+    fun switchTo(foreground: Boolean): AppEvent =
+        synchronized(this) {
+            val number = side.transition + 1
+            side = AppSide(foreground, number, if (foreground) side.backgroundTransition else number)
+            if (foreground) AppEvent.Foreground(number) else AppEvent.Background(number)
+        }
+
+    /** Delivers [events] to the collectors now, from this thread. */
+    fun deliver(vararg events: AppEvent) {
+        for (event in events) check(flow.tryEmit(event))
+    }
+
+    /** Switches to [foreground] and delivers its event at once. */
+    fun send(foreground: Boolean) = deliver(switchTo(foreground))
+}
+
+/**
  * Runs the repository's blocking work on one thread, so [settle] can wait until it has all run.
  * The repository's own scope is unconfined, so its collector runs on the calling thread.
  */
@@ -169,8 +218,8 @@ class OverviewHarness : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val defects = CopyOnWriteArrayList<String>()
 
-    /** The app signals the repository follows; sent from the test thread. */
-    val events = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
+    /** The app signals the repository follows, in the foreground at first; sent from the test thread. */
+    val signals = FakeSignals()
 
     /** Waits until the work queued on [io], and the work it queued in turn, has run. */
     fun settle() {

@@ -3,13 +3,20 @@ package dev.tasty.android.net.remote
 import dev.tasty.android.net.AppEvent
 import dev.tasty.android.net.NetworkKind
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -17,9 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** How the repository follows the app going to the background and coming back. */
 class RemoteTastyOverviewSignalsTest {
     private val harness = OverviewHarness()
-
-    // What the query for the side of the app answers.
-    private val foreground = AtomicBoolean(true)
+    private val signals = harness.signals
 
     @After
     fun tearDown() = harness.close()
@@ -39,38 +44,18 @@ class RemoteTastyOverviewSignalsTest {
 
     private fun repository(
         source: OverviewChannelSource = Reopener(),
-        inForeground: Boolean = true,
+        signals: FakeSignals = this.signals,
         io: CoroutineDispatcher = harness.io,
-    ): RemoteTastyOverview {
-        foreground.set(inForeground)
-        return RemoteTastyOverview(
-            events = harness.events,
-            inForeground = { foreground.get() },
+        scope: CoroutineScope = harness.scope,
+    ): RemoteTastyOverview =
+        RemoteTastyOverview(
+            signals = signals,
             source = source,
-            scope = harness.scope,
+            scope = scope,
             interpreter = FakeInterpreter(),
             io = io,
             onAppDefect = { harness.defects += it },
         )
-    }
-
-    /** Sends [event]; a lifecycle event also moves the side the query answers. */
-    private fun send(event: AppEvent) {
-        when (event) {
-            is AppEvent.Background -> foreground.set(false)
-            is AppEvent.Foreground -> foreground.set(true)
-            else -> Unit
-        }
-        check(harness.events.tryEmit(event))
-    }
-
-    private var switches = 0L
-
-    /** The next switch to the foreground, numbered as the app signals number it. */
-    private fun nextForeground() = AppEvent.Foreground(++switches)
-
-    /** The next switch to the background, numbered as the app signals number it. */
-    private fun nextBackground() = AppEvent.Background(++switches)
 
     @Test
     fun anAnswerThatComesBackAfterGoingToTheBackgroundIsDropped() {
@@ -80,7 +65,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         held.awaitEntered()
 
-        send(nextBackground())
+        signals.send(foreground = false)
         held.release()
         harness.settle()
 
@@ -97,7 +82,7 @@ class RemoteTastyOverviewSignalsTest {
 
         val release = harness.hold()
         repo.refresh()
-        send(nextBackground())
+        signals.send(foreground = false)
         release()
         harness.settle()
 
@@ -112,12 +97,12 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
         repo.connect(FakeChannel())
         harness.settle()
-        send(nextBackground())
+        signals.send(foreground = false)
         harness.settle()
 
         val release = harness.hold()
-        send(nextForeground())
-        send(nextBackground())
+        signals.send(foreground = true)
+        signals.send(foreground = false)
         release()
         harness.settle()
 
@@ -132,7 +117,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(nextBackground())
+        signals.send(foreground = false)
         repo.refresh()
         harness.settle()
 
@@ -150,8 +135,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(first)
         harness.settle()
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         harness.settle()
 
         assertEquals(1, source.asked.get())
@@ -172,12 +157,12 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
 
         // In front, nothing opens it again on its own.
-        send(nextForeground())
+        signals.send(foreground = true)
         harness.settle()
         assertEquals(0, source.asked.get())
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         harness.settle()
         assertEquals(1, source.asked.get())
         assertEquals(1, reopened.calls.size)
@@ -192,7 +177,7 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
 
         // Rule 1: the repository collects from the constructor on.
-        send(nextBackground())
+        signals.send(foreground = false)
         val given = FakeChannel()
         repo.connect(given)
         harness.settle()
@@ -200,7 +185,7 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(1, given.finishes.get())
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
 
-        send(nextForeground())
+        signals.send(foreground = true)
         harness.settle()
         assertEquals(1, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
@@ -209,7 +194,7 @@ class RemoteTastyOverviewSignalsTest {
     @Test
     fun theStartingSideComesFromTheQuery() {
         // Rule 2: no event says the app is in the background, the query does.
-        val repo = repository(inForeground = false)
+        val repo = repository(signals = FakeSignals(foreground = false))
         val given = FakeChannel()
         repo.connect(given)
         harness.settle()
@@ -226,7 +211,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(nextForeground())
+        signals.send(foreground = true)
         harness.settle()
 
         assertEquals(2, channel.calls.size)
@@ -238,8 +223,8 @@ class RemoteTastyOverviewSignalsTest {
     fun aForegroundWithNothingToReopenAsksNothing() {
         val source = Reopener()
         val repo = repository(source)
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         harness.settle()
         assertEquals(0, source.asked.get())
         assertEquals(OverviewState.Idle, repo.state.value)
@@ -260,10 +245,10 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         harness.settle()
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         check(entered.await(5, TimeUnit.SECONDS))
-        send(nextBackground())
+        signals.send(foreground = false)
         released.countDown()
         harness.settle()
 
@@ -272,10 +257,10 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
     }
 
-    /** Sends [events] as a late collector takes them: when the app is already back in front. */
-    private fun sendLate(vararg events: AppEvent) {
-        check(foreground.get())
-        for (event in events) check(harness.events.tryEmit(event))
+    /** Switches to [sides] in turn, then delivers their events, as a collector that is late takes them. */
+    private fun sendLate(vararg sides: Boolean) {
+        val events = sides.map(signals::switchTo)
+        signals.deliver(*events.toTypedArray())
     }
 
     @Test
@@ -289,7 +274,7 @@ class RemoteTastyOverviewSignalsTest {
 
         // Both signals are taken before the reopen runs.
         val release = harness.hold()
-        sendLate(nextBackground(), nextForeground())
+        sendLate(false, true)
         assertEquals(0, source.asked.get())
         release()
         harness.settle()
@@ -309,16 +294,18 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
 
         // The reopen and its read finish before the foreground signal of the same return is taken.
-        sendLate(nextBackground())
+        val back = signals.switchTo(foreground = false)
+        val front = signals.switchTo(foreground = true)
+        signals.deliver(back)
         harness.settle()
         assertEquals(1, reopened.calls.size)
-        sendLate(nextForeground())
+        signals.deliver(front)
         harness.settle()
         assertEquals(1, source.asked.get())
         assertEquals(1, reopened.calls.size)
 
         // A later foreground signal while the app stays in front reads again.
-        sendLate(nextForeground())
+        signals.send(foreground = true)
         harness.settle()
         assertEquals(2, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
@@ -335,7 +322,7 @@ class RemoteTastyOverviewSignalsTest {
 
         // Both signals are taken before the reopen runs.
         val release = harness.hold()
-        sendLate(nextBackground(), nextForeground())
+        sendLate(false, true)
         assertEquals(0, source.asked.get())
         release()
         harness.settle()
@@ -359,8 +346,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
 
         assertEquals(listOf<OverviewState>(OverviewState.Closed(ClosedCause.InBackground)), seen)
         assertEquals(1, reopened.calls.size)
@@ -375,8 +362,8 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
 
         // The background event was dropped; the next signal asks the query.
-        foreground.set(false)
-        send(AppEvent.NetworkLost)
+        signals.switchTo(foreground = false)
+        signals.deliver(AppEvent.NetworkLost)
         harness.settle()
 
         assertEquals(1, channel.finishes.get())
@@ -390,11 +377,11 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
         repo.connect(FakeChannel())
         harness.settle()
-        send(nextBackground())
+        signals.send(foreground = false)
         harness.settle()
 
-        foreground.set(true)
-        send(AppEvent.NetworkChanged(handle = 2, kind = NetworkKind.Cellular))
+        signals.switchTo(foreground = true)
+        signals.deliver(AppEvent.NetworkChanged(handle = 2, kind = NetworkKind.Cellular))
         harness.settle()
 
         assertEquals(1, source.asked.get())
@@ -407,8 +394,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         harness.settle()
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         harness.settle()
 
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
@@ -424,8 +411,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(AppEvent.NetworkChanged(handle = 1, kind = NetworkKind.Wifi))
-        send(AppEvent.NetworkLost)
+        signals.deliver(AppEvent.NetworkChanged(handle = 1, kind = NetworkKind.Wifi))
+        signals.deliver(AppEvent.NetworkLost)
         harness.settle()
 
         assertEquals(1, channel.calls.size)
@@ -442,8 +429,8 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
         repo.close()
 
-        send(nextBackground())
-        send(nextForeground())
+        signals.send(foreground = false)
+        signals.send(foreground = true)
         harness.settle()
 
         assertEquals(0, source.asked.get())
@@ -458,11 +445,370 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(nextBackground())
-        send(nextBackground())
+        signals.send(foreground = false)
+        signals.send(foreground = false)
         repo.close()
         harness.settle()
 
         assertEquals(1, channel.finishes.get())
+    }
+
+    @Test
+    fun eachReturnReadsThroughANewChannelWhenItsSignalsWereLost() {
+        val first = FakeChannel()
+        val second = FakeChannel()
+        val third = FakeChannel()
+        val source = Reopener(second, third)
+        val repo = repository(source)
+        repo.connect(first)
+        harness.settle()
+        signals.send(foreground = false)
+        harness.settle()
+
+        // The first return is taken from the query at a network signal; its own event is lost.
+        signals.switchTo(foreground = true)
+        signals.deliver(AppEvent.NetworkChanged(handle = 2, kind = NetworkKind.Cellular))
+        harness.settle()
+        assertEquals(1, source.asked.get())
+        assertEquals(1, second.calls.size)
+
+        // The background after it is lost too; only the next return's event comes.
+        signals.switchTo(foreground = false)
+        signals.send(foreground = true)
+        harness.settle()
+
+        assertEquals(2, source.asked.get())
+        assertEquals(1, third.calls.size)
+        assertEquals(1, second.finishes.get())
+        assertEquals(1, first.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun switchEventsTakenAfterTheQueryHadThemOpenNothingMore() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened, FakeChannel())
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        // Network signals are taken first, in the background and then back in front.
+        val back = signals.switchTo(foreground = false)
+        signals.deliver(AppEvent.NetworkLost)
+        harness.settle()
+        val front = signals.switchTo(foreground = true)
+        signals.deliver(AppEvent.NetworkChanged(handle = 2, kind = NetworkKind.Cellular))
+        harness.settle()
+        assertEquals(1, reopened.calls.size)
+
+        // The two switch events come after the return was read.
+        signals.deliver(back, front)
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(0, reopened.finishes.get())
+        assertEquals(1, first.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun catchingUpWithSwitchesThatEndInTheBackgroundOnlyEndsTheChannel() {
+        val source = Reopener(FakeChannel())
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        val old = signals.switchTo(foreground = false)
+        signals.switchTo(foreground = true)
+        signals.switchTo(foreground = false)
+        signals.deliver(old)
+        harness.settle()
+
+        assertEquals(1, first.finishes.get())
+        assertEquals(0, source.asked.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun catchingUpWithSwitchesThatEndInFrontReopensOnce() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened, FakeChannel())
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        val old = signals.switchTo(foreground = false)
+        val rest =
+            listOf(
+                signals.switchTo(foreground = true),
+                signals.switchTo(foreground = false),
+                signals.switchTo(foreground = true),
+            )
+        signals.deliver(old)
+        harness.settle()
+        assertEquals(1, first.finishes.get())
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+
+        signals.deliver(*rest.toTypedArray())
+        harness.settle()
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(0, reopened.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aReturnTakenWithItsBackgroundAndNothingReopenedStaysInTheBackground() {
+        val source = Reopener()
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        sendLate(false, true)
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(1, first.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun aReturnTakenWithItsBackgroundKeepsTheEndOfTheChannel() {
+        val source = Reopener()
+        val repo = repository(source)
+        repo.connect(FakeChannel.failing(ChannelFailure.Closed))
+        harness.settle()
+        assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
+
+        sendLate(false, true)
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
+    }
+
+    /**
+     * Runs [test] with a repository whose signals are collected on a thread of their own, so a
+     * state collector resumes inside the repository's change, not after it as it would on the
+     * unconfined scope; [test] gets a function that waits until the signals delivered so far were
+     * followed.
+     */
+    private fun onOwnThread(test: (scope: CoroutineScope, followed: () -> Unit) -> Unit) {
+        val thread: ExecutorService = Executors.newSingleThreadExecutor()
+        val scope = CoroutineScope(SupervisorJob() + thread.asCoroutineDispatcher())
+        try {
+            test(scope) { thread.submit {}.get(5, TimeUnit.SECONDS) }
+        } finally {
+            scope.cancel()
+            thread.shutdownNow()
+        }
+    }
+
+    @Test
+    fun aChannelGivenWhileAReturnTakenWithItsBackgroundPublishesWins() =
+        onOwnThread { scope, followed ->
+            val source = Reopener(FakeChannel())
+            val repo = repository(source, scope = scope)
+            val first = FakeChannel()
+            repo.connect(first)
+            harness.settle()
+            val second = FakeChannel()
+            val given = AtomicBoolean()
+            val inside = AtomicBoolean()
+            harness.scope.launch {
+                repo.state.collect {
+                    val closing = it == OverviewState.Closed(ClosedCause.InBackground)
+                    if (closing && given.compareAndSet(false, true)) {
+                        inside.set(Thread.holdsLock(repo.lock))
+                        repo.connect(second)
+                    }
+                }
+            }
+
+            sendLate(false, true)
+            followed()
+            harness.settle()
+
+            assertTrue(given.get())
+            assertTrue(inside.get())
+            assertEquals(1, first.finishes.get())
+            assertEquals(0, source.asked.get())
+            assertEquals(1, second.calls.size)
+            assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+        }
+
+    @Test
+    fun closingWhileAReturnTakenWithItsBackgroundPublishesOpensNothing() =
+        onOwnThread { scope, followed ->
+            val source = Reopener(FakeChannel())
+            val repo = repository(source, scope = scope)
+            val first = FakeChannel()
+            repo.connect(first)
+            harness.settle()
+            val inside = AtomicBoolean()
+            harness.scope.launch {
+                repo.state.collect {
+                    if (it == OverviewState.Closed(ClosedCause.InBackground)) {
+                        inside.set(Thread.holdsLock(repo.lock))
+                        repo.close()
+                    }
+                }
+            }
+
+            sendLate(false, true)
+            followed()
+            harness.settle()
+
+            assertTrue(inside.get())
+            assertEquals(1, first.finishes.get())
+            assertEquals(0, source.asked.get())
+            assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+        }
+
+    @Test
+    fun replayedStartsInFrontReadOnceThroughTheSameChannel() {
+        val source = Reopener(FakeChannel())
+        val repo = repository(source)
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        val replays = listOf(signals.switchTo(foreground = true), signals.switchTo(foreground = true))
+        signals.deliver(replays.first())
+        harness.settle()
+        assertEquals(2, channel.calls.size)
+
+        signals.deliver(replays.last())
+        harness.settle()
+        assertEquals(2, channel.calls.size)
+        assertEquals(0, channel.finishes.get())
+        assertEquals(0, source.asked.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    /** Holds its first reopen until [release], then gives [late]; later reopens give [latest]. */
+    private class SlowFirstReopen(
+        private val late: OverviewChannel,
+        private val latest: OverviewChannel,
+    ) : OverviewChannelSource {
+        val asked = AtomicInteger()
+        private val entered = CountDownLatch(1)
+        private val released = CountDownLatch(1)
+
+        override fun reopen(): OverviewChannel? {
+            if (asked.incrementAndGet() > 1) return latest
+            entered.countDown()
+            check(released.await(5, TimeUnit.SECONDS)) { "the test did not release the reopen" }
+            return late
+        }
+
+        fun awaitEntered() = check(entered.await(5, TimeUnit.SECONDS)) { "the reopen did not start" }
+
+        fun release() = released.countDown()
+    }
+
+    /**
+     * Starts a reopen and holds it, then lets one signal take in another background and return,
+     * with [onState] collecting the states from then on.
+     */
+    private fun catchUpWhileReopening(
+        source: SlowFirstReopen,
+        onState: (RemoteTastyOverview, OverviewState) -> Unit = { _, _ -> },
+    ): RemoteTastyOverview {
+        val repo = repository(source)
+        repo.connect(FakeChannel())
+        harness.settle()
+        signals.send(foreground = false)
+        signals.send(foreground = true)
+        source.awaitEntered()
+        harness.scope.launch { repo.state.collect { onState(repo, it) } }
+
+        sendLate(false, true)
+        source.release()
+        harness.settle()
+        return repo
+    }
+
+    @Test
+    fun aReturnTakenWithItsBackgroundDropsTheReopenStillRunning() {
+        val late = FakeChannel()
+        val latest = FakeChannel()
+        val source = SlowFirstReopen(late, latest)
+        val repo = catchUpWhileReopening(source)
+
+        assertEquals(0, late.calls.size)
+        assertEquals(1, late.finishes.get())
+        assertEquals(2, source.asked.get())
+        assertEquals(1, latest.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun closingOnTheLoadingOfTheLatestReopenEndsBothChannels() {
+        val late = FakeChannel()
+        val latest = FakeChannel()
+        val source = SlowFirstReopen(late, latest)
+        val inside = AtomicBoolean()
+        val repo =
+            catchUpWhileReopening(source) { repo, state ->
+                if (state == OverviewState.Loading) {
+                    inside.set(Thread.holdsLock(repo.lock))
+                    repo.close()
+                }
+            }
+
+        assertTrue(inside.get())
+        assertEquals(0, late.calls.size)
+        assertEquals(1, late.finishes.get())
+        assertEquals(0, latest.calls.size)
+        assertEquals(1, latest.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun aChannelGivenOnTheLoadingOfTheLatestReopenWins() {
+        val late = FakeChannel()
+        val latest = FakeChannel()
+        val second = FakeChannel()
+        val given = AtomicBoolean()
+        val inside = AtomicBoolean()
+        val source = SlowFirstReopen(late, latest)
+        val repo =
+            catchUpWhileReopening(source) { repo, state ->
+                if (state == OverviewState.Loading && given.compareAndSet(false, true)) {
+                    inside.set(Thread.holdsLock(repo.lock))
+                    repo.connect(second)
+                }
+            }
+
+        assertTrue(inside.get())
+        assertEquals(0, late.calls.size)
+        assertEquals(1, late.finishes.get())
+        assertEquals(0, latest.calls.size)
+        assertEquals(1, latest.finishes.get())
+        assertEquals(1, second.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aSignalFollowedDuringTheFirstQueryIsNotUndone() {
+        val signals = FakeSignals(foreground = false)
+        // The first query has read the background when the app comes to the front, and that
+        // signal is followed before the query returns.
+        signals.onQuery = { signals.send(foreground = true) }
+        val repo = repository(signals = signals)
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        assertEquals(1, channel.calls.size)
+        assertEquals(0, channel.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }
 }

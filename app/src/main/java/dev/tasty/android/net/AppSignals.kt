@@ -117,7 +117,8 @@ internal class ConnectivityDefaultNetworkSource(
  * Each of these switches takes the next number, a replayed `ON_START` too, and [current] reports
  * the side with the numbers of the latest switch and of the latest switch to the background
  * ([AppSide]). The numbers only grow and belong to this instance. [stop] keeps them and the side;
- * switches while stopped are not seen.
+ * switches while stopped are not seen. A [start] that finds the lifecycle below started while the
+ * side kept is the foreground sends [AppEvent.Background] for it, with the next number.
  *
  * The network comes from `registerDefaultNetworkCallback`. Right after registration the system
  * reports the current default network, if there is one. That first report is sent as
@@ -189,6 +190,11 @@ class AppSignals internal constructor(
                 networks.unregister(cb)
                 callback = null
                 throw e
+            }
+            // Stopped in the foreground and in the background by now: the lifecycle replays no
+            // ON_STOP, so the switch missed while stopped is sent here.
+            if (side.foreground && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                switchTo(foreground = false)
             }
         }
     }

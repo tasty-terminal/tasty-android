@@ -4,14 +4,13 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.RemoteErrorKind
-import dev.tasty.android.net.AppEvent
+import dev.tasty.android.net.AppSignalSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,50 +32,45 @@ private typealias Start = () -> Unit
  * [refresh], and when the app comes back to the foreground. Changes of who holds a surface are not
  * followed; that comes with a later stage.
  *
- * App signals ([AppEvent] from `AppSignals.events`) are followed by four rules:
- * 1. [events] is collected from the constructor on, before any channel is given, because the
+ * App signals ([AppSignalSource], `AppSignals` in the app) are followed by four rules:
+ * 1. Their events are collected from the constructor on, before any channel is given, because the
  *    signals keep no past events for a late collector.
- * 2. Whether the app is in the foreground now comes from [inForeground], a query: at the start no
- *    event comes for the side the app is already on, and a collector that falls behind loses the
- *    oldest events (`AppSignals.BUFFER`). The query is asked at the start and again at every
- *    signal. A received [AppEvent.Background] is still acted on first whatever the query answers by
- *    then, because a collector that is late can take it together with the [AppEvent.Foreground]
- *    after it, when the query already says foreground for both. One return reads the list once:
- *    when a signal other than [AppEvent.Foreground] brought the app back (such a late background,
- *    or a query that says foreground at a network signal) and that started a reopen or a read, the
- *    first [AppEvent.Foreground] after it reads nothing more. A [AppEvent.Foreground] while the app
- *    stays in front reads again. An event does not say which switch it belongs to, so two orders
- *    are known limits and are not prevented. If the [AppEvent.Foreground] of a return and the
- *    [AppEvent.Background] after it are both lost from the buffer, the next return may not read
- *    the list again, and the earlier list stays until a later read (a [refresh], or one that a
- *    later signal starts). If an [AppEvent.Background] that the query already took into account
- *    is handled late, the same return may open the channel once more; at most one more request is
- *    sent, and the numbers of rule 4 drop the earlier result. No test pins these orders; the exact
- *    paths are in the code of `onAppEvent`, `toForeground` and `toBackground`.
- * 3. While the app is in the background no request is sent. Going to the background (a received
- *    [AppEvent.Background], or a query that says background) ends the channel with
- *    [OverviewChannel.finish] (not left to the garbage collector) and keeps its remote to open
- *    again; a channel given then is ended at once, and [refresh] does nothing. Coming back (a query
- *    that says foreground after the background) asks [source] for a new channel to the same remote
- *    and reads the list through it, once per return (rule 2).
+ * 2. Whether the app is in the foreground comes from the signals' query
+ *    ([AppSignalSource.current]), which gives the side together with the number of the latest
+ *    switch and of the latest switch to the background. The query is read at the start and at
+ *    every signal, and only the query decides: an event says only that something happened, and a
+ *    collector that falls behind loses the oldest events (`AppSignals.BUFFER`). A switch whose
+ *    number was applied already changes nothing, so an event taken late does not open or read
+ *    twice. When one signal catches up with several switches, what the latest side needs is
+ *    scheduled once: ending the old channel, opening a new one, or reading again through the one
+ *    there is. Which of these an order of switches schedules, and when that reaches the remote
+ *    (rule 4 among others), is pinned by `follow`, `RemoteTastyOverviewSignalsTest` and
+ *    `RemoteTastyOverviewTest`.
+ * 3. While the app is in the background no request is sent, from when the repository has applied
+ *    the switch to the background. Going to the background (a query that says background with a
+ *    newer number) ends the channel with [OverviewChannel.finish] (not left to the garbage
+ *    collector) and keeps its remote to open again; a channel given then is ended at once, and
+ *    [refresh] does nothing. The same holds when the query says foreground again but the app went
+ *    to the background since the switch applied last: the channel used before that is ended too.
+ *    Coming back asks [source] for a new channel to the same remote and reads the list through it,
+ *    once per return (rule 2).
  * 4. Every read and every reopen gets a number, and a new read, a new channel, going to the
  *    background or [close] takes the next one. A result whose number is no longer the current one
  *    is dropped, so an answer that comes back after its channel was replaced or ended never
  *    overwrites a newer state, and a channel reopened too late is ended unused.
  *
- * @param events the app signals, collected until [close].
- * @param inForeground whether the app is in the foreground now. It is asked after [events] is
- *   collected, so a switch in between is not lost, and again for every signal, from the thread
- *   that collects them.
+ * @param signals the app signals. Their events are collected until [close]; their query is read
+ *   after collecting started, so a switch in between is not lost, and again for every signal, from
+ *   the thread that collects them.
  * @param source opens the channel again after the app comes back to the foreground.
- * @param scope collects [events] and runs the reads. Ending a channel does not depend on it.
+ * @param scope collects the signals' events and runs the reads. Ending a channel does not depend
+ *   on it.
  * @param requiredCapabilities capability names the overview must list, or the state is
  *   [OverviewState.MissingCapabilities]. The tasty contract has not named any yet.
  * @param onAppDefect records a failure that only a defect of the app can cause.
  */
 class RemoteTastyOverview(
-    events: Flow<AppEvent>,
-    private val inForeground: () -> Boolean,
+    private val signals: AppSignalSource,
     private val source: OverviewChannelSource,
     private val scope: CoroutineScope,
     private val interpreter: OverviewInterpreter = NativeOverviewInterpreter,
@@ -103,15 +97,12 @@ class RemoteTastyOverview(
     private var closed = false
     private var foreground = false
 
+    // The number of the latest switch applied (rule 2); UNSEEN before the first query.
+    private var applied = UNSEEN
+
     // Set once a channel was given: there is a remote to open again after the background, also
     // when its channel ended on its own before that.
     private var remembered = false
-
-    // Set when a signal other than a foreground event brought the app back and queued a reopen or
-    // a read for it; the work may not have run yet, and a reopen that finds no channel reads
-    // nothing. The first foreground event after it then reads nothing more (rule 2). Cleared by
-    // that event and by going to the background.
-    private var returnRead = false
 
     // Work queued by a call made while this thread held the lock, to run once it is released.
     private val waiting = ArrayDeque<Start>()
@@ -119,11 +110,11 @@ class RemoteTastyOverview(
     // Rule 1: started before the constructor returns, so the signals sent after it reach it (the
     // oldest are lost only if it falls behind; rule 2 covers that).
     private val follower: Job =
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { events.collect { onAppEvent(it) } }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { follow() } }
 
     init {
         // Rule 2: the side the app is on now, asked after collecting started.
-        synchronized(lock) { foreground = inForeground() }
+        follow()
     }
 
     /**
@@ -185,60 +176,42 @@ class RemoteTastyOverview(
         runUnlocked()
     }
 
-    private fun onAppEvent(event: AppEvent) {
-        // Rule 2: a received background is acted on even when the query already says foreground (a
-        // late collector took it with the foreground after it); the query then decides the side,
-        // so a lost event is made up by the next signal. A network signal changes nothing else: a
-        // new network may break the channel, and the code that opened it gives a new one.
-        if (event is AppEvent.Background) toBackground()
-        if (inForeground()) toForeground(readAgain = event is AppEvent.Foreground) else toBackground()
-    }
-
-    private fun toBackground() {
+    /**
+     * Applies the side the signals' query gives now, if its switch is newer than the one applied
+     * (rule 2). Every signal comes here, whatever its kind: a network signal changes nothing else,
+     * since a new network may break the channel and the code that opened it gives a new one. What
+     * each order of switches schedules is pinned by `RemoteTastyOverviewSignalsTest`.
+     */
+    private fun follow() {
         val previous: OverviewChannel?
+        var start: Start? = null
         synchronized(lock) {
-            if (closed || !foreground) return
-            foreground = false
-            returnRead = false
-            // Rule 4: an answer or a reopen still running is dropped.
-            generation++
-            previous = channel
-            channel = null
-            if (previous != null) publishLocked(OverviewState.Closed(ClosedCause.InBackground))
+            if (closed) return
+            val seen = signals.current()
+            if (seen.transition <= applied) return
+            val wasForeground = foreground
+            val wentBack = !seen.foreground || seen.backgroundTransition > applied
+            applied = seen.transition
+            foreground = seen.foreground
+            if (wasForeground && !wentBack) {
+                // Switched to the foreground again while staying in front: read again through the
+                // channel there is. A channel that ended in front is given again by its opener.
+                previous = null
+                start = channel?.let(::readLocked)
+            } else {
+                // Rule 3: a channel kept from before the background is ended, and rule 4 drops an
+                // answer or a reopen still running.
+                previous = channel.takeIf { wasForeground }
+                if (wasForeground) {
+                    generation++
+                    channel = null
+                }
+                // Rule 3: coming back opens the remembered remote again.
+                if (seen.foreground && remembered) start = reopenLocked()
+                if (previous != null) publishLocked(OverviewState.Closed(ClosedCause.InBackground))
+            }
         }
         previous?.let(::finishLater)
-        runUnlocked()
-    }
-
-    /** [readAgain]: the signal was [AppEvent.Foreground], which reads again through a channel. */
-    private fun toForeground(readAgain: Boolean) {
-        val start: Start? =
-            synchronized(lock) {
-                if (closed) return
-                val wasForeground = foreground
-                foreground = true
-                // With a channel already there (the signals were started while in the foreground),
-                // the list is read again through it. Without one, the remote is opened again only
-                // when the app comes back from the background: a channel that ended while the app
-                // stayed in front is given again by the code that opened it.
-                val current = channel
-                val returned = !wasForeground
-                // First branch: this return, or after two lost events a later one, already queued
-                // its reopen or read; this foreground event reads nothing more.
-                val started =
-                    when {
-                        !returned && readAgain && returnRead -> null
-                        current != null && (readAgain || returned) -> readLocked(current)
-                        current == null && remembered && returned -> reopenLocked()
-                        else -> null
-                    }
-                if (returned) {
-                    returnRead = started != null && !readAgain
-                } else if (readAgain) {
-                    returnRead = false
-                }
-                started
-            }
         runUnlocked(start)
     }
 
@@ -409,6 +382,9 @@ class RemoteTastyOverview(
 
     companion object {
         private const val TAG = "RemoteTastyOverview"
+
+        // Below every switch number, so the first query is always applied.
+        private const val UNSEEN = -1L
 
         /** The capability a peer offers when it takes requests on the channel. */
         const val NET_REQUEST = "net.request"

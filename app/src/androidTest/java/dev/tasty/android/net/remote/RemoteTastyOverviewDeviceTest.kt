@@ -4,13 +4,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.tasty.android.core.RemoteSurface
 import dev.tasty.android.core.RemoteWorkspace
 import dev.tasty.android.core.RemoteWorkspaceOverview
-import dev.tasty.android.net.AppEvent
+import dev.tasty.android.net.AppSide
+import dev.tasty.android.net.AppSignalSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,10 +78,16 @@ class RemoteTastyOverviewDeviceTest {
         }
     }
 
+    /** App signals that stay in the foreground and send nothing. */
+    private object InFront : AppSignalSource {
+        override val events: Flow<Nothing> = MutableSharedFlow()
+
+        override fun current() = AppSide(foreground = true, transition = 1, backgroundTransition = 0)
+    }
+
     private fun repository() =
         RemoteTastyOverview(
-            events = emptyFlow<AppEvent>(),
-            inForeground = { true },
+            signals = InFront,
             source = { null },
             scope = scope,
             interpreter = NativeOverviewInterpreter,

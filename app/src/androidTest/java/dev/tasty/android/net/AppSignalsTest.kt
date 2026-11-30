@@ -224,6 +224,31 @@ class AppSignalsTest {
         assertEquals(AppSide(foreground = true, transition = 4, backgroundTransition = 2), signals.current())
     }
 
+    @Test
+    fun restartingInTheBackgroundAfterStoppingInFrontSendsTheMissedBackground() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground(1), events.next())
+
+        // Stopped in front; the app goes back unseen.
+        stop(signals)
+        owner.currentState = Lifecycle.State.CREATED
+        start(signals)
+        assertEquals(AppEvent.Background(2), events.next())
+        assertNull(events.none())
+        assertEquals(AppSide(foreground = false, transition = 2, backgroundTransition = 2), signals.current())
+
+        // Started again in the background: nothing more to make up.
+        stop(signals)
+        start(signals)
+        assertNull(events.none())
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground(3), events.next())
+    }
+
     /**
      * When the replayed `ON_START` comes compared with [AppSignals.start] returning, on the main
      * thread: first start, then a start after stop. The values are logged for the record.
