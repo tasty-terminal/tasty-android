@@ -77,7 +77,7 @@
 ### 정해진 것 (R1)
 
 - `tasty-net-ffi`는 tasty-network 레포에 둔다. 앱은 자기 cdylib `tasty-mobile-core`에 그 크레이트를 rlib으로 링크해 ABI별 `.so` 하나로 싣는다.
-- Kotlin 생성은 앱 Gradle 작업이 라이브러리 모드로 한다. tasty-network는 Gradle, AAR 묶기, 앱 서명을 갖지 않는다(진행 중 초안 "바인딩 층").
+- Kotlin 생성은 앱 Gradle 작업이 라이브러리 모드로 한다. tasty-network는 Gradle, AAR 묶기, 앱 서명을 갖지 않는다(`docs/design/mobile.md`@v0.1.0 "바인딩 층"의 "경계" 표 245~246행. 처음 인용은 진행 중 초안).
 - UniFFI 판은 두 레포가 같은 판을 쓴다. tasty-network는 `=0.32.2`로 고정했다(2026-11-28, `docs/design/mobile.md` "크레이트"의 UniFFI 판 항목@v0.1.0. 근거는 앱과 같은 0.32이고, 0.33.0은 그 레포의 게시 2주 규칙에 걸렸다). 판을 0.33으로 올리면 두 레포가 함께 올린다(같은 항목). 앞 판의 기록: 이 계획은 0.33.0을 후보로 적었고, tasty-network develop `130c5d4`의 같은 항목은 "앱과 같은 판, 앱은 지금 0.32"였다.
 - Android용 태그가 나오기 전에는 git 의존 `rev = "130c5d46a59e7fb05b598ae2eb5ff5c77fda0005"`(tasty-network develop `130c5d4`) 고정으로 시작했다. ②에서 기기 키 게시 수정을 받으려고 `rev = "36cd2a29adeb33e0b8383767db74ec233c07535c"`(tasty-network develop `36cd2a2`)로 올렸다(8절). 그 뒤 tasty-network 첫 태그 `v0.1.0`이 나와 develop `db42e78`에서 `rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb"`(태그 `v0.1.0`의 커밋)로 올렸다. `rust/Cargo.lock`은 그 의존의 `source` 줄만 바뀌었다. 이 rev로 호스트 시험(통과 63, 무시 2), Gradle CI 4단계, 고지 파일 최신 여부 확인, API 29·37 에뮬레이터 기기 시험(29개 모두)이 통과했다.
 
@@ -103,7 +103,7 @@
 - `androidComponents.onVariants`가 두 출력을 각 변형의 `jniLibs`와 `kotlin` 생성 폴더로 연결한다(`addGeneratedSourceDirectory`).
 - JNA는 `aar` 형식으로 의존한다(`libs.versions.toml` `jna = "5.19.1"`).
 - Rust 쪽: `rust/Cargo.toml` workspace(`tasty-mobile-core`, `uniffi-bindgen`), `rust/Cargo.lock`, `rust/rust-toolchain.toml`(`1.96.0`, targets `aarch64-linux-android`·`x86_64-linux-android`). release profile `lto = "thin"`, `codegen-units = 1`, `strip = "debuginfo"`. Rust는 늘 release로 빌드한다(터미널의 debug 빌드가 너무 느리다는 이유, 같은 브랜치 `app/build.gradle.kts` 주석).
-- 도구 판: cargo-ndk `4.1.2`(같은 브랜치의 CI가 고정한 판). ABI는 64비트 둘만 쓴다(32비트 제외). tasty-network 진행 중 초안의 Android target(`aarch64-linux-android`·`x86_64-linux-android`, NDK API 수준 29)과 같다. 앱 `minSdk = 29`와 `-P 29`도 같다.
+- 도구 판: cargo-ndk `4.1.2`(같은 브랜치의 CI가 고정한 판). ABI는 64비트 둘만 쓴다(32비트 제외). tasty-network의 Android target(`aarch64-linux-android`·`x86_64-linux-android`, NDK API 수준 29, `docs/design/mobile.md`@v0.1.0 "대상 target" 19~20행)과 같다. 앱 `minSdk = 29`와 `-P 29`도 같다.
 
 ### 제안
 
@@ -162,7 +162,7 @@
 정해진 것:
 
 - Git 정보(전제 4)는 원격에서 `git` 명령을 exec 채널로 실행해 읽는다.
-- 원격 Tasty 포트 발견도 exec 채널로 같은 원격 명령을 돌린다(진행 중 초안 `bcbcfba` `mobile.md` "내장 백엔드의 경계"). 포트 발견은 transport 안에서 일어나고 앱은 설정값만 준다.
+- 원격 Tasty 포트 발견도 exec 채널로 같은 원격 명령을 돌린다(`docs/design/ssh-backends.md`@v0.1.0 "내장 백엔드: 세션 하나에 채널 여럿" 표의 포트 발견 행, 처음 인용은 진행 중 초안 `bcbcfba` `mobile.md` "내장 백엔드의 경계"). 포트 발견은 transport 안에서 일어나고 앱은 설정값만 준다.
 - Git 범위(U6): 읽기만 한다. status·log·diff와 worktree 목록(개수, 경로, 알 수 있으면 브랜치)을 보인다. 쓰기 명령은 없다. 브랜치 목록 화면은 이번 범위에 요구되지 않았다.
 
 제안:
@@ -186,7 +186,7 @@
 
 제안:
 
-- 읽기 단계(8절 ④)는 읽기만 한다(쓰기는 아래 "쓰기와 파일 관리", ④′): 목록(이름·종류·크기·mtime·권한), 링크 대상 읽기(진행 중 설계는 목록 `read_dir`와 링크 대상 `read_link`를 따로 둔다), `stat`·`lstat`, `realpath`, 범위 읽기(offset·len). 실패 사유를 권한 없음·없음으로 나눠 받는다(#4).
+- 읽기 단계(8절 ④)는 읽기만 한다(쓰기는 아래 "쓰기와 파일 관리", ④′): 목록(이름·종류·크기·mtime·권한), 링크 대상 읽기(`ssh-backends.md`@v0.1.0 "공개 API (`tasty-net-ssh`)" 308행의 `SftpClient`는 목록 `read_dir`와 링크 대상 `read_link`를 따로 둔다), `stat`·`lstat`, `realpath`, 범위 읽기(offset·len). 실패 사유를 권한 없음·없음으로 나눠 받는다(#4).
 - subsystem 실패: SSH의 subsystem 요청 실패 응답은 서버가 SFTP를 껐는지까지 알려 주지 않는다(RFC 4254 6.5). 그래서 "SFTP 꺼짐"이라고 단정할 근거가 있는 경우와 "서버가 SFTP 요청을 거절함(사유 모름)"을 나눠 보인다.
 - 세션 공유(#6): tasty-network 설계(`ssh-backends.md` "용도마다 해석하고, 같을 때만 세션을 나눈다"@v0.1.0)는 용도(터널·포트 발견·exec·SFTP)마다 config를 해석하고, 해석 결과의 연결 값 묶음(세션 키)이 같을 때만 세션 하나를 나눠 쓴다. `Match command`·`Match sessiontype`으로 용도마다 대상이나 키가 달라지면 같은 Host 별명이라도 세션이 둘이다. 세션은 그 위 핸들(터널·exec·SFTP)이 하나라도 살아 있는 동안 유지되고 마지막 핸들이 닫히면 닫힌다. 앱은 같은 Host의 Explorer와 Git 화면이 대개 한 세션을 쓴다고 기대하되, 화면 수명과 핸들 수명을 맞춰 쓰지 않는 핸들을 닫는다.
 - 경로 문법: ④의 Explorer는 attach descriptor를 받지 않으므로, 원격 Tasty가 설치돼 있는지와 상관없이 SFTP 경로 문법(아래)으로 경로를 잇고 부모를 구한다. 원격 Tasty가 descriptor에 알리는 `path_syntax`(5.4)는 descriptor를 받는 ⑤-2(화면 attach)부터 그 경로에만 쓴다. Git 경로를 SFTP 경로로 바꾸는 일(5.2)도 ⑤-2를 기다리지 않는다. 어느 쪽이든 경로 모양(드라이브 문자, 구분자)으로 원격 OS를 추정하지 않는다.
@@ -326,7 +326,7 @@
 
 정해진 것:
 
-- 백그라운드(U5): 앱이 앞에 있을 때만 연결을 유지한다. 진행 중 초안의 수명 설정 기본값(`pause`)을 그대로 쓴다. 포그라운드 서비스는 두지 않는다. 백그라운드 지속 연결을 실제로 제공하는 단계에서 다시 묻는다.
+- 백그라운드(U5): 앱이 앞에 있을 때만 연결을 유지한다. tasty-network의 수명 설정 기본값(`lifecycle.*`의 `pause`, `docs/design/mobile.md`@v0.1.0 "수명 설정값" 209~214행)을 그대로 쓴다. 포그라운드 서비스는 두지 않는다. 백그라운드 지속 연결을 실제로 제공하는 단계에서 다시 묻는다.
 - tasty-network 설계(develop `558d4c7` `mobile.md` "앱 수명")의 기본 `pause`는 대기 중인 SSH 재연결을 멈추고 열린 터널은 그대로 둔다. P2P 등록은 유예(`lifecycle.background_grace`) 뒤 닫는다. 일반 SSH 세션은 마지막 핸들이 닫힐 때 닫힌다(5.3). 그래서 앱이 아무것도 하지 않으면, OS가 앱 실행을 멈췄을 때 모든 연결이 곧 끊기고 원인이 남는다고 단정할 수 없다.
 
 제안:
@@ -338,7 +338,7 @@
 - 앱 수명 알림: 앱의 앞·뒤 전환과 망 바뀜·끊김을 `AppEvent`(`Foreground`·`Background`·`NetworkChanged`·`NetworkLost`)로 라이브러리에 넘긴다. 앱이 앞으로 돌아오면 상태 화면이 재연결 상태를 보인다. 라이브러리 쪽 입구 `TastyNet::app_event`는 `v0.1.0`에 없고, Rust 쪽 앱 수명 API가 들어온 태그에서 생긴다(`docs/design/mobile.md`@v0.1.0 "앱이 알리는 API"와 "바인딩 API 초안" #8 행). #8 가운데 이것만 초안이고, 연결 목록·이벤트(`connections()`, `events()`·`EventStream::next`)는 `v0.1.0`에 있다(같은 문서 "바인딩 API (1단계)"의 연결 목록(#8)·이벤트(#8) 행). `app_event`가 들어오기 전에는 아래의 앱 쪽 정리만 한다.
 - U5(앞에 있을 때만 유지)를 앱이 지키는 방법은 한 가지다: 앱이 `Background`를 받으면 새 연결·호출을 막고 앱이 관리하는 연결을 모두 바로 닫기 시작하고(핸들마다 닫는 방법은 아래), `Foreground`를 받으면 앱이 기억한 대상을 앱이 다시 연다. 백그라운드 동안 열어 두는 연결은 없다.
   - 닫을 때: 저장소 객체는 새 연결·호출을 받지 않는다. 진행 중인 연결 시도는 취소하고, 떠 있는 `SshPrompt`는 거절로 답한다. 열어 둔 핸들은 핸들마다 그 핸들의 닫기로 닫는다. exec·셸 채널은 초안의 `force_close()`(`docs/design/mobile.md`@v0.1.0 "바인딩 API 초안" #3·#16 행), SFTP 쓰기(진행 중인 저장·업로드. 닫은 뒤의 결과는 5.3 "쓰기 결과 상태"를 따른다. 대체안 (나)는 5.3 판단 필요 항목의 단계별 정의를 따른다)는 `SftpWriter::cancel()`(같은 표 #5 행), 그 밖의 SFTP 핸들은 초안에 따로 닫는 메서드가 없어 FFI 2단계 판이 정한 닫기로, attach 링크와 그 채널은 `force_close()`(같은 문서 "바인딩 API (1단계)"의 attach 행), 요청 채널(`RequestChannel`)은 `finish()`로 닫는다(5.4 "요청 채널"). `finish()`는 다른 스레드에서 진행 중인 호출이 있으면 채널을 바로 양방향으로 닫고 그 호출은 `RequestFailure::Closed`로 돌아오며, 진행 중인 호출이 없으면 보내는 쪽을 닫고 drain 상한까지 상대 끝을 기다린다(`crates/tasty-net-ffi/src/channel.rs`@v0.1.0 518~537행). 그래서 `finish()`는 화면 스레드가 아닌 스레드에서 부른다. 이력: b103e90 기준에서는 코어 `RequestClient`가 따로 닫는 핸들을 주고 그냥 drop하면 종료 응답을 기다릴 수 있어(`crates/tasty-net-transport/src/request.rs`@b103e90) 닫는 핸들로 닫기로 했다. 취소한 뒤 늦게 성공해 돌아온 핸들은 받는 즉시 닫고 화면에 넘기지 않는다.
-  - 다시 열 때: 앱이 모두 닫았으므로 라이브러리에는 그 대상의 재연결 예약이 남지 않는다(진행 중 설계의 `Foreground`는 라이브러리가 멈춰 둔 재연결만 다시 시작한다). 앱의 저장소 객체가 닫기 전에 화면에 필요했던 대상(열린 Explorer·Git 화면의 Host, 원격 Tasty 목록 화면의 대상)을 기억해 두었다가 다시 열고, 원격 Tasty 목록은 다시 읽는다(5.4). 대화형 원격 셸은 예외다. 끊긴 셸은 자동으로 다시 열지 않고 탭에 끊긴 사유와 새 셸을 여는 길만 보인다(5.9). 끊겨서 마치지 못한 저장·업로드도 자동으로 다시 하지 않고, 미확정(5.3 "쓰기 결과 상태" 3. 대체안 (나)는 5.3 판단 필요 항목의 단계별 정의)이면 그 표시를 유지한다.
+  - 다시 열 때: 앱이 모두 닫았으므로 라이브러리에는 그 대상의 재연결 예약이 남지 않는다(`docs/design/mobile.md`@v0.1.0 "SSH 터널과 `Redialer`" 196행의 `Foreground`는 라이브러리가 멈춰 둔 재연결만 다시 시도한다). 앱의 저장소 객체가 닫기 전에 화면에 필요했던 대상(열린 Explorer·Git 화면의 Host, 원격 Tasty 목록 화면의 대상)을 기억해 두었다가 다시 열고, 원격 Tasty 목록은 다시 읽는다(5.4). 대화형 원격 셸은 예외다. 끊긴 셸은 자동으로 다시 열지 않고 탭에 끊긴 사유와 새 셸을 여는 길만 보인다(5.9). 끊겨서 마치지 못한 저장·업로드도 자동으로 다시 하지 않고, 미확정(5.3 "쓰기 결과 상태" 3. 대체안 (나)는 5.3 판단 필요 항목의 단계별 정의)이면 그 표시를 유지한다.
 - 이 정리(앱이 연 핸들을 닫고 다시 여는 일)는 ⑥ 상태 화면을 기다리지 않고 핸들을 처음 여는 ④·⑤에서 만든다. 앱 수명 이벤트를 라이브러리에 넘기는 일(#8의 `app_event`)은 그와 따로, 그 API가 들어온 태그에서 더한다. ⑥은 그 결과를 모아 보이는 화면이다(8절).
 
 결정 대기: 없음. #6b의 FFI 조회와 이벤트 모양은 `docs/design/mobile.md`@v0.1.0 "바인딩 API 초안 (구현하지 않음)" #6b 행에 있고 FFI 2단계에 들어온다(8절 ③-b). 보관 상한은 Rust 쪽 설정값이다(같은 문서 "후속 작업과 미정"의 "FFI의 SSH 세션 조회" 행).
