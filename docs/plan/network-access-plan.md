@@ -509,5 +509,5 @@ R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdy
 
 ## 10. 기획 초안과의 관계
 
-- [기획 초안](app-plan-draft.md) 4.6 표와 5절 `tasty-ssh` 행은 조사 기준 tasty `89efb5602`의 기록이라 고치지 않는다. b103e90의 `tasty-net-ssh`도 아직 시스템 ssh 위임이다(`crates/tasty-net-ssh/Cargo.toml` description). 모바일이 쓰는 내장 SSH는 tasty-network의 후속 계약이다. 2026-11-27 이후의 SSH 구현 방향은 이 문서를 따른다.
+- [기획 초안](app-plan-draft.md) 4.6 표와 5절 `tasty-ssh` 행은 조사 기준 tasty `89efb5602`의 기록이라 고치지 않는다. b103e90의 `tasty-net-ssh`는 시스템 ssh 위임뿐이었다(`crates/tasty-net-ssh/Cargo.toml` description). `v0.1.0`의 `tasty-net-ssh`에는 내장 백엔드(`embedded-ssh` feature, `src/embedded/`)가 들어 있지만 기본 feature는 `system-ssh`이고(`crates/tasty-net-ssh/Cargo.toml`@v0.1.0 11~18행), 앱이 그 백엔드를 부르는 FFI는 FFI 2단계다(3절 "결정 대기", ③-b). 2026-11-27 이후의 SSH 구현 방향은 이 문서를 따른다.
 - 기획 초안의 열린 선택지 가운데 3.2(Git 정보 범위)·3.3(뷰어)·4.2(대화형 SSH 터미널)·4.4(파일 편집)와 고지의 모양은 U6~U10(2026-11-28)으로 정해졌다. 기획 초안은 조사 기록이라 고치지 않고, 정해진 내용은 이 문서의 결정 표를 따른다. 4.9(배포 경로)는 아직 열려 있다.
