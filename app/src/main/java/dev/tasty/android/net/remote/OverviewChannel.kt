@@ -4,6 +4,7 @@ import androidx.annotation.WorkerThread
 import uniffi.tasty_net.RequestChannel
 import uniffi.tasty_net.RequestFailure
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The part of a request channel that the overview reads use. The real one is [NetRequestChannel];
@@ -115,26 +116,48 @@ fun RequestFailure.toChannelFailure(): ChannelFailure =
  * A [RequestChannel] of the network bindings. The generated object has two ends: `finish()` ends
  * the channel, and `close()` frees the native handle. [finish] does both, in that order, so the
  * owner has one call to make and the handle is not left to the garbage collector.
+ *
+ * The library answers a call that starts after `finish()` with `AlreadyClosed`, but after `close()`
+ * the generated object throws [IllegalStateException] instead. So this adapter remembers that it
+ * was finished: a later [call] fails with [ChannelFailure.AlreadyClosed] and [hasCap] is false,
+ * without a native call. A call that passed that check just before [finish] freed the handle gets
+ * the same answers from the [IllegalStateException] it then meets.
  */
 class NetRequestChannel(
     private val channel: RequestChannel,
 ) : OverviewChannel {
-    override fun hasCap(name: String): Boolean = channel.hasCap(name)
+    private val finished = AtomicBoolean(false)
+
+    override fun hasCap(name: String): Boolean {
+        if (finished.get()) return false
+        return try {
+            channel.hasCap(name)
+        } catch (e: IllegalStateException) {
+            false
+        }
+    }
 
     @WorkerThread
     override fun call(
         method: String,
         paramsJson: String,
         timeout: Duration,
-    ): CallResult =
-        try {
+    ): CallResult {
+        if (finished.get()) return CallResult.Failed(ChannelFailure.AlreadyClosed)
+        return try {
             CallResult.Ok(channel.call(method, paramsJson, timeout))
         } catch (e: RequestFailure) {
             CallResult.Failed(e.toChannelFailure())
+        } catch (e: IllegalStateException) {
+            // The handle was freed between the check above and the native call.
+            CallResult.Failed(ChannelFailure.AlreadyClosed)
         }
+    }
 
+    /** Ends the channel and frees its handle. Only the first call does anything. */
     @WorkerThread
     override fun finish() {
+        if (!finished.compareAndSet(false, true)) return
         try {
             channel.finish()
         } finally {

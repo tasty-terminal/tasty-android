@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,19 +42,34 @@ class RemoteTastyOverviewDeviceTest {
         executor.shutdownNow()
     }
 
-    /** A request channel with no native object behind it. */
+    /**
+     * A request channel with no native object behind it. Like the generated object, it throws
+     * [IllegalStateException] from a call that starts after `close()`.
+     */
     private class FakeRequestChannel(
         private val answer: () -> String,
     ) : RequestChannel(NoHandle) {
         val finishes = AtomicInteger()
+        val calls = AtomicInteger()
 
-        override fun hasCap(name: String): Boolean = name == RemoteTastyOverview.NET_REQUEST
+        override fun hasCap(name: String): Boolean {
+            checkAlive()
+            return name == RemoteTastyOverview.NET_REQUEST
+        }
 
         override fun call(
             method: String,
             paramsJson: String,
             timeout: Duration,
-        ): String = answer()
+        ): String {
+            checkAlive()
+            calls.incrementAndGet()
+            return answer()
+        }
+
+        private fun checkAlive() {
+            if (uniffiIsDestroyed) throw IllegalStateException("RequestChannel object has already been destroyed")
+        }
 
         override fun finish() {
             finishes.incrementAndGet()
@@ -145,6 +161,37 @@ class RemoteTastyOverviewDeviceTest {
         settle()
         assertEquals(1, channel.finishes.get())
         assertTrue(channel.uniffiIsDestroyed)
+    }
+
+    @Test
+    fun aCallAfterFinishingIsAlreadyClosed() {
+        val channel = FakeRequestChannel { R3_REPLY_JSON }
+        val adapter = NetRequestChannel(channel)
+        adapter.finish()
+        adapter.finish()
+        assertEquals(1, channel.finishes.get())
+        assertTrue(channel.uniffiIsDestroyed)
+
+        assertEquals(
+            CallResult.Failed(ChannelFailure.AlreadyClosed),
+            adapter.call(RemoteTastyOverview.METHOD, RemoteTastyOverview.PARAMS, Duration.ofSeconds(1)),
+        )
+        assertFalse(adapter.hasCap(RemoteTastyOverview.NET_REQUEST))
+        assertEquals(0, channel.calls.get())
+    }
+
+    @Test
+    fun aHandleFreedUnderACallIsAlreadyClosed() {
+        // The handle goes between the adapter's own check and the native call.
+        val channel = FakeRequestChannel { R3_REPLY_JSON }
+        val adapter = NetRequestChannel(channel)
+        channel.close()
+
+        assertEquals(
+            CallResult.Failed(ChannelFailure.AlreadyClosed),
+            adapter.call(RemoteTastyOverview.METHOD, RemoteTastyOverview.PARAMS, Duration.ofSeconds(1)),
+        )
+        assertFalse(adapter.hasCap(RemoteTastyOverview.NET_REQUEST))
     }
 
     @Test
