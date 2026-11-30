@@ -7,11 +7,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** How the repository follows the app going to the background and coming back. */
 class RemoteTastyOverviewSignalsTest {
     private val harness = OverviewHarness()
+
+    // What the query for the side of the app answers.
+    private val foreground = AtomicBoolean(true)
 
     @After
     fun tearDown() = harness.close()
@@ -32,18 +36,26 @@ class RemoteTastyOverviewSignalsTest {
     private fun repository(
         source: OverviewChannelSource = Reopener(),
         inForeground: Boolean = true,
-    ): RemoteTastyOverview =
-        RemoteTastyOverview(
+    ): RemoteTastyOverview {
+        foreground.set(inForeground)
+        return RemoteTastyOverview(
             events = harness.events,
-            inForeground = { inForeground },
+            inForeground = { foreground.get() },
             source = source,
             scope = harness.scope,
             interpreter = FakeInterpreter(),
             io = harness.io,
             onAppDefect = { harness.defects += it },
         )
+    }
 
+    /** Sends [event]; a lifecycle event also moves the side the query answers. */
     private fun send(event: AppEvent) {
+        when (event) {
+            AppEvent.Background -> foreground.set(false)
+            AppEvent.Foreground -> foreground.set(true)
+            else -> Unit
+        }
         check(harness.events.tryEmit(event))
     }
 
@@ -245,6 +257,40 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(0, reopened.calls.size)
         assertEquals(1, reopened.finishes.get())
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun aLostBackgroundIsMadeUpByTheNextSignal() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        // The background event was dropped; the next signal asks the query.
+        foreground.set(false)
+        send(AppEvent.NetworkLost)
+        harness.settle()
+
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun aLostForegroundIsMadeUpByTheNextSignal() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        repo.connect(FakeChannel())
+        harness.settle()
+        send(AppEvent.Background)
+        harness.settle()
+
+        foreground.set(true)
+        send(AppEvent.NetworkChanged(handle = 2, kind = NetworkKind.Cellular))
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }
 
     @Test

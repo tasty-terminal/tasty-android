@@ -32,8 +32,10 @@ import java.time.Duration
  * App signals ([AppEvent] from `AppSignals.events`) are followed by four rules:
  * 1. [events] is collected from the constructor on, before any channel is given, because the
  *    signals keep no past events for a late collector.
- * 2. Whether the app is in the foreground at the start comes from [inForeground], a query, not from
- *    an event: no event comes for the side the app is already on.
+ * 2. Whether the app is in the foreground comes from [inForeground], a query, not from the events:
+ *    at the start no event comes for the side the app is already on, and a collector that falls
+ *    behind loses the oldest events (`AppSignals.BUFFER`). So the query is asked at the start and
+ *    again at every signal, and an event only says that the side may have changed.
  * 3. While the app is in the background no request is sent. [AppEvent.Background] ends the channel
  *    with [OverviewChannel.finish] (not left to the garbage collector), a channel given then is
  *    ended at once, and [refresh] does nothing. [AppEvent.Foreground] asks [source] for a new
@@ -44,8 +46,9 @@ import java.time.Duration
  *    overwrites a newer state, and a channel reopened too late is ended unused.
  *
  * @param events the app signals, collected until [close].
- * @param inForeground whether the app is in the foreground now; asked once, after [events] is
- *   collected, so a switch in between is not lost.
+ * @param inForeground whether the app is in the foreground now. It is asked after [events] is
+ *   collected, so a switch in between is not lost, and again for every signal, from the thread
+ *   that collects them.
  * @param source opens the channel again after the app comes back to the foreground.
  * @param scope collects [events] and runs the reads. Ending a channel does not depend on it.
  * @param requiredCapabilities capability names the overview must list, or the state is
@@ -54,7 +57,7 @@ import java.time.Duration
  */
 class RemoteTastyOverview(
     events: Flow<AppEvent>,
-    inForeground: () -> Boolean,
+    private val inForeground: () -> Boolean,
     private val source: OverviewChannelSource,
     private val scope: CoroutineScope,
     private val interpreter: OverviewInterpreter = NativeOverviewInterpreter,
@@ -83,7 +86,8 @@ class RemoteTastyOverview(
     // when its channel ended on its own before that.
     private var remembered = false
 
-    // Rule 1: started before the constructor returns, so nothing sent after it is missed.
+    // Rule 1: started before the constructor returns, so the signals sent after it reach it (the
+    // oldest are lost only if it falls behind; rule 2 covers that).
     private val follower: Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) { events.collect { onAppEvent(it) } }
 
@@ -147,18 +151,16 @@ class RemoteTastyOverview(
     }
 
     private fun onAppEvent(event: AppEvent) {
-        // A new network may break the channel; the code that opened it gives a new one.
-        when (event) {
-            AppEvent.Background -> toBackground()
-            AppEvent.Foreground -> toForeground()
-            is AppEvent.NetworkChanged, AppEvent.NetworkLost -> Unit
-        }
+        // Rule 2: the side comes from the query, so a lost event is made up by the next signal.
+        // A network signal changes nothing else: a new network may break the channel, and the code
+        // that opened it gives a new one.
+        if (inForeground()) toForeground(readAgain = event == AppEvent.Foreground) else toBackground()
     }
 
     private fun toBackground() {
         val previous: OverviewChannel?
         synchronized(lock) {
-            if (closed) return
+            if (closed || !foreground) return
             foreground = false
             // Rule 4: an answer or a reopen still running is dropped.
             generation++
@@ -169,7 +171,8 @@ class RemoteTastyOverview(
         previous?.let(::finishLater)
     }
 
-    private fun toForeground() {
+    /** [readAgain]: the signal was [AppEvent.Foreground], which reads again through a channel. */
+    private fun toForeground(readAgain: Boolean) {
         synchronized(lock) {
             if (closed) return
             val wasForeground = foreground
@@ -179,9 +182,10 @@ class RemoteTastyOverview(
             // the app comes back from the background: a channel that ended while the app stayed in
             // front is given again by the code that opened it.
             val current = channel
-            when {
-                current != null -> readLocked(current)
-                remembered && !wasForeground -> reopenLocked()
+            if (current != null) {
+                if (readAgain || !wasForeground) readLocked(current)
+            } else if (remembered && !wasForeground) {
+                reopenLocked()
             }
         }
     }
