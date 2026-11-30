@@ -325,8 +325,10 @@ class SshTargetsTest {
         val cases =
             listOf(
                 "me@box" to AliasDestinationProblem.HAS_AT,
+                "ssh://box" to AliasDestinationProblem.SSH_URI,
                 "-oProxyCommand=x" to AliasDestinationProblem.LEADING_DASH,
-                "box;x" to AliasDestinationProblem.FORBIDDEN_CHARACTER,
+                "edge\$prod" to AliasDestinationProblem.FORBIDDEN_CHARACTER,
+                "edge;prod" to AliasDestinationProblem.FORBIDDEN_CHARACTER,
             )
         for ((name, problem) in cases) {
             val profile = profiles.add(name)
@@ -338,12 +340,21 @@ class SshTargetsTest {
         assertEquals(0, maker.made.size)
     }
 
-    @Test
-    fun noKeyMaterialIsKeptInTheTargetsObject() {
-        keys.make("k", "c")
-        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
-        targets.ensure(profiles.add("box", listOf("k", "locked"))) { "test passphrase".toCharArray() }
+    /** Pieces of the test keys and the passphrase that must not show up anywhere they are searched. */
+    private val secrets: List<String>
+        get() =
+            listOf(
+                // A line of each key body that holds the private part.
+                SshKeyFixtures.OPENSSH_PLAIN.lines()[4],
+                SshKeyFixtures.OPENSSH_LOCKED.lines()[4],
+                SshKeyFixtures.PEM_EC.lines()[1],
+                "PRIVATE KEY",
+                "test passphrase",
+                "wrong-pass-7",
+            )
 
+    /** The paths under [root] that hold a byte or char array, a key handle or a string with a secret. */
+    private fun keyMaterialIn(root: Any): List<String> {
         val found = mutableListOf<String>()
         val seen = IdentityHashMap<Any, Unit>()
 
@@ -358,7 +369,7 @@ class SshTargetsTest {
                 }
 
                 is String -> {
-                    if ("PRIVATE" in value || "passphrase" in value) found += path
+                    if (secrets.any { it in value }) found += path
                 }
 
                 is Map<*, *> -> {
@@ -383,10 +394,44 @@ class SshTargetsTest {
                 }
             }
         }
-        walk(targets, "targets")
-        Log.i(TAG, "fields walked: ${seen.size}")
-        assertTrue(seen.size > 3)
-        assertEquals(emptyList<String>(), found)
+        walk(root, "root")
+        Log.i(TAG, "objects walked: ${seen.size}")
+        return found
+    }
+
+    @Test
+    fun noKeyMaterialIsKeptInTheTargetsObject() {
+        keys.make("k", "c")
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        targets.ensure(profiles.add("box", listOf("k", "locked"))) { "test passphrase".toCharArray() }
+
+        assertEquals(emptyList<String>(), keyMaterialIn(targets))
+        // The same walk finds a secret put where it looks.
+        val planted = listOf("alias", "x" + SshKeyFixtures.OPENSSH_PLAIN.lines()[4])
+        assertEquals(listOf("root[1]"), keyMaterialIn(planted))
+    }
+
+    @Test
+    fun noKeyTextOrPassphraseIsInTheTargetsOrTheFailures() {
+        keys.make("k", "c")
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        check(vault.store("text", "not a key".toByteArray()) == KeyVault.StoreResult.Inserted)
+        targets.ensure(profiles.add("box", listOf("k", "locked"))) { "test passphrase".toCharArray() }
+        val failures =
+            listOf(
+                failure { targets.ensure(profiles.add("a", listOf("locked"))) },
+                failure { targets.ensure(profiles.add("b", listOf("locked"))) { "wrong-pass-7".toCharArray() } },
+                failure { targets.ensure(profiles.add("c", listOf("text"))) },
+                failure { targets.ensure(profiles.add("d", listOf("none"))) },
+            )
+        val texts =
+            entry.net.sshTargets().map { it.toString() } +
+                failures.flatMap { listOf(it.toString(), it.cause?.toString().orEmpty()) }
+        Log.i(TAG, "searched: ${texts.size} texts, ${texts.sumOf { it.length }} chars")
+        assertEquals(emptyList<String>(), texts.filter { text -> secrets.any { it in text } })
+        // The same search finds a secret in a text made to hold one.
+        val made = texts + "made: test passphrase"
+        assertEquals(1, made.count { text -> secrets.any { it in text } })
     }
 
     private companion object {
