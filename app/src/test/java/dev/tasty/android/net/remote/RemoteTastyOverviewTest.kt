@@ -1,5 +1,6 @@
 package dev.tasty.android.net.remote
 
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -185,6 +186,32 @@ class RemoteTastyOverviewTest {
         harness.settle()
         assertEquals(1, channel.finishes.get())
         assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun cancellingTheScopeRightAfterClosingStillFinishes() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+        val release = harness.hold()
+        repo.close()
+        harness.scope.cancel()
+        release()
+        harness.settle()
+        assertEquals(1, channel.finishes.get())
+    }
+
+    @Test
+    fun closingAfterTheScopeWasCancelledStillFinishes() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+        harness.scope.cancel()
+        repo.close()
+        harness.settle()
+        assertEquals(1, channel.finishes.get())
     }
 
     @Test

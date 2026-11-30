@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,7 @@ import java.time.Duration
  * @param inForeground whether the app is in the foreground now; asked once, after [events] is
  *   collected, so a switch in between is not lost.
  * @param source opens the channel again after the app comes back to the foreground.
+ * @param scope collects [events] and runs the reads. Ending a channel does not depend on it.
  * @param requiredCapabilities capability names the overview must list, or the state is
  *   [OverviewState.MissingCapabilities]. The tasty contract has not named any yet.
  * @param onAppDefect records a failure that only a defect of the app can cause.
@@ -62,6 +64,10 @@ class RemoteTastyOverview(
     private val onAppDefect: (String) -> Unit = { Log.e(TAG, it) },
 ) {
     private val lock = Any()
+
+    // Channels are ended here, not on the caller's scope, so cancelling that scope (for example
+    // right after close) does not skip an end.
+    private val ending = CoroutineScope(SupervisorJob() + io)
     private val mutableState = MutableStateFlow<OverviewState>(OverviewState.Idle)
 
     /** The outcome of the latest read. */
@@ -292,7 +298,7 @@ class RemoteTastyOverview(
     }
 
     private fun finishLater(channel: OverviewChannel) {
-        scope.launch(io) { channel.finish() }
+        ending.launch { channel.finish() }
     }
 
     companion object {
