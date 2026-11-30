@@ -79,8 +79,9 @@ class RemoteTastyOverview(
     private var closed = false
     private var foreground = false
 
-    // Set when the background ended a channel, cleared when a channel is given again.
-    private var reopenOnForeground = false
+    // Set once a channel was given: there is a remote to open again after the background, also
+    // when its channel ended on its own before that.
+    private var remembered = false
 
     // Rule 1: started before the constructor returns, so nothing sent after it is missed.
     private val follower: Job =
@@ -106,14 +107,14 @@ class RemoteTastyOverview(
                 !foreground -> {
                     // Rule 3: no channel is kept in the background; the foreground opens it again.
                     previous = channel
-                    reopenOnForeground = true
+                    remembered = true
                     publishLocked(OverviewState.Closed(ClosedCause.InBackground))
                 }
 
                 else -> {
                     previous = this.channel
                     this.channel = channel
-                    reopenOnForeground = false
+                    remembered = true
                     readLocked(channel)
                     publishLocked(OverviewState.Loading)
                 }
@@ -163,10 +164,7 @@ class RemoteTastyOverview(
             generation++
             previous = channel
             channel = null
-            if (previous != null) {
-                reopenOnForeground = true
-                publishLocked(OverviewState.Closed(ClosedCause.InBackground))
-            }
+            if (previous != null) publishLocked(OverviewState.Closed(ClosedCause.InBackground))
         }
         previous?.let(::finishLater)
     }
@@ -174,13 +172,16 @@ class RemoteTastyOverview(
     private fun toForeground() {
         synchronized(lock) {
             if (closed) return
+            val wasForeground = foreground
             foreground = true
             // With a channel already there (the signals were started while in the foreground),
-            // the list is read again through it.
+            // the list is read again through it. Without one, the remote is opened again only when
+            // the app comes back from the background: a channel that ended while the app stayed in
+            // front is given again by the code that opened it.
             val current = channel
             when {
                 current != null -> readLocked(current)
-                reopenOnForeground -> reopenLocked()
+                remembered && !wasForeground -> reopenLocked()
             }
         }
     }
@@ -197,7 +198,6 @@ class RemoteTastyOverview(
                 late = number != generation
                 if (!late) {
                     channel = reopened
-                    reopenOnForeground = false
                     readLocked(reopened)
                     publishLocked(OverviewState.Loading)
                 }

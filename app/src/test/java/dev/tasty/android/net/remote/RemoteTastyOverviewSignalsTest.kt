@@ -137,6 +137,30 @@ class RemoteTastyOverviewSignalsTest {
     }
 
     @Test
+    fun aRemoteWhoseChannelEndedIsReopenedAfterTheBackground() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        val ended = FakeChannel.failing(ChannelFailure.Closed)
+        repo.connect(ended)
+        harness.settle()
+        assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
+
+        // In front, nothing opens it again on its own.
+        send(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(0, source.asked.get())
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(1, ended.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
     fun signalsSentBeforeTheChannelAreFollowed() {
         val reopened = FakeChannel()
         val source = Reopener(reopened)
