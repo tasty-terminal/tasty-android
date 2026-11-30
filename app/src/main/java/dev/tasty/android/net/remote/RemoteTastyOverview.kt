@@ -45,7 +45,15 @@ private typealias Start = () -> Unit
  *    when a signal other than [AppEvent.Foreground] brought the app back (such a late background,
  *    or a query that says foreground at a network signal) and that started a reopen or a read, the
  *    first [AppEvent.Foreground] after it reads nothing more. A [AppEvent.Foreground] while the app
- *    stays in front reads again.
+ *    stays in front reads again. An event does not say which switch it belongs to, so two orders
+ *    are known limits and are not prevented: if the [AppEvent.Foreground] of such a return and the
+ *    [AppEvent.Background] after it are both lost from the buffer, the [AppEvent.Foreground] of the
+ *    next return reads nothing (two events in a row must be lost, and the next refresh, signal or
+ *    background puts it right); and an [AppEvent.Background] that the query already took into
+ *    account but that is handled late (for example two network signals, then the background and
+ *    the foreground, with only the first signal handled while the app was behind) opens the
+ *    channel and reads once more for the same return, which only sends one more request, and the
+ *    numbers of rule 4 drop the earlier result.
  * 3. While the app is in the background no request is sent. Going to the background (a received
  *    [AppEvent.Background], or a query that says background) ends the channel with
  *    [OverviewChannel.finish] (not left to the garbage collector) and keeps its remote to open
