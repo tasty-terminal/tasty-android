@@ -139,6 +139,27 @@ license = "WTFPL"
 path = "LICENSE"
 checksum = "cb48c148fb5c4903aac7905101492a3fb5acc252b98f0cceb8137dfcfa2f5956"
 
+# Use the license files only, as for terminfo; without this the license headers of 23 source files
+# are added too. LICENSE says which file covers which code: LICENSE-other-bits (ISC) the new code
+# of ring, LICENSE-BoringSSL (Apache-2.0, with the older OpenSSL and ISC texts) the code taken from
+# BoringSSL.
+[ring.clarify]
+license = "Apache-2.0 AND ISC"
+
+[[ring.clarify.files]]
+path = "LICENSE"
+checksum = "b3d734001a94efff3579978d953391aa7115f877657d25eb54037a43875d078a"
+
+[[ring.clarify.files]]
+path = "LICENSE-other-bits"
+license = "ISC"
+checksum = "f025ccfb7dfb6bdfedc75ca0f67acc69e6fb4998143d834f7c2f38a29989680f"
+
+[[ring.clarify.files]]
+path = "LICENSE-BoringSSL"
+license = "Apache-2.0"
+checksum = "005fc765ddc5115da796cca915baa9557abae13ff35e0a47c47affc56f6c414d"
+
 # These crates give their MIT text without a copyright line; the copyright statement is in another
 # file of the package, so that file is added. A clarification applies to every version of a crate:
 # siphasher 0.3.11 has no LICENSE-MIT, so it fails this one (cargo-about logs a warning) and keeps
@@ -153,6 +174,18 @@ checksum = "f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d"
 [[siphasher.clarify.files]]
 path = "COPYING"
 checksum = "c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365"
+
+# tinyvec (Zlib OR Apache-2.0 OR MIT) gives the same copyright statement only in its Zlib file.
+[tinyvec.clarify]
+license = "MIT"
+
+[[tinyvec.clarify.files]]
+path = "LICENSE-MIT.md"
+checksum = "fd80a26fbb3f644af1fa994134446702932968519797227e07a1368dea80f0bc"
+
+[[tinyvec.clarify.files]]
+path = "LICENSE-ZLIB.md"
+checksum = "84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151"
 
 [linux-raw-sys.clarify]
 license = "MIT"
