@@ -1,0 +1,133 @@
+package dev.tasty.android.net.remote
+
+import androidx.annotation.WorkerThread
+import uniffi.tasty_net.RequestChannel
+import uniffi.tasty_net.RequestFailure
+import java.time.Duration
+
+/**
+ * The part of a request channel that the overview reads use. The real one is [NetRequestChannel];
+ * the unit tests put in a fake.
+ *
+ * [call] and [finish] block, so they never run on the UI thread.
+ */
+interface OverviewChannel {
+    /** Whether the peer offered capability [name] in its handshake, spelled as the peer sent it. */
+    fun hasCap(name: String): Boolean
+
+    /** Sends [method] with [paramsJson] and waits up to [timeout] for the answer. */
+    @WorkerThread
+    fun call(
+        method: String,
+        paramsJson: String,
+        timeout: Duration,
+    ): CallResult
+
+    /**
+     * Ends the channel and releases it. Calls still running return [ChannelFailure.Closed]. It is
+     * called once, by the one object that owns the channel.
+     */
+    @WorkerThread
+    fun finish()
+}
+
+/** What a [OverviewChannel.call] returned. */
+sealed interface CallResult {
+    /** The `result` value of the answer as JSON text. */
+    data class Ok(
+        val resultJson: String,
+    ) : CallResult
+
+    data class Failed(
+        val failure: ChannelFailure,
+    ) : CallResult
+}
+
+/**
+ * Why a call failed, one case per [RequestFailure] variant. The detail texts come from the library
+ * and are kept out of the logs.
+ */
+sealed interface ChannelFailure {
+    /** The peer answered with an error object; [errorJson] is that object as JSON text. */
+    data class Remote(
+        val errorJson: String,
+    ) : ChannelFailure
+
+    /** No answer within the timeout. The channel stays usable. */
+    data object TimedOut : ChannelFailure
+
+    /** The channel ended before the answer. */
+    data object Closed : ChannelFailure
+
+    /** The channel was closed before the call. */
+    data object AlreadyClosed : ChannelFailure
+
+    /** The request could not be written. */
+    data class Io(
+        val detail: String,
+    ) : ChannelFailure
+
+    /** The peer's answer was not a valid answer. */
+    data class Protocol(
+        val detail: String,
+    ) : ChannelFailure
+
+    /** The peer's answer did not fit in one frame. */
+    data object ResponseTooLarge : ChannelFailure
+
+    /** The parameters the app sent are not JSON text. */
+    data class InvalidParams(
+        val detail: String,
+    ) : ChannelFailure
+
+    /** A failure the library version does not know. */
+    data class Other(
+        val detail: String,
+    ) : ChannelFailure
+}
+
+/** The app's case for a [RequestFailure] of the network bindings. */
+fun RequestFailure.toChannelFailure(): ChannelFailure =
+    when (this) {
+        is RequestFailure.Remote -> ChannelFailure.Remote(errorJson)
+        is RequestFailure.TimedOut -> ChannelFailure.TimedOut
+        is RequestFailure.Closed -> ChannelFailure.Closed
+        is RequestFailure.AlreadyClosed -> ChannelFailure.AlreadyClosed
+        is RequestFailure.Io -> ChannelFailure.Io(detail)
+        is RequestFailure.Protocol -> ChannelFailure.Protocol(detail)
+        is RequestFailure.ResponseTooLarge -> ChannelFailure.ResponseTooLarge
+        is RequestFailure.InvalidParams -> ChannelFailure.InvalidParams(detail)
+        is RequestFailure.Other -> ChannelFailure.Other(detail)
+    }
+
+/**
+ * A [RequestChannel] of the network bindings. The generated object has two ends: `finish()` ends
+ * the channel, and `close()` frees the native handle. [finish] does both, in that order, so the
+ * owner has one call to make and the handle is not left to the garbage collector.
+ */
+class NetRequestChannel(
+    private val channel: RequestChannel,
+) : OverviewChannel {
+    override fun hasCap(name: String): Boolean = channel.hasCap(name)
+
+    @WorkerThread
+    override fun call(
+        method: String,
+        paramsJson: String,
+        timeout: Duration,
+    ): CallResult =
+        try {
+            CallResult.Ok(channel.call(method, paramsJson, timeout))
+        } catch (e: RequestFailure) {
+            CallResult.Failed(e.toChannelFailure())
+        }
+
+    @WorkerThread
+    override fun finish() {
+        try {
+            channel.finish()
+        } finally {
+            channel.close()
+        }
+    }
+}
