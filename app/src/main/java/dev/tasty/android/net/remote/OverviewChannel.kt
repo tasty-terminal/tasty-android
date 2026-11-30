@@ -38,7 +38,11 @@ interface OverviewChannel {
  * channel.
  */
 fun interface OverviewChannelSource {
-    /** A new channel to the remembered remote, or null when there is none or it cannot be opened. */
+    /**
+     * A new channel to the remembered remote, or null when there is none or it cannot be opened.
+     * It reports every failure as null and throws nothing; the repository takes an exception as
+     * null too, and records it as a defect.
+     */
     @WorkerThread
     fun reopen(): OverviewChannel?
 }

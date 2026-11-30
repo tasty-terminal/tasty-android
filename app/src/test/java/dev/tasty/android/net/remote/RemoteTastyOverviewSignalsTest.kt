@@ -4,6 +4,7 @@ import dev.tasty.android.net.AppEvent
 import dev.tasty.android.net.NetworkKind
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -291,6 +292,22 @@ class RemoteTastyOverviewSignalsTest {
 
         assertEquals(1, source.asked.get())
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aSourceThatThrowsIsTakenAsNothingToReopen() {
+        val repo = repository(source = { throw IllegalStateException("no profile") })
+        repo.connect(FakeChannel())
+        harness.settle()
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+        assertEquals(1, harness.defects.size)
+        // The source's text stays out of the record.
+        assertTrue(harness.defects.none { "no profile" in it })
     }
 
     @Test

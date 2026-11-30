@@ -196,7 +196,7 @@ class RemoteTastyOverview(
             // Started late: the app went back or something else took its place.
             if (!isCurrent(number)) return@launch
             // Null: nothing to reopen or it could not be opened; the state stays closed.
-            val reopened = source.reopen() ?: return@launch
+            val reopened = reopenOrNull() ?: return@launch
             val late: Boolean
             synchronized(lock) {
                 late = number != generation
@@ -209,6 +209,19 @@ class RemoteTastyOverview(
             if (late) reopened.finish()
         }
     }
+
+    /**
+     * [OverviewChannelSource.reopen], with a failure that it throws despite its contract taken as
+     * "could not be opened", so it does not escape the work and end the app.
+     */
+    @WorkerThread
+    private fun reopenOrNull(): OverviewChannel? =
+        try {
+            source.reopen()
+        } catch (e: Exception) {
+            onAppDefect("the channel source threw instead of returning null")
+            null
+        }
 
     private fun readLocked(channel: OverviewChannel) {
         val number = ++generation
