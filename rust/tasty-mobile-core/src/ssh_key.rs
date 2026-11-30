@@ -43,6 +43,8 @@ const LINE_LEN: usize = 70;
 const BLOCK_LEN: usize = 8;
 /// The longest comment, in bytes.
 const MAX_COMMENT_LEN: usize = 1024;
+/// The ciphers of OpenSSH private keys that put an authentication tag after the private part.
+const AEAD_CIPHERS: [&[u8]; 2] = [b"chacha20-poly1305@openssh.com", b"aes256-gcm@openssh.com"];
 
 /// A key made by [`make_ed25519_key`].
 #[derive(uniffi::Record)]
@@ -257,7 +259,8 @@ pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 /// line, Base64 lines (a `\r` before each `\n` is allowed), the END line, optional white space.
 /// The file must hold exactly one key. The line is the key type and the Base64 public key blob,
 /// both from the part of the file that is never encrypted, so a key locked with a passphrase
-/// gives its line too. The comment is in the private part: it is added only when that part is
+/// gives its line too, with any cipher: after the private part only the 16-byte tag of
+/// `chacha20-poly1305@openssh.com` and `aes256-gcm@openssh.com` is allowed, nothing else. The comment is in the private part: it is added only when that part is
 /// not encrypted (cipher `none`), the key is `ssh-ed25519` (the one layout read here), the two
 /// check numbers match and the comment is not empty and has no control character.
 ///
@@ -303,7 +306,13 @@ fn public_line_of(private_key: &[u8]) -> Option<String> {
     }
     let blob = reader.string()?;
     let private = reader.string()?;
-    if !reader.is_empty() {
+    // The authenticated ciphers put their 16-byte tag after the private part.
+    let tag_len = if AEAD_CIPHERS.contains(&cipher) {
+        16
+    } else {
+        0
+    };
+    if reader.remaining() != tag_len {
         return None;
     }
     let key_type = Reader::new(blob).string()?;
@@ -369,8 +378,8 @@ impl<'a> Reader<'a> {
         Some(value)
     }
 
-    fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
+    fn remaining(&self) -> usize {
+        self.bytes.len()
     }
 }
 
@@ -686,7 +695,8 @@ mod tests {
         assert!(openssh_public_line(text.into_bytes()).is_some());
     }
 
-    /// ssh-keygen makes keys (Ed25519 without and with a passphrase, RSA) and writes their
+    /// ssh-keygen makes keys (Ed25519 without a passphrase, Ed25519 locked with the default
+    /// cipher and with each AEAD cipher, RSA) and writes their
     /// `.pub`; the line read from each private key file matches it. The comment is expected only
     /// for the unencrypted Ed25519 key. Skipped, with a line on stderr, when ssh-keygen is not
     /// installed.
@@ -704,27 +714,35 @@ mod tests {
                 .unwrap_or_default()
         ));
         std::fs::create_dir(&dir).expect("create the test folder");
+        // (file, key type, passphrase, cipher, whether the comment can be read)
         let cases = [
-            ("ed25519", "ed25519", "", true),
-            ("ed25519-locked", "ed25519", "a passphrase", false),
-            ("rsa", "rsa", "", false),
+            ("ed25519", "ed25519", "", None, true),
+            ("ed25519-locked", "ed25519", "a passphrase", None, false),
+            (
+                "ed25519-chacha",
+                "ed25519",
+                "a passphrase",
+                Some("chacha20-poly1305@openssh.com"),
+                false,
+            ),
+            (
+                "ed25519-gcm",
+                "ed25519",
+                "a passphrase",
+                Some("aes256-gcm@openssh.com"),
+                false,
+            ),
+            ("rsa", "rsa", "", None, false),
         ];
         let mut results = Vec::new();
-        for (file, kind, passphrase, with_comment) in cases {
+        for (file, kind, passphrase, cipher, with_comment) in cases {
             let path = dir.join(file);
-            let made = Command::new("ssh-keygen")
-                .args([
-                    "-q",
-                    "-t",
-                    kind,
-                    "-N",
-                    passphrase,
-                    "-C",
-                    "keygen comment",
-                    "-f",
-                ])
-                .arg(&path)
-                .output();
+            let mut command = Command::new("ssh-keygen");
+            command.args(["-q", "-t", kind, "-N", passphrase, "-C", "keygen comment"]);
+            if let Some(cipher) = cipher {
+                command.args(["-Z", cipher]);
+            }
+            let made = command.arg("-f").arg(&path).output();
             match made {
                 Ok(output) if output.status.success() => {}
                 Ok(output) => {
