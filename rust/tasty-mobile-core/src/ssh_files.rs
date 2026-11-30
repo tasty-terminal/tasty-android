@@ -198,6 +198,7 @@ pub fn ssh_folder_prepare(dir: String) -> Result<(), SshFileError> {
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> {
+    let dir = &folder_path(&dir)?;
     if text.len() > MAX_FILE_LEN {
         return Err(SshFileError::TooLarge {
             reason: format!(
@@ -206,7 +207,6 @@ pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> 
             ),
         });
     }
-    let dir = &folder_path(&dir)?;
     check_dir(dir)?;
     Ok(secret_file::replace(dir, CONFIG, &dir.join(CONFIG), &text)?)
 }
@@ -466,17 +466,26 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(&elsewhere).expect("list").count(), 0);
 
-        // A path that does not end with a name is refused.
+        // A path that does not end with a name is refused by every call, before anything else
+        // is checked: also a config over the size limit is refused for the path.
         for path in [
             String::new(),
             "/".to_owned(),
             format!("{}/..", dir.ssh_string()),
         ] {
-            let result = ssh_folder_prepare(path.clone());
-            assert!(
-                matches!(result, Err(SshFileError::Unsafe { .. })),
-                "{path:?}: {result:?}"
-            );
+            let results = [
+                ssh_folder_prepare(path.clone()),
+                ssh_config_write(path.clone(), b"Host a\n".to_vec()),
+                ssh_config_write(path.clone(), vec![b'#'; MAX_FILE_LEN + 1]),
+                ssh_public_key_write(path.clone(), "k".into(), "ssh-ed25519 A".into()),
+                ssh_public_key_read(path.clone(), "k".into()).map(|_| ()),
+            ];
+            for result in results {
+                assert!(
+                    matches!(result, Err(SshFileError::Unsafe { .. })),
+                    "{path:?}: {result:?}"
+                );
+            }
         }
 
         // The control: a real folder with a trailing slash or dot is used.
