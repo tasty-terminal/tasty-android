@@ -755,6 +755,7 @@ mod tests {
             ("aes256-ctr", 16, false),
             ("chacha20-poly1305@openssh.com", 16, true),
             ("aes128-gcm@openssh.com", 16, true),
+            ("aes128-gcm@openssh.com", 0, false),
             ("aes256-gcm@openssh.com", 16, true),
             ("aes256-gcm@openssh.com", 0, false),
             ("aes256-gcm@openssh.com", 15, false),
