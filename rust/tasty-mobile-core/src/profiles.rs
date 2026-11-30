@@ -349,6 +349,57 @@ pub fn ssh_profiles_save(dir: String, profiles: Vec<SshProfile>) -> Result<(), S
     )?)
 }
 
+/// Why a profile's Host alias cannot be handed to the SSH library as the destination. The app
+/// registers each profile with its alias as the destination, so that `ssh/config` decides the
+/// user, host and port through the alias's `Host` block. The library reads the destination before
+/// it looks at `Host` blocks, as `ssh` does, and these aliases are read as something else or
+/// refused there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AliasDestinationProblem {
+    /// The alias is empty: no host name.
+    Empty,
+    /// It starts with `ssh://`: read as an SSH URI with its own user, host and port.
+    SshUri,
+    /// It has an `@`: the part before the last one is read as the user.
+    HasAt,
+    /// It starts with `-`: refused as a host name.
+    LeadingDash,
+    /// It has a character the library refuses in a host name.
+    ForbiddenCharacter,
+}
+
+/// The characters the SSH library refuses in a host name besides white space and control
+/// characters (`valid_hostname` of tasty-net-ssh-config, after OpenSSH `valid_hostname`).
+const FORBIDDEN_HOST_CHARACTERS: &[u8] = b"'`\"$\\;&<>|(){},";
+
+/// Whether the Host alias `alias` reads as that same host name when the SSH library takes it as
+/// the destination; `None` when it does, else why not. The rules are those of the library's
+/// destination reading (`ssh://` URI first, then the last `@`, then the host name check).
+#[uniffi::export]
+pub fn ssh_alias_destination_problem(alias: String) -> Option<AliasDestinationProblem> {
+    if alias.is_empty() {
+        return Some(AliasDestinationProblem::Empty);
+    }
+    if alias.starts_with("ssh://") {
+        return Some(AliasDestinationProblem::SshUri);
+    }
+    if alias.contains('@') {
+        return Some(AliasDestinationProblem::HasAt);
+    }
+    if alias.starts_with('-') {
+        return Some(AliasDestinationProblem::LeadingDash);
+    }
+    let refused = |c: u8| {
+        FORBIDDEN_HOST_CHARACTERS.contains(&c)
+            || matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+            || c.is_ascii_control()
+    };
+    if alias.bytes().any(refused) {
+        return Some(AliasDestinationProblem::ForbiddenCharacter);
+    }
+    None
+}
+
 /// A new profile ID: 16 random bytes as 32 lowercase hex digits.
 #[uniffi::export]
 pub fn ssh_profile_new_id() -> Result<String, SshProfileError> {
@@ -366,6 +417,52 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    #[test]
+    fn an_alias_that_reads_as_another_destination_is_found() {
+        let cases: &[(&str, Option<AliasDestinationProblem>)] = &[
+            ("edge", None),
+            ("edge.example.com", None),
+            ("edge-1_b", None),
+            ("dev:box", None),
+            ("[edge]", None),
+            ("ed%ge", None),
+            ("", Some(AliasDestinationProblem::Empty)),
+            ("ssh://edge:2222", Some(AliasDestinationProblem::SshUri)),
+            ("me@edge", Some(AliasDestinationProblem::HasAt)),
+            ("@edge", Some(AliasDestinationProblem::HasAt)),
+            ("-edge", Some(AliasDestinationProblem::LeadingDash)),
+            ("edge-", None),
+        ];
+        for (alias, want) in cases {
+            assert_eq!(
+                ssh_alias_destination_problem((*alias).to_owned()),
+                *want,
+                "{alias:?}"
+            );
+        }
+        for c in "'`\"$\\;&<>|(){},".chars() {
+            let alias = format!("edge{c}prod");
+            assert_eq!(
+                ssh_alias_destination_problem(alias.clone()),
+                Some(AliasDestinationProblem::ForbiddenCharacter),
+                "{alias:?}"
+            );
+        }
+        for c in [' ', '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{1}', '\u{7f}'] {
+            let alias = format!("edge{c}prod");
+            assert_eq!(
+                ssh_alias_destination_problem(alias.clone()),
+                Some(AliasDestinationProblem::ForbiddenCharacter),
+                "{alias:?}"
+            );
+        }
+        // Aliases the profile file takes and the library refuses: the check is not looser.
+        for alias in ["edge$prod", "edge;prod", "edge&prod", "edge(1)"] {
+            assert!(is_valid_alias(alias), "{alias}");
+            assert!(ssh_alias_destination_problem(alias.to_owned()).is_some());
+        }
+    }
 
     #[test]
     fn a_discovery_without_values_gets_the_tasty_defaults() {

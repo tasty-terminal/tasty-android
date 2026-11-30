@@ -40,8 +40,9 @@ pub use overview::{
 pub use peer_store::file_peer_key_store;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use profiles::{
-    ResolvedDiscovery, SshProfile, SshProfileError, TastyDiscovery, ssh_profile_new_id,
-    ssh_profiles_load, ssh_profiles_save, tasty_discovery_resolved,
+    AliasDestinationProblem, ResolvedDiscovery, SshProfile, SshProfileError, TastyDiscovery,
+    ssh_alias_destination_problem, ssh_profile_new_id, ssh_profiles_load, ssh_profiles_save,
+    tasty_discovery_resolved,
 };
 pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
