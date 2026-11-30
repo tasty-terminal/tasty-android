@@ -442,13 +442,13 @@ R2 처리 결과: 아래 첫 표 #1~#11(6b·7b 포함)을 tasty-network에 전�
 | 16f | 상태: 셸 세션도 #6b의 일반 SSH 세션 상태 API에 보이게 | 5.9 상태, 5.7 | 새(2026-11-28 전달) |
 | 16g | 터미널 모델: 화면 렌더링은 앱의 기존 터미널(`tasty-terminal`, 로컬 셸과 같은 렌더러)이 맡는다. 라이브러리는 바이트 스트림만 준다 | 5.9 렌더러 | 새(2026-11-28 전달) |
 
-R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdylib에 링크돼도 동작할 것, UniFFI 판을 앱과 맞출 것.
+R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdylib에 링크돼도 동작할 것, UniFFI 판을 앱과 맞출 것. 앱에서 둘 다 확인했다(develop `5a8e245`, 2절 "심벌 보존"·계약 2). 다만 ffi의 `crate-type`에 든 `cdylib` 때문에 앱 빌드에서도 ffi 단독 `.so`가 생겨, 앱이 빌드에서 거른다(4절).
 
 이 문서를 쓰며 새로 찾은 확인 항목(모두 전달됨, 2026-11-27). "tasty-network 쪽 위치"는 tasty-network develop `130c5d4`의 설계 문서다:
 
 | # | 항목 | 앱이 쓰는 곳 | tasty-network 쪽 위치 |
 |---|---|---|---|
-| 12 | 라이브러리 모드에서 `tasty-net-ffi` 생성 Kotlin의 패키지 이름과, 앱이 그것을 덮어쓸 필요가 있는지 | 2절 | `docs/design/mobile.md` "크레이트"의 Kotlin 패키지 이름 항목과 "android 요구의 자리" #12 행 |
+| 12 | 라이브러리 모드에서 `tasty-net-ffi` 생성 Kotlin의 패키지 이름과, 앱이 그것을 덮어쓸 필요가 있는지 | 2절 | `docs/design/mobile.md` "크레이트"의 Kotlin 패키지 이름 항목과 "android 요구의 자리" #12 행. 앱 생성 결과는 `uniffi.tasty_net`이고 덮어쓰지 않았다(2절 "확인할 것", develop `5a8e245`) |
 | 13 | #2의 메모리 키를 config의 `IdentityFile` 참조와 잇는 규칙(5.1 제안), `IdentitiesOnly`와 함께 쓸 때의 조건, 고른 메모리 자격이 세션 재사용 키에 들어가는지 | 5.1, 5.3 | `docs/design/ssh-backends.md` "android 요구의 자리" #2 행의 #13 문단, 세션 키는 같은 문서 "용도마다 해석하고, 같을 때만 세션을 나눈다". 5.1의 이름 잇기 제안은 같은 문서 "후속 작업과 미정"의 "메모리 키와 `IdentityFile` 이름" 행에 남아 있다 |
 | 14 | 직접 LAN 연결 판정(첫 SSH 홉의 이름 풀이 결과, `.local`은 풀이 전)과, 두 사유를 FFI 오류로 따로 받는 길: (a) 소켓을 열기 전 앱의 권한 거절·회수로 연결을 시작하지 않음, (b) 연결 중 Android 권한으로 막혔을 때 소켓을 닫기 전에 읽은 차단 사유. API 29 빌드를 유지하는 호출 경계 | 5.5 | `docs/design/mobile.md` "모바일의 SSH" 아래 새 절 "직접 LAN 연결 (Android 지역망 권한)"과 "android 요구의 자리" #14 행 |
 | 15 | 모바일 의존 쪽 검사(develop `558d4c7` `mobile.md` "의존 쪽 검사")를 앱의 최종 그래프에서도 같은 조건으로 돌릴 수 있게 검사 기준을 공개 문서로 내는 것 | 7절 | `docs/design/mobile.md` "의존 쪽 검사"의 앱 최종 의존 그래프 항목과 "android 요구의 자리" #15 행 |
