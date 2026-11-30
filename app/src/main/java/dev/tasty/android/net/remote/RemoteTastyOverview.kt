@@ -108,9 +108,10 @@ class RemoteTastyOverview(
     // when its channel ended on its own before that.
     private var remembered = false
 
-    // Set when a signal other than a foreground event brought the app back and started a reopen or
-    // a read; the first foreground event after it then reads nothing more (rule 2). Cleared by that
-    // event and by going to the background.
+    // Set when a signal other than a foreground event brought the app back and queued a reopen or
+    // a read for it; the work may not have run yet, and a reopen that finds no channel reads
+    // nothing. The first foreground event after it then reads nothing more (rule 2). Cleared by
+    // that event and by going to the background.
     private var returnRead = false
 
     // Work queued by a call made while this thread held the lock, to run once it is released.
@@ -223,8 +224,8 @@ class RemoteTastyOverview(
                 // stayed in front is given again by the code that opened it.
                 val current = channel
                 val returned = !wasForeground
-                // First branch: the return was read already; this is the foreground event that came
-                // with it.
+                // First branch: this return already queued its reopen or read; this is the
+                // foreground event that came with it.
                 val started =
                     when {
                         !returned && readAgain && returnRead -> null
@@ -388,8 +389,9 @@ class RemoteTastyOverview(
      * Runs [work] outside the lock, then the work that waits. Every read, reopen and end starts
      * here. A state collector that resumes on this thread inside [publishLocked] can call back in
      * (refresh, close) while the outer call still holds the lock; work started there is only
-     * queued, and the outer call runs it once it has left the lock. Only taking work from the
-     * queue holds the lock, never running it.
+     * queued, still under that lock. The outer call, or any other call that empties the queue
+     * after it, runs it outside the lock. Adding work holds the lock and so does taking it from
+     * the queue; running it never does.
      */
     private fun runUnlocked(work: Start? = null) {
         if (Thread.holdsLock(lock)) {
