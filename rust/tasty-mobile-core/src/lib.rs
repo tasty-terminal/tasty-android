@@ -37,7 +37,7 @@ pub use peer_store::{
 };
 pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
-pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key};
+pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key, openssh_public_line};
 pub use tree::SplitOrientation;
 pub use workspace::{
     PaneNode, StoreSnapshot, SurfaceNode, TabInfo, WorkspaceLayout, WorkspaceStore,

@@ -225,7 +225,6 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
 /// The bytes of Base64 text with `=` padding, or `None` when it is not that. Characters
 /// outside the alphabet, padding before the end and a length that is not a multiple of 4 are
 /// refused. The caller removes line breaks first.
-#[cfg(test)]
 pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     if !text.len().is_multiple_of(4) {
         return None;
@@ -249,6 +248,130 @@ pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         n.zeroize();
     }
     Some(out)
+}
+
+/// The public key line of an OpenSSH private key file, or `None` when the bytes are not one
+/// that this can read.
+///
+/// The bytes are read as an `openssh-key-v1` private key text: optional white space, the BEGIN
+/// line, Base64 lines (a `\r` before each `\n` is allowed), the END line, optional white space.
+/// The file must hold exactly one key. The line is the key type and the Base64 public key blob,
+/// both from the part of the file that is never encrypted, so a key locked with a passphrase
+/// gives its line too. The comment is in the private part: it is added only when that part is
+/// not encrypted (cipher `none`), the key is `ssh-ed25519` (the one layout read here), the two
+/// check numbers match and the comment is not empty and has no control character.
+///
+/// Every other format (PEM `BEGIN RSA PRIVATE KEY`, PKCS#8 `BEGIN PRIVATE KEY` or `BEGIN
+/// ENCRYPTED PRIVATE KEY`, PuTTY files) gives `None`: their public key cannot be read without
+/// the key math of each type or the passphrase. Whether a key can be used is not decided here;
+/// the SSH library decides that when it is handed the key.
+///
+/// The bytes are secret; this side clears its copy.
+#[uniffi::export]
+pub fn openssh_public_line(private_key: Vec<u8>) -> Option<String> {
+    let private_key = Zeroizing::new(private_key);
+    public_line_of(&private_key)
+}
+
+fn public_line_of(private_key: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(private_key).ok()?.trim();
+    let mut lines = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line));
+    if lines.next()? != BEGIN {
+        return None;
+    }
+    let mut joined = Zeroizing::new(Vec::with_capacity(text.len()));
+    let mut ended = false;
+    for line in lines.by_ref() {
+        if line == END {
+            ended = true;
+            break;
+        }
+        joined.extend_from_slice(line.as_bytes());
+    }
+    if !ended || lines.next().is_some() {
+        return None;
+    }
+    let body = base64_decode(&joined)?;
+    let mut reader = Reader::new(body.strip_prefix(MAGIC)?);
+    let cipher = reader.string()?;
+    let _kdf = reader.string()?;
+    let _kdf_options = reader.string()?;
+    if reader.u32()? != 1 {
+        return None;
+    }
+    let blob = reader.string()?;
+    let private = reader.string()?;
+    if !reader.is_empty() {
+        return None;
+    }
+    let key_type = Reader::new(blob).string()?;
+    let key_type = std::str::from_utf8(key_type).ok()?;
+    if key_type.is_empty() || !key_type.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let mut line = format!("{key_type} {}", base64_encode(blob));
+    if cipher == b"none"
+        && key_type == ED25519
+        && let Some(comment) = ed25519_comment(private, blob)
+    {
+        line.push(' ');
+        line.push_str(comment);
+    }
+    Some(line)
+}
+
+/// The comment of the unencrypted private part of an `ssh-ed25519` key whose public key is the
+/// one in `blob`, when it is not empty and can end a line.
+fn ed25519_comment<'a>(private: &'a [u8], blob: &[u8]) -> Option<&'a str> {
+    let mut reader = Reader::new(private);
+    if reader.u32()? != reader.u32()? {
+        return None;
+    }
+    if reader.string()? != ED25519.as_bytes() {
+        return None;
+    }
+    let public = reader.string()?;
+    let mut blob = Reader::new(blob);
+    blob.string()?;
+    if blob.string()? != public {
+        return None;
+    }
+    let _secret = reader.string()?;
+    let comment = std::str::from_utf8(reader.string()?).ok()?;
+    (!comment.is_empty() && check_comment(comment).is_ok()).then_some(comment)
+}
+
+/// Reads SSH wire values, refusing anything that runs past the end.
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes }
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        let (head, rest) = self.bytes.split_first_chunk::<4>()?;
+        self.bytes = rest;
+        Some(u32::from_be_bytes(*head))
+    }
+
+    fn string(&mut self) -> Option<&'a [u8]> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        if len > self.bytes.len() {
+            return None;
+        }
+        let (value, rest) = self.bytes.split_at(len);
+        self.bytes = rest;
+        Some(value)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -497,5 +620,149 @@ mod tests {
             assert_eq!(*comment, made_words[2], "{printed}");
         }
         eprintln!("CHECKED ssh_keygen_reads_a_made_key: {printed}");
+    }
+    #[test]
+    fn the_public_line_of_a_made_key_is_its_own() {
+        for comment in ["me@phone", "", "공백 있는 설명"] {
+            let made = make_ed25519_key(comment.into()).expect("make");
+            assert_eq!(
+                openssh_public_line(made.private_openssh.clone()).as_deref(),
+                Some(made.public_line.as_str())
+            );
+            // CRLF line ends and white space around the text are allowed.
+            let text = String::from_utf8(made.private_openssh).expect("utf-8");
+            let crlf = format!("\n  {}  \n", text.replace('\n', "\r\n"));
+            assert_eq!(
+                openssh_public_line(crlf.into_bytes()).as_deref(),
+                Some(made.public_line.as_str())
+            );
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_not_an_openssh_key_give_no_line() {
+        let made = make_ed25519_key("c".into()).expect("make");
+        let text = String::from_utf8(made.private_openssh).expect("utf-8");
+        let no_end = text.replace(END, "");
+        let after_end = format!("{text}more\n");
+        let other_magic = {
+            let body = body_of(&text);
+            let mut changed = body.to_vec();
+            changed[0] = b'x';
+            format!("{BEGIN}\n{}\n{END}\n", base64_encode(&changed))
+        };
+        let two_keys = {
+            let body = body_of(&text);
+            let mut changed = body.to_vec();
+            // The key count follows the magic, two names of 4 bytes and empty options.
+            let count = MAGIC.len() + (4 + 4) + (4 + 4) + 4 + 4;
+            changed[count - 1] = 2;
+            format!("{BEGIN}\n{}\n{END}\n", base64_encode(&changed))
+        };
+        let cut = {
+            let body = body_of(&text);
+            format!(
+                "{BEGIN}\n{}\n{END}\n",
+                base64_encode(&body[..body.len() - 9])
+            )
+        };
+        let inputs: Vec<Vec<u8>> = vec![
+            Vec::new(),
+            b"not a key".to_vec(),
+            vec![0xff, 0xfe, 0x00],
+            b"-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\n-----END RSA PRIVATE KEY-----\n"
+                .to_vec(),
+            b"PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n".to_vec(),
+            no_end.into_bytes(),
+            after_end.into_bytes(),
+            other_magic.into_bytes(),
+            two_keys.into_bytes(),
+            cut.into_bytes(),
+        ];
+        for (i, input) in inputs.into_iter().enumerate() {
+            assert_eq!(openssh_public_line(input), None, "input {i}");
+        }
+        // The control: the unchanged text gives its line.
+        assert!(openssh_public_line(text.into_bytes()).is_some());
+    }
+
+    /// ssh-keygen makes keys (Ed25519 without and with a passphrase, RSA) and writes their
+    /// `.pub`; the line read from each private key file matches it. The comment is expected only
+    /// for the unencrypted Ed25519 key. Skipped, with a line on stderr, when ssh-keygen is not
+    /// installed.
+    #[cfg(unix)]
+    #[test]
+    fn the_public_line_matches_what_ssh_keygen_wrote() {
+        use std::process::Command;
+
+        let dir = std::env::temp_dir().join(format!(
+            "tasty-mobile-core-publine-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir(&dir).expect("create the test folder");
+        let cases = [
+            ("ed25519", "ed25519", "", true),
+            ("ed25519-locked", "ed25519", "a passphrase", false),
+            ("rsa", "rsa", "", false),
+        ];
+        let mut results = Vec::new();
+        for (file, kind, passphrase, with_comment) in cases {
+            let path = dir.join(file);
+            let made = Command::new("ssh-keygen")
+                .args([
+                    "-q",
+                    "-t",
+                    kind,
+                    "-N",
+                    passphrase,
+                    "-C",
+                    "keygen comment",
+                    "-f",
+                ])
+                .arg(&path)
+                .output();
+            match made {
+                Ok(output) if output.status.success() => {}
+                Ok(output) => {
+                    results.push(Err(format!(
+                        "ssh-keygen {kind}: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    )));
+                    continue;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let _ignored = std::fs::remove_dir_all(&dir);
+                    eprintln!(
+                        "SKIPPED the_public_line_matches_what_ssh_keygen_wrote: ssh-keygen is not installed"
+                    );
+                    return;
+                }
+                Err(e) => panic!("run ssh-keygen: {e}"),
+            }
+            let private = std::fs::read(&path).expect("read the private key");
+            let public = std::fs::read_to_string(path.with_extension("pub")).expect("read .pub");
+            results.push(Ok((
+                file,
+                openssh_public_line(private),
+                public.trim_end().to_owned(),
+                with_comment,
+            )));
+        }
+        let _ignored = std::fs::remove_dir_all(&dir);
+        for result in results {
+            let (file, read, written, with_comment) = result.expect("ssh-keygen made the key");
+            let read = read.unwrap_or_else(|| panic!("{file}: no line"));
+            if with_comment {
+                assert_eq!(read, written, "{file}");
+            } else {
+                let words: Vec<&str> = written.splitn(3, ' ').collect();
+                assert_eq!(read, words[..2].join(" "), "{file}");
+            }
+            eprintln!("CHECKED the_public_line_matches_what_ssh_keygen_wrote: {file}");
+        }
     }
 }
