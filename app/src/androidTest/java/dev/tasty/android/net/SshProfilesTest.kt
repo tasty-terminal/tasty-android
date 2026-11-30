@@ -1,0 +1,130 @@
+package dev.tasty.android.net
+
+import android.system.Os
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.SshProfileException
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
+
+/** Runs the profile file through Kotlin, the UniFFI binding and the Rust file layer on a device. */
+@RunWith(AndroidJUnit4::class)
+class SshProfilesTest {
+    private lateinit var parent: File
+    private lateinit var profiles: SshProfiles
+
+    @Before
+    fun makeFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        parent = File(context.cacheDir, "tasty-sshprofiles-test-${System.nanoTime()}")
+        check(parent.mkdirs()) { "cannot create $parent" }
+        profiles = SshProfiles(File(parent, SshProfiles.DIR_NAME))
+    }
+
+    @After
+    fun removeFolder() {
+        parent.deleteRecursively()
+    }
+
+    private fun file(): File = File(profiles.dir, SshProfiles.FILE_NAME)
+
+    private fun mode(file: File): String = (Os.stat(file.path).st_mode and 0b111_111_111).toString(8)
+
+    @Test
+    fun aRenamedProfileKeepsItsId() {
+        val work = profiles.add("work", listOf("phone"))
+        val home = profiles.add("home")
+        assertEquals(32, work.id.length)
+        assertNotEquals(work.id, home.id)
+        val renamed = profiles.rename(work.id, "work-new")!!
+        assertEquals(work.id, renamed.id)
+        // Another instance on the same folder reads what was written.
+        val loaded = SshProfiles(profiles.dir).list()
+        Log.i(TAG, "rename: ids=${loaded.map { it.id }} aliases=${loaded.map { it.alias }}")
+        assertEquals(listOf(work.id, home.id), loaded.map { it.id })
+        assertEquals(listOf("work-new", "home"), loaded.map { it.alias })
+        assertEquals(listOf("phone"), loaded[0].keyNames)
+        assertNull(profiles.rename("0".repeat(32), "x"))
+        assertEquals(listOf("700", "600"), listOf(mode(profiles.dir), mode(file())))
+    }
+
+    @Test
+    fun keysAndDiscoveryValuesAreKeptAsGiven() {
+        val discovery =
+            SshProfiles.NO_DISCOVERY.copy(
+                remoteProgram = "/opt/tasty/bin/tasty",
+                remoteArgs = listOf("port", ""),
+                portFile = "port",
+            )
+        val added = profiles.add("work", listOf("phone", "old"), discovery)
+        assertEquals(added, profiles.get(added.id))
+        val explicit = discovery.copy(portFile = null, explicitPortFile = "/run/tasty/port")
+        assertTrue(profiles.update(added.copy(keyNames = listOf("old"), discovery = explicit)))
+        val updated = profiles.get(added.id)!!
+        assertEquals(listOf("old"), updated.keyNames)
+        assertNull(updated.discovery.portFile)
+        assertEquals("/run/tasty/port", updated.discovery.explicitPortFile)
+        assertFalse(profiles.update(added.copy(id = "f".repeat(32))))
+        assertTrue(profiles.remove(added.id))
+        assertFalse(profiles.remove(added.id))
+        assertEquals(emptyList<Any>(), profiles.list())
+    }
+
+    @Test
+    fun aChangeThatBreaksARuleIsRefusedAndNothingChanges() {
+        val work = profiles.add("work")
+        val before = file().readText()
+        assertThrows(SshProfileException.Invalid::class.java) { profiles.add("work") }
+        assertThrows(SshProfileException.Invalid::class.java) { profiles.add("a b") }
+        assertThrows(SshProfileException.Invalid::class.java) { profiles.add("x", listOf("bad/name")) }
+        assertThrows(SshProfileException.Invalid::class.java) { profiles.rename(work.id, "*") }
+        assertEquals(before, file().readText())
+    }
+
+    @Test
+    fun aFileThatDoesNotReadIsReportedAndKept() {
+        profiles.add("work")
+        file().writeText("version = 99\n")
+        assertThrows(SshProfileException.BadFile::class.java) { profiles.list() }
+        assertThrows(SshProfileException.BadFile::class.java) { profiles.add("home") }
+        assertEquals("version = 99\n", file().readText())
+    }
+
+    @Test
+    fun changesFromSeveralThreadsAreAllKept() {
+        val count = 8
+        val start = CountDownLatch(1)
+        val threads =
+            (0 until count).map { i ->
+                thread {
+                    start.await()
+                    profiles.add("host-$i")
+                }
+            }
+        start.countDown()
+        threads.forEach { it.join() }
+        assertEquals((0 until count).map { "host-$it" }.toSet(), profiles.list().map { it.alias }.toSet())
+    }
+
+    @Test
+    fun forAppIsUnderTheFilesFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals(File(context.filesDir, "tasty"), SshProfiles.forApp(context).dir)
+    }
+
+    private companion object {
+        const val TAG = "SshProfilesTest"
+    }
+}
