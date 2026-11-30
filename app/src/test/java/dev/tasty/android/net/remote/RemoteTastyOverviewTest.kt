@@ -1,9 +1,11 @@
 package dev.tasty.android.net.remote
 
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The outcome of each answer of a fake channel, read through fake readers. */
 class RemoteTastyOverviewTest {
@@ -244,6 +246,44 @@ class RemoteTastyOverviewTest {
         assertEquals(0, old.calls.size)
         assertEquals(1, old.finishes.get())
         assertEquals(1, new.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun closingOnLoadingIsNotOverwritten() {
+        val repo = repository()
+        val channel = FakeChannel()
+        // An unconfined collector runs inside the repository's own call when the state changes.
+        val collector =
+            harness.scope.launch {
+                repo.state.collect { if (it == OverviewState.Loading) repo.close() }
+            }
+        repo.connect(channel)
+        harness.settle()
+        collector.cancel()
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+        assertEquals(0, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+    }
+
+    @Test
+    fun aChannelGivenOnLoadingWins() {
+        val repo = repository()
+        val first = FakeChannel()
+        val second = FakeChannel()
+        val given = AtomicBoolean(false)
+        val collector =
+            harness.scope.launch {
+                repo.state.collect {
+                    if (it == OverviewState.Loading && given.compareAndSet(false, true)) repo.connect(second)
+                }
+            }
+        repo.connect(first)
+        harness.settle()
+        collector.cancel()
+        assertEquals(0, first.calls.size)
+        assertEquals(1, first.finishes.get())
+        assertEquals(1, second.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }
 

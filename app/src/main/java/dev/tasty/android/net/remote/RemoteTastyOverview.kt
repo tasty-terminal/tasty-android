@@ -101,15 +101,15 @@ class RemoteTastyOverview(
                     // Rule 3: no channel is kept in the background; the foreground opens it again.
                     previous = channel
                     reopenOnForeground = true
-                    mutableState.value = OverviewState.Closed(ClosedCause.InBackground)
+                    publishLocked(OverviewState.Closed(ClosedCause.InBackground))
                 }
 
                 else -> {
                     previous = this.channel
                     this.channel = channel
                     reopenOnForeground = false
-                    mutableState.value = OverviewState.Loading
                     readLocked(channel)
+                    publishLocked(OverviewState.Loading)
                 }
             }
         }
@@ -134,7 +134,7 @@ class RemoteTastyOverview(
             generation++
             previous = channel
             channel = null
-            mutableState.value = OverviewState.Closed(ClosedCause.RepositoryClosed)
+            publishLocked(OverviewState.Closed(ClosedCause.RepositoryClosed))
         }
         previous?.let(::finishLater)
     }
@@ -159,7 +159,7 @@ class RemoteTastyOverview(
             channel = null
             if (previous != null) {
                 reopenOnForeground = true
-                mutableState.value = OverviewState.Closed(ClosedCause.InBackground)
+                publishLocked(OverviewState.Closed(ClosedCause.InBackground))
             }
         }
         previous?.let(::finishLater)
@@ -192,8 +192,8 @@ class RemoteTastyOverview(
                 if (!late) {
                     channel = reopened
                     reopenOnForeground = false
-                    mutableState.value = OverviewState.Loading
                     readLocked(reopened)
+                    publishLocked(OverviewState.Loading)
                 }
             }
             if (late) reopened.finish()
@@ -274,12 +274,21 @@ class RemoteTastyOverview(
         val ended: OverviewChannel?
         synchronized(lock) {
             if (number != generation) return
-            mutableState.value = next
             // A channel that ended answers nothing more; release it.
             ended = channel.takeIf { next == OverviewState.Closed(ClosedCause.ChannelEnded) && this.channel === it }
             if (ended != null) this.channel = null
+            publishLocked(next)
         }
         ended?.let(::finishLater)
+    }
+
+    /**
+     * Sets [state]. It is the last step of every change under the lock: a collector that resumes on
+     * this thread may call back in (the lock lets the same thread in again), and it must find the
+     * change done, with any new work already numbered, so that its own change wins.
+     */
+    private fun publishLocked(next: OverviewState) {
+        mutableState.value = next
     }
 
     private fun finishLater(channel: OverviewChannel) {
