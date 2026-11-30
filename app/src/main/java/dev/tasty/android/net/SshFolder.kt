@@ -20,8 +20,12 @@ import java.io.File
  * The app does not read `config`: pasted text is stored as it is, and the SSH library checks it
  * and reports what it refuses.
  *
+ * Before each call the folder is checked: when it exists it must be a real folder, not a link,
+ * with the permissions 0700. [prepare] also checks `config` and `known_hosts`: regular files, not
+ * links, 0600. An entry that fails is reported with [SshFileException.Unsafe] and left as it is.
+ *
  * The calls read and write files, so they must not run on the UI thread. They throw
- * [SshFileException] when a name or line is refused or a file call fails.
+ * [SshFileException] when a name or line is refused, an entry is unsafe or a file call fails.
  */
 class SshFolder(
     val dir: File,

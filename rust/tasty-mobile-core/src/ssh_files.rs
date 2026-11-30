@@ -41,6 +41,9 @@ pub enum SshFileError {
     InvalidContent { reason: String },
     /// The content to write, or the file read, is larger than the limit.
     TooLarge { reason: String },
+    /// The SSH folder or one of its fixed files is a link, not the right kind of entry, or not
+    /// private to the app (folder 0700, file 0600). It is left as it is.
+    Unsafe { reason: String },
     /// A file system call failed.
     Io { reason: String },
     /// Files cannot be published safely here: the rename that refuses to replace is not
@@ -54,6 +57,7 @@ impl fmt::Display for SshFileError {
             Self::InvalidName { reason }
             | Self::InvalidContent { reason }
             | Self::TooLarge { reason }
+            | Self::Unsafe { reason }
             | Self::Io { reason }
             | Self::Unsupported { reason } => f.write_str(reason),
         }
@@ -76,6 +80,46 @@ fn io_error(op: &str, path: &Path, error: &io::Error) -> SshFileError {
     SshFileError::Io {
         reason: format!("cannot {op} {}: {error}", path.display()),
     }
+}
+
+/// Checks that `path`, when there is something at it, is not a link, is a folder (`dir`) or a
+/// regular file, and has exactly the permission bits `mode`. Nothing is changed: like the
+/// private file layer, which makes folders 0700 and files 0600 but leaves existing ones as they
+/// are, an entry that fails is reported, not repaired.
+fn check_entry(path: &Path, dir: bool, mode: u32) -> Result<(), SshFileError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(io_error("inspect", path, &e)),
+    };
+    let unsafe_entry = |what: String| SshFileError::Unsafe {
+        reason: format!("{} {what}", path.display()),
+    };
+    let file_type = meta.file_type();
+    if file_type.is_symlink() {
+        return Err(unsafe_entry("is a symbolic link".to_owned()));
+    }
+    if dir && !file_type.is_dir() {
+        return Err(unsafe_entry("is not a folder".to_owned()));
+    }
+    if !dir && !file_type.is_file() {
+        return Err(unsafe_entry("is not a regular file".to_owned()));
+    }
+    let actual = meta.permissions().mode() & 0o777;
+    if actual != mode {
+        return Err(unsafe_entry(format!(
+            "has the permissions {actual:o}, not {mode:o}"
+        )));
+    }
+    Ok(())
+}
+
+/// Checks the SSH folder `dir` before a read or write in it: when it exists it must be a real
+/// folder, not a link, with the permissions 0700.
+fn check_dir(dir: &Path) -> Result<(), SshFileError> {
+    check_entry(dir, true, 0o700)
 }
 
 /// The path of the public key file of `name`, after checking the name.
@@ -109,15 +153,21 @@ fn read_file(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, SshFileError>
 }
 
 /// Creates the SSH folder `dir` private to the app when missing, and an empty `config` and
-/// `known_hosts` in it where there is none. Existing files are not changed.
+/// `known_hosts` in it where there is none. Existing files are not changed, but they are
+/// checked: the folder must not be a link and must have the permissions 0700, and each of the
+/// two files must be a regular file, not a link, with the permissions 0600. An entry that fails
+/// is reported with [`SshFileError::Unsafe`] and left as it is.
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_folder_prepare(dir: String) -> Result<(), SshFileError> {
     let dir = Path::new(&dir);
+    check_dir(dir)?;
     for name in [CONFIG, KNOWN_HOSTS] {
+        let path = dir.join(name);
         // Exists is the normal outcome after the first call.
-        secret_file::publish_new(dir, name, &dir.join(name), b"")?;
+        secret_file::publish_new(dir, name, &path, b"")?;
+        check_entry(&path, false, 0o600)?;
     }
     Ok(())
 }
@@ -137,6 +187,7 @@ pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> 
         });
     }
     let dir = Path::new(&dir);
+    check_dir(dir)?;
     Ok(secret_file::replace(dir, CONFIG, &dir.join(CONFIG), &text)?)
 }
 
@@ -148,6 +199,7 @@ pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> 
 pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(), SshFileError> {
     let dir = Path::new(&dir);
     let path = public_path(dir, &name)?;
+    check_dir(dir)?;
     if line.is_empty() || line.chars().any(char::is_control) {
         return Err(SshFileError::InvalidContent {
             reason: "a public key is one line without control characters".to_owned(),
@@ -168,7 +220,9 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_public_key_read(dir: String, name: String) -> Result<Option<String>, SshFileError> {
-    let path = public_path(Path::new(&dir), &name)?;
+    let dir = Path::new(&dir);
+    let path = public_path(dir, &name)?;
+    check_dir(dir)?;
     let Some(bytes) = read_file(&path, MAX_PUBLIC_LEN)? else {
         return Ok(None);
     };
@@ -326,7 +380,7 @@ mod tests {
         }
         assert!(!dir.ssh().join("k.pub").exists());
 
-        std::fs::create_dir_all(dir.ssh()).expect("create");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
         std::fs::write(dir.ssh().join("bin.pub"), b"\xff\xfe").expect("write");
         let error = ssh_public_key_read(dir.ssh_string(), "bin".into()).expect_err("binary");
         assert!(
@@ -337,5 +391,96 @@ mod tests {
             .expect("link");
         let error = ssh_public_key_read(dir.ssh_string(), "link".into()).expect_err("link");
         assert!(matches!(error, SshFileError::Io { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn prepare_refuses_entries_that_are_links_other_kinds_or_not_private() {
+        use std::os::unix::fs::{DirBuilderExt, symlink};
+
+        let set_mode = |p: &Path, mode: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("chmod")
+        };
+        // Each case breaks one entry of a prepared folder; prepare must refuse and change nothing.
+        type Break = fn(&Path);
+        let cases: [(&str, Break); 7] = [
+            ("folder mode", |ssh| {
+                std::fs::set_permissions(ssh, std::fs::Permissions::from_mode(0o755))
+                    .expect("chmod")
+            }),
+            ("folder is a file", |ssh| {
+                std::fs::remove_dir_all(ssh).expect("remove");
+                std::fs::write(ssh, b"").expect("write");
+            }),
+            ("folder is a link", |ssh| {
+                let elsewhere = ssh.with_file_name("elsewhere");
+                std::fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(&elsewhere)
+                    .expect("create");
+                std::fs::remove_dir_all(ssh).expect("remove");
+                symlink(&elsewhere, ssh).expect("link");
+            }),
+            ("config mode", |ssh| {
+                std::fs::set_permissions(ssh.join(CONFIG), std::fs::Permissions::from_mode(0o644))
+                    .expect("chmod")
+            }),
+            ("config is a link", |ssh| {
+                std::fs::remove_file(ssh.join(CONFIG)).expect("remove");
+                symlink(ssh.join(KNOWN_HOSTS), ssh.join(CONFIG)).expect("link");
+            }),
+            ("config is a folder", |ssh| {
+                std::fs::remove_file(ssh.join(CONFIG)).expect("remove");
+                std::fs::create_dir(ssh.join(CONFIG)).expect("create");
+            }),
+            ("known_hosts is a dangling link", |ssh| {
+                std::fs::remove_file(ssh.join(KNOWN_HOSTS)).expect("remove");
+                symlink(ssh.join("missing"), ssh.join(KNOWN_HOSTS)).expect("link");
+            }),
+        ];
+        for (case, break_it) in cases {
+            let dir = TempDir::new("unsafe");
+            ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+            break_it(&dir.ssh());
+            let error = ssh_folder_prepare(dir.ssh_string()).expect_err(case);
+            assert!(
+                matches!(error, SshFileError::Unsafe { .. }),
+                "{case}: {error:?}"
+            );
+            // The writes and reads check the folder too.
+            if case.starts_with("folder") {
+                let write = ssh_config_write(dir.ssh_string(), b"Host a\n".to_vec());
+                assert!(
+                    matches!(write, Err(SshFileError::Unsafe { .. })),
+                    "{case}: {write:?}"
+                );
+                let read = ssh_public_key_read(dir.ssh_string(), "k".into());
+                assert!(
+                    matches!(read, Err(SshFileError::Unsafe { .. })),
+                    "{case}: {read:?}"
+                );
+            }
+            // The link target was not written to.
+            let elsewhere = dir.ssh().with_file_name("elsewhere");
+            if elsewhere.exists() {
+                assert_eq!(
+                    std::fs::read_dir(&elsewhere).expect("list").count(),
+                    0,
+                    "{case}"
+                );
+            }
+            // Nothing was repaired: the entry is still as the case left it.
+            let error = ssh_folder_prepare(dir.ssh_string()).expect_err(case);
+            assert!(
+                matches!(error, SshFileError::Unsafe { .. }),
+                "{case}: {error:?}"
+            );
+        }
+        // The control: a folder that only had its mode put back is accepted again.
+        let dir = TempDir::new("unsafe-control");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        set_mode(&dir.ssh(), 0o755);
+        assert!(ssh_folder_prepare(dir.ssh_string()).is_err());
+        set_mode(&dir.ssh(), 0o700);
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare again");
     }
 }

@@ -81,6 +81,26 @@ class SshFolderTest {
     }
 
     @Test
+    fun aLinkedFolderOrFileIsRefusedAndLeftAsItIs() {
+        val elsewhere = File(parent, "elsewhere")
+        check(elsewhere.mkdirs())
+        Os.symlink(elsewhere.path, folder.dir.path)
+        assertThrows(SshFileException.Unsafe::class.java) { folder.prepare() }
+        assertThrows(SshFileException.Unsafe::class.java) { folder.writeConfig("Host a\n".toByteArray()) }
+        assertEquals(0, elsewhere.list()?.size)
+        assertTrue(folder.dir.delete())
+
+        folder.prepare()
+        assertTrue(folder.configFile.delete())
+        Os.symlink(folder.knownHostsFile.path, folder.configFile.path)
+        assertThrows(SshFileException.Unsafe::class.java) { folder.prepare() }
+        // The control: with the file back, prepare passes.
+        assertTrue(folder.configFile.delete())
+        folder.prepare()
+        assertEquals("600", mode(folder.configFile))
+    }
+
+    @Test
     fun forAppIsUnderTheNoBackupFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val app = SshFolder.forApp(context)
