@@ -1,0 +1,237 @@
+package dev.tasty.android.net.remote
+
+import dev.tasty.android.net.AppEvent
+import dev.tasty.android.net.NetworkKind
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** How the repository follows the app going to the background and coming back. */
+class RemoteTastyOverviewSignalsTest {
+    private val harness = OverviewHarness()
+
+    @After
+    fun tearDown() = harness.close()
+
+    /** Gives out the channels in [channels] in turn, then null. */
+    private class Reopener(
+        vararg channels: OverviewChannel,
+    ) : OverviewChannelSource {
+        private val left = ArrayDeque(channels.toList())
+        val asked = AtomicInteger()
+
+        override fun reopen(): OverviewChannel? {
+            asked.incrementAndGet()
+            return synchronized(left) { left.removeFirstOrNull() }
+        }
+    }
+
+    private fun repository(
+        source: OverviewChannelSource = Reopener(),
+        inForeground: Boolean = true,
+    ): RemoteTastyOverview =
+        RemoteTastyOverview(
+            events = harness.events,
+            inForeground = { inForeground },
+            source = source,
+            scope = harness.scope,
+            interpreter = FakeInterpreter(),
+            io = harness.io,
+            onAppDefect = { harness.defects += it },
+        )
+
+    private fun send(event: AppEvent) {
+        check(harness.events.tryEmit(event))
+    }
+
+    @Test
+    fun anAnswerThatComesBackAfterGoingToTheBackgroundIsDropped() {
+        val repo = repository()
+        val held = HeldAnswer(CallResult.Ok(R3_REPLY))
+        val channel = FakeChannel { held.answer() }
+        repo.connect(channel)
+        held.awaitEntered()
+
+        send(AppEvent.Background)
+        held.release()
+        harness.settle()
+
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+        assertEquals(1, channel.finishes.get())
+    }
+
+    @Test
+    fun aRefreshInTheBackgroundSendsNothing() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        send(AppEvent.Background)
+        repo.refresh()
+        harness.settle()
+
+        assertEquals(1, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun theForegroundReadsThroughANewChannel() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+        val first = FakeChannel()
+        repo.connect(first)
+        harness.settle()
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(0, reopened.finishes.get())
+        assertEquals(1, first.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun signalsSentBeforeTheChannelAreFollowed() {
+        val reopened = FakeChannel()
+        val source = Reopener(reopened)
+        val repo = repository(source)
+
+        // Rule 1: the repository collects from the constructor on.
+        send(AppEvent.Background)
+        val given = FakeChannel()
+        repo.connect(given)
+        harness.settle()
+        assertEquals(0, given.calls.size)
+        assertEquals(1, given.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+
+        send(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(1, reopened.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun theStartingSideComesFromTheQuery() {
+        // Rule 2: no event says the app is in the background, the query does.
+        val repo = repository(inForeground = false)
+        val given = FakeChannel()
+        repo.connect(given)
+        harness.settle()
+        assertEquals(0, given.calls.size)
+        assertEquals(1, given.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun aForegroundWithTheChannelStillThereReadsAgain() {
+        val source = Reopener()
+        val repo = repository(source)
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        send(AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(2, channel.calls.size)
+        assertEquals(0, source.asked.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aForegroundWithNothingToReopenAsksNothing() {
+        val source = Reopener()
+        val repo = repository(source)
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        harness.settle()
+        assertEquals(0, source.asked.get())
+        assertEquals(OverviewState.Idle, repo.state.value)
+    }
+
+    @Test
+    fun aChannelReopenedAfterGoingBackIsEndedUnused() {
+        val reopened = FakeChannel()
+        val entered = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val source =
+            OverviewChannelSource {
+                entered.countDown()
+                check(released.await(5, TimeUnit.SECONDS))
+                reopened
+            }
+        val repo = repository(source)
+        repo.connect(FakeChannel())
+        harness.settle()
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        check(entered.await(5, TimeUnit.SECONDS))
+        send(AppEvent.Background)
+        released.countDown()
+        harness.settle()
+
+        assertEquals(0, reopened.calls.size)
+        assertEquals(1, reopened.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun networkSignalsLeaveTheChannelAlone() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        send(AppEvent.NetworkChanged(handle = 1, kind = NetworkKind.Wifi))
+        send(AppEvent.NetworkLost)
+        harness.settle()
+
+        assertEquals(1, channel.calls.size)
+        assertEquals(0, channel.finishes.get())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun closingStopsFollowingTheSignals() {
+        val source = Reopener(FakeChannel())
+        val repo = repository(source)
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+        repo.close()
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+        harness.settle()
+
+        assertEquals(0, source.asked.get())
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun theBackgroundFinishesTheChannelOnce() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        send(AppEvent.Background)
+        send(AppEvent.Background)
+        repo.close()
+        harness.settle()
+
+        assertEquals(1, channel.finishes.get())
+    }
+}
