@@ -236,9 +236,11 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
 }
 
 /// The public key line of `name` in the SSH folder `dir`, without its line break, or `None`
-/// when the file is missing. The file must hold exactly what [`ssh_public_key_write`] writes:
-/// one line (not empty, no control character) and one `\n`. Anything else, such as no line
-/// break, `\r\n`, `\r` or a second line, is [`SshFileError::InvalidContent`].
+/// when the file is missing. A file larger than the limit (16 KiB) is
+/// [`SshFileError::TooLarge`] and its content is not checked. Within the limit, the file must
+/// hold exactly what [`ssh_public_key_write`] writes: one line (not empty, no control
+/// character) and one `\n`. Anything else, such as no line break, `\r\n`, `\r`, a second line
+/// or bytes that are not UTF-8, is [`SshFileError::InvalidContent`].
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]

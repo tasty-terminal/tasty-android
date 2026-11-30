@@ -65,8 +65,9 @@ class SshFolder(
 
     /**
      * The public key line of [name] without its line break, or null when it has no file. A file
-     * that is not exactly one line and one `\n` (no line break, `\r\n`, `\r`, more lines) throws
-     * [SshFileException.InvalidContent].
+     * larger than the limit (16 KiB) throws [SshFileException.TooLarge]. Within the limit, a file
+     * that is not exactly one line and one `\n` (no line break, `\r\n`, `\r`, more lines, not
+     * UTF-8) throws [SshFileException.InvalidContent].
      */
     @WorkerThread
     fun readPublicKey(name: String): String? = sshPublicKeyRead(dir.absolutePath, name)
