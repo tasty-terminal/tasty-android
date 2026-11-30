@@ -112,7 +112,10 @@ internal class ConnectivityDefaultNetworkSource(
  * Foreground and background follow [lifecycle], which is the whole app's ([ProcessLifecycleOwner])
  * in [forApp], not one activity's: `ON_START` sends [AppEvent.Foreground] and `ON_STOP`
  * [AppEvent.Background]. When [start] is called while the app is already in the foreground, the
- * lifecycle replays `ON_START` and [AppEvent.Foreground] is sent at once.
+ * lifecycle replays `ON_START` and [AppEvent.Foreground] is sent: outside a lifecycle callback it
+ * is already sent when [start] returns, inside another observer's callback it comes after that
+ * dispatch ends (`AppSignalsTest.theReplayOfAStartOutsideALifecycleCallback` and
+ * `theReplayOfAStartInsideALifecycleCallback` pin the order).
  *
  * Each of these switches takes the next number, a replayed `ON_START` too, and [current] reports
  * the side with the numbers of the latest switch and of the latest switch to the background
