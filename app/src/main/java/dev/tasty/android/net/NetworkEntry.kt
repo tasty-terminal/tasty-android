@@ -68,12 +68,16 @@ class NetworkEntry private constructor(
          * The setup of an entry over [keyDir].
          *
          * - The instance ID is a new random value (16 bytes as hex) for every entry, so every process
-         *   has its own. It is not stored: in the v0.1.0 library a handshake only uses it to tell a
-         *   connection to this same instance from one to another, and no rule there has the peer keep it.
-         * - The capability list is empty: the app opens request channels but serves none, so it has no
-         *   handler for `net.request` to offer.
-         * - There is no P2P path; the app reaches its peers over SSH. Without P2P no `p2p.lock` is made in
-         *   the key folder.
+         *   has its own. In the v0.1.0 library a handshake sends it (on the token path also signs it with
+         *   the rest of the handshake) and tells a connection to this same instance from one to another
+         *   by it, and the connection list keeps the peer's value while the connection lasts. It is not
+         *   stored: no rule in the v0.1.0 documents has a peer keep it beyond a connection, across
+         *   restarts or installs.
+         * - The capability list is empty: the app serves no request channel, so it has no handler for
+         *   `net.request` to offer.
+         * - There is no P2P path. In this version of the bindings P2P is the only path that opens
+         *   connections, so every open fails with `NoPath`; the SSH path the app is planned to use comes
+         *   with a later version of the bindings. Without P2P no `p2p.lock` is made in the key folder.
          */
         fun config(keyDir: File): TastyNetConfig =
             TastyNetConfig(
