@@ -282,6 +282,7 @@ class RemoteTastyOverviewSignalsTest {
         // Both signals are taken before the reopen runs.
         val release = harness.hold()
         sendLate(AppEvent.Background, AppEvent.Foreground)
+        assertEquals(0, source.asked.get())
         release()
         harness.settle()
 
@@ -324,8 +325,10 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
         assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
 
+        // Both signals are taken before the reopen runs.
         val release = harness.hold()
         sendLate(AppEvent.Background, AppEvent.Foreground)
+        assertEquals(0, source.asked.get())
         release()
         harness.settle()
 

@@ -178,14 +178,15 @@ class OverviewHarness : AutoCloseable {
 
     /**
      * Keeps the work thread busy until the returned function is called, so work queued meanwhile
-     * waits as it would behind another task.
+     * waits as it would behind another task. If the function is not called in time the thread is
+     * let go, and [close] fails the test, since the queued work may then have run too early.
      */
     fun hold(): () -> Unit {
         val released = CountDownLatch(1)
         val started = CountDownLatch(1)
         executor.execute {
             started.countDown()
-            released.await(5, TimeUnit.SECONDS)
+            check(released.await(5, TimeUnit.SECONDS)) { "the test did not release the work thread" }
         }
         check(started.await(5, TimeUnit.SECONDS))
         return { released.countDown() }
