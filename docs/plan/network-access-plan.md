@@ -91,7 +91,7 @@
 ### 결정 대기
 
 - tasty-network: SSH 쪽 바인딩(내장 SSH exec·SFTP, `SshPrompt`, 대상·메모리 키 입구, 지역망 판정 콜백)이 들어오는 FFI 2단계 태그(SSH FFI #1~#6b·#16, tasty-network 내장 SSH 작업 뒤). UniFFI 판(`=0.32.2`), `tasty-net-ffi`가 생기는 커밋, 첫 태그는 `v0.1.0`으로 정해졌다.
-- tasty: R3 (B) 크레이트 이름과 sha.
+- tasty: R3 (B) 크레이트는 `tasty-attach-protocol`로 정해졌고, 앱은 develop `17bf9b5`에서 tasty `6e99e0d`로 고정했다. 남은 것은 `path_syntax`가 들어 있는 rev로 올리는 일이다(5.4 "결정 대기").
 
 ## 4. 빌드 연결
 
@@ -274,7 +274,7 @@
 - 원격 Tasty 기기 키 신뢰 저장소(`PeerKeyStore`)는 소비자인 앱이 준다. 첫 등록은 `pin_if_absent` 한 번으로 원자적으로 정하고, 기록을 바꾸는 길은 사용자의 명시적 재등록(`reregister`) 하나다(`identity.md` "TOFU"@b103e90, `handshake.md` "검사 순서"@b103e90). 앱이 dialer로 키 바뀜을 발견하면 연결 시도는 `HandshakeError::PeerKeyMismatch { expected, got }`로 끝난다(`crates/tasty-net-transport/src/handshake.rs`@b103e90). `peer_key_mismatch`는 받는 쪽이 보내는 거절 사유 코드다.
 - 원격 쪽이 v2 연결 레코드를 게시하는 일은 tasty 몫이다. Android attach는 그 게시가 있는 tasty에만 붙는다.
 - 메서드와 응답은 tasty가 정한다(R3). 요청 채널은 운반만 한다(`transport.md` "요청 채널"@b103e90).
-- 1단계 메서드(R3 A): 읽기 전용 원자 메서드 `workspace.overview`. 응답 모양은 워크스페이스마다 `{id, name, subtitle, busy_count, mirror, ws_holder?, surfaces: [{id, kind, title, busy, holder?, granted_seq?}]}`와 capabilities다. 단일 서피스 점유는 `attach.list`의 `attached[]{surface_id, holder, granted_seq}`에 이미 있다. 크레이트 이름·sha를 받기 전에도 이 모양으로 Kotlin 모델을 가정해도 된다. params는 인자가 없다: `{}`를 보내거나 생략하고, 다른 키가 있으면 원격이 `-32602`(invalid params)로 답한다(tasty 확인, 2026-11-30).
+- 1단계 메서드(R3 A): 읽기 전용 원자 메서드 `workspace.overview`. 응답 모양은 워크스페이스마다 `{id, name, subtitle, busy_count, mirror, ws_holder?, surfaces: [{id, kind, title, busy, holder?, granted_seq?}]}`와 capabilities다. 단일 서피스 점유는 `attach.list`의 `attached[]{surface_id, holder, granted_seq}`에 이미 있다. 응답 타입은 R3 (B) 크레이트 `tasty-attach-protocol`@6e99e0d가 공개하고, 앱은 그 타입으로 해석한다(아래 "응답 해석"). params는 인자가 없다: `{}`를 보내거나 생략하고, 다른 키가 있으면 원격이 `-32602`(invalid params)로 답한다(tasty 확인, 2026-11-30).
 - 도메인 타입(R3 B): attach 도메인 메시지와 descriptor의 serde 타입만 담은 tasty 크레이트. Android에서 빌드할 수 있다. 기존 크레이트를 쓰지 않고 새로 만드는 근거(tasty `a8c4d26f4d` 기준): 지금 그 타입이 있는 `tasty-ipc`는 rusqlite bundled·memory·telemetry·agent 의존을 함께 끌고 오고, `tasty-remote`는 ssh 전제다. 2단계(화면 attach)가 이 크레이트를 쓴다.
 - 경로 문법(R3 B): 원격 Tasty는 descriptor에 `path_syntax`(`Posix`·`Windows`)를 알린다. 앱은 원격 경로를 잇거나 부모를 구할 때 이 값을 쓰고, 경로 모양으로 OS를 추정하지 않는다.
 - 대화형 원격 SSH 터미널(기획 초안 4.2 "대화형 SSH 터미널을 넣는다" 행): U9로 넣기로 정해졌다. 순서는 2단계(화면 attach) 뒤이고, 흐름은 5.9에 적는다.
@@ -290,7 +290,7 @@
 - 두 capability를 나눈다: handshake의 `net.request`(전송 계층 capability, `handshake.md` "capability"@b103e90)는 요청 채널을 열 수 있는지이고, `workspace.overview` 응답의 capabilities는 R3의 도메인 계약이다. 세 근거를 따로 다룬다: `net.request` 미광고는 "원격 Tasty가 요청 채널을 광고하지 않음"(구버전 판정은 `PortOnlyDiscovery`·`V1Ack`로만 한다), 원격 메서드 미지원과 응답의 도메인 capability 부족은 각각 "원격 Tasty가 이 기능을 지원하지 않음"의 다른 사유다. `RequestClient`는 원격이 돌려준 메서드 오류를 `RequestError::Remote(Value)`로 넘기고, 원격의 error 객체를 통째로 보존한다(`crates/tasty-net-transport/src/request.rs`의 `Remote` 변형, tasty-network develop `130c5d4`). 메서드 미지원은 문자열 비교가 아니라 그 객체의 `code`로 판정한다: `error.code`가 숫자 `-32601`(`METHOD_NOT_FOUND`)일 때만 미지원으로 본다. `code`에는 숫자도 문자열도 올 수 있으므로, 문자열 `"-32601"`이나 다른 값은 미지원이 아니라 일반 원격 오류로 다룬다. 미지원이면 시각적 피드백만 보인다(전제 5, 5.8).
 - 다시 읽는 조건: `workspace.overview`는 호출 시점의 원자 응답이고, 요청 채널은 호출마다 응답을 돌려줄 뿐 바뀜을 알리지 않는다. `ConnectionTable` 이벤트도 연결 전이만 알린다. 그래서 1단계는 첫 조회, 사용자의 새로고침, 재연결 뒤, 앱이 앞으로 돌아온 뒤에 다시 읽는다. 링크가 살아 있는 동안의 점유 바뀜을 자동으로 받는 일은 2단계(attach 도메인 메시지) 이후로 둔다.
 - 응답 크기: b103e90의 요청 채널은 직렬화된 응답을 프레임 하나(`MAX_FRAME_LEN`, 1 MiB)로 제한하고, 넘으면 `RequestError::ResponseTooLarge`(원격 응답 코드 `net.response_too_large`)를 돌려준다(`crates/tasty-net-transport/src/request.rs`@b103e90). `workspace.overview`는 워크스페이스와 서피스를 한 응답에 담으므로, 앱은 이 오류를 FFI에서 그대로 받아 "응답이 너무 큼"으로 보이고 빈 목록이나 기능 미지원으로 읽지 않는다. R3의 원자 응답 계약은 바꾸지 않는다.
-- 응답 해석: Kotlin에 JSON 해석 의존을 따로 들이지 않고 `tasty-mobile-core`의 serde 타입으로 해석한다. R3 답은 (B) 크레이트가 attach 도메인 메시지와 descriptor 타입을 담는다고 적고, `workspace.overview` 응답 타입까지 담는지는 적지 않았다. 그래서 우선 `tasty-mobile-core` 안에 R3 답의 응답 모양과 같은 serde 타입을 두고, (B)나 (A)의 반영이 그 응답 타입을 공개하면 그것으로 바꾼다. (B) `tasty-attach-protocol`@6e99e0d는 `WorkspaceOverview`·`OverviewWorkspace`·`OverviewSurface`를 공개하고(`crates/tasty-attach-protocol/src/lib.rs` 15행), 앱은 develop `17bf9b5`에서 그 응답 타입을 쓰려고 이 크레이트에 의존했다.
+- 응답 해석: Kotlin에 JSON 해석 의존을 따로 들이지 않고 `tasty-mobile-core`의 serde 타입으로 해석한다. 앱은 develop `17bf9b5`에서 R3 (B) 크레이트 `tasty-attach-protocol`을 tasty `6e99e0d`로 고정했고, `rust/tasty-mobile-core/src/overview.rs`의 `parse_workspace_overview`가 그 rev가 공개하는 wire 타입 `WorkspaceOverview`·`OverviewWorkspace`·`OverviewSurface`(`crates/tasty-attach-protocol/src/lib.rs`@6e99e0d 15행)로 응답을 해석해 앱 레코드로 넘긴다. 이력: R3 답이 (B)가 `workspace.overview` 응답 타입까지 담는지 적지 않았을 때, 이 계획은 앱 안에 같은 모양의 임시 serde 타입을 두고 (B)나 (A)가 응답 타입을 공개하면 바꾸기로 했다.
 - 2단계(화면 attach): A1 탭바에서 원격 서피스를 탭 하나로 연다. 렌더러는 `work/android-terminal`의 터미널 화면을 다시 쓴다. 이 단계에는 tasty의 mirror 계약(descriptor, snapshot·delta, 리사이즈, 입력 확인. `transport.md` "순서 계약과 채널" O1~O15@b103e90)과 R3 (B)의 도메인 메시지가 필요하다. 2단계의 자세한 계획은 1단계가 끝난 뒤 따로 쓴다.
 
 결정 대기:
