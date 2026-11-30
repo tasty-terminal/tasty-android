@@ -27,7 +27,7 @@ import java.security.SecureRandom
  * The entry is made with the embedded SSH backend set up over two folders next to the key folder:
  * the SSH home [sshHome] and the SSH folder [sshFolder] ([sshSetup]). Making the entry passes their
  * paths only: the library opens no SSH file and no connection until an SSH call, and the folders
- * are made and checked before the first one. So the device key does not depend on
+ * are made and checked before the first one (see [SshReady]). So the device key does not depend on
  * the state of the SSH files.
  */
 class NetworkEntry private constructor(

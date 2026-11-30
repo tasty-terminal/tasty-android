@@ -47,7 +47,8 @@ pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use ssh_files::{
-    SshFileError, ssh_config_write, ssh_folder_prepare, ssh_public_key_read, ssh_public_key_write,
+    SshFileError, ssh_config_write, ssh_folder_prepare, ssh_home_prepare, ssh_public_key_read,
+    ssh_public_key_write,
 };
 pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key, openssh_public_line};
 pub use tree::SplitOrientation;

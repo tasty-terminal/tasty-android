@@ -194,6 +194,20 @@ pub fn ssh_folder_prepare(dir: String) -> Result<(), SshFileError> {
     Ok(())
 }
 
+/// Creates the SSH home folder `dir` private to the app (0700) when missing, with its missing
+/// parents, and checks it like the SSH folder: not a link, a folder, the permissions 0700. An
+/// existing entry that fails is reported with [`SshFileError::Unsafe`] and left as it is. The
+/// folder holds no file: the SSH library only expands `~/` and `%d` against it.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_home_prepare(dir: String) -> Result<(), SshFileError> {
+    let dir = &folder_path(&dir)?;
+    check_dir(dir)?;
+    secret_file::create_dirs(dir, &[])?;
+    check_dir(dir)
+}
+
 /// Replaces `config` in the SSH folder `dir` with `text`, byte for byte. The text is not read:
 /// the SSH library checks it. The folder is created when missing.
 ///
@@ -354,6 +368,54 @@ mod tests {
             .expect_err("too large");
         assert!(matches!(error, SshFileError::TooLarge { .. }), "{error:?}");
         assert!(ssh_config_write(dir.ssh_string(), vec![b'#'; MAX_FILE_LEN]).is_ok());
+    }
+
+    #[test]
+    fn the_home_is_made_private_and_kept() {
+        let dir = TempDir::new("home");
+        let home = dir.0.join("deeper").join("ssh-home");
+        let home_string = home.to_string_lossy().into_owned();
+        ssh_home_prepare(home_string.clone()).expect("prepare");
+        assert_eq!(mode(&home), 0o700);
+        assert_eq!(mode(&dir.0.join("deeper")), 0o700);
+        ssh_home_prepare(home_string).expect("prepare again");
+        assert_eq!(std::fs::read_dir(&home).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn a_home_that_is_a_link_a_file_or_not_private_is_refused_and_kept() {
+        let dir = TempDir::new("home-unsafe");
+        let target = dir.0.join("target");
+        std::fs::create_dir(&target).expect("create");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        let link = dir.0.join("link");
+        std::os::unix::fs::symlink(&target, &link).expect("link");
+        let file = dir.0.join("file");
+        std::fs::write(&file, b"").expect("write");
+        let open = dir.0.join("open");
+        std::fs::create_dir(&open).expect("create");
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        for path in [&link, &file, &open] {
+            let text = path.to_string_lossy().into_owned();
+            let error = ssh_home_prepare(text.clone()).expect_err("refused");
+            assert!(
+                matches!(error, SshFileError::Unsafe { .. }),
+                "{text}: {error:?}"
+            );
+            let with_slash = format!("{text}/");
+            let error = ssh_home_prepare(with_slash).expect_err("refused with a slash");
+            assert!(
+                matches!(error, SshFileError::Unsafe { .. }),
+                "{text}/: {error:?}"
+            );
+        }
+        assert_eq!(mode(&open), 0o755, "left as it is");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .expect("link")
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[test]
