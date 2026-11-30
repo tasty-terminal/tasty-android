@@ -9,7 +9,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
-import uniffi.tasty_net.SshPrompt
 import uniffi.tasty_net.SshSetup
 import uniffi.tasty_net.TastyNet
 import uniffi.tasty_net.TastyNetConfig
@@ -38,6 +37,8 @@ class NetworkEntry private constructor(
     val sshHome: File,
     /** The SSH folder the library reads as `~/.ssh`. */
     val sshFolder: SshFolder,
+    /** The broker that answers the questions of SSH connections; it lives as long as the entry. */
+    val prompts: SshPromptBroker,
 ) : AutoCloseable {
     /** Frees the library object. The app's entry from [forApp] lives as long as the process. */
     override fun close() = net.close()
@@ -51,9 +52,9 @@ class NetworkEntry private constructor(
 
         /**
          * Opens an entry over [keyDir], with the SSH home [SSH_HOME_DIR_NAME] and the SSH folder
-         * [SshFolder.DIR_NAME] in the same parent folder, and [prompt] answering the questions of
-         * SSH connections (none: every question gets no answer). It blocks on file I/O, so it must
-         * not run on the UI thread.
+         * [SshFolder.DIR_NAME] in the same parent folder, and [prompts] answering the questions of
+         * SSH connections. The broker's wait for an answer is taken from the library's settings. It
+         * blocks on file I/O, so it must not run on the UI thread.
          *
          * @throws SetupFailure when the device key cannot be made or read, and
          *   [SetupFailure.InvalidSshHome] or [SetupFailure.InvalidSshSetting] when the library
@@ -62,14 +63,15 @@ class NetworkEntry private constructor(
         @WorkerThread
         fun open(
             keyDir: File,
-            prompt: SshPrompt? = null,
+            prompts: SshPromptBroker = SshPromptBroker(),
         ): NetworkEntry {
             val parent = keyDir.absoluteFile.parentFile ?: keyDir.absoluteFile
             val sshHome = File(parent, SSH_HOME_DIR_NAME)
             val sshFolder = SshFolder(File(parent, SshFolder.DIR_NAME))
             val store = filePeerKeyStore(File(keyDir, PEERS_DIR_NAME).absolutePath)
-            val net = TastyNet.newWithSsh(config(keyDir), sshSetup(sshHome, sshFolder), store, prompt)
-            return NetworkEntry(net, store, sshHome, sshFolder)
+            val net = TastyNet.newWithSsh(config(keyDir), sshSetup(sshHome, sshFolder), store, prompts)
+            prompts.useSettings(net.settings())
+            return NetworkEntry(net, store, sshHome, sshFolder, prompts)
         }
 
         /**

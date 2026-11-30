@@ -1,0 +1,441 @@
+package dev.tasty.android.net
+
+import android.os.Looper
+import uniffi.tasty_net.HostKeyQuestionRecord
+import uniffi.tasty_net.KeyboardInteractiveRecord
+import uniffi.tasty_net.SettingEntry
+import uniffi.tasty_net.SshPrompt
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/** A question of an SSH connection, with only what the library gave for it. */
+sealed interface SshQuestion {
+    /** The passphrase of the key file [keyFile] (a path the configuration names). */
+    data class Passphrase(
+        val keyFile: String,
+    ) : SshQuestion
+
+    /** The password of [user] on [host]. */
+    data class Password(
+        val user: String,
+        val host: String,
+    ) : SshQuestion
+
+    /**
+     * One keyboard-interactive round. [name], [instructions] and the prompt texts are the server's
+     * own words; the answer has one entry for each prompt.
+     */
+    data class KeyboardInteractive(
+        val name: String,
+        val instructions: String,
+        val prompts: List<Line>,
+    ) : SshQuestion {
+        /** One prompt; [echo] says whether the answer may be shown while typed. */
+        data class Line(
+            val text: String,
+            val echo: Boolean,
+        )
+    }
+
+    /** A host key the user's known hosts list does not have. */
+    data class HostKey(
+        val host: String,
+        val keyType: String,
+        val fingerprint: String,
+    ) : SshQuestion
+}
+
+/**
+ * The screen that shows SSH questions. [show] and [hide] are called on the library thread that
+ * asks, or on the thread that answered or withdrew another question, never under the broker's lock.
+ * The screen moves to its own thread. After [hide] the question's answer calls do nothing.
+ */
+interface SshQuestionScreen {
+    fun show(question: SshQuestionHandle)
+
+    fun hide(question: SshQuestionHandle)
+}
+
+/**
+ * One question on the screen. Answer it once; later calls, and calls after it was withdrawn, do
+ * nothing. The typed arrays are cleared once they are handed on. Its [toString] shows the question
+ * only.
+ */
+class SshQuestionHandle internal constructor(
+    val question: SshQuestion,
+    private val entry: SshPromptBroker.Entry,
+    private val broker: SshPromptBroker,
+) {
+    /** Answers a [SshQuestion.Passphrase] or a [SshQuestion.Password] with [text], then clears it. */
+    fun answer(text: CharArray) {
+        val ok = question is SshQuestion.Passphrase || question is SshQuestion.Password
+        try {
+            broker.finish(entry, if (ok) SshPromptBroker.Answer.Text(String(text)) else SshPromptBroker.Answer.None)
+        } finally {
+            text.fill('\u0000')
+        }
+    }
+
+    /**
+     * Answers a [SshQuestion.KeyboardInteractive] with one entry for each prompt, then clears them.
+     * Another count is no answer.
+     */
+    fun answer(lines: List<CharArray>) {
+        val round = question as? SshQuestion.KeyboardInteractive
+        try {
+            val answer =
+                if (round != null && round.prompts.size == lines.size) {
+                    SshPromptBroker.Answer.Lines(lines.map { String(it) })
+                } else {
+                    SshPromptBroker.Answer.None
+                }
+            broker.finish(entry, answer)
+        } finally {
+            lines.forEach { it.fill('\u0000') }
+        }
+    }
+
+    /** Accepts or refuses a [SshQuestion.HostKey]. */
+    fun confirm(accept: Boolean) {
+        val ok = question is SshQuestion.HostKey && accept
+        broker.finish(entry, if (ok) SshPromptBroker.Answer.Accept else SshPromptBroker.Answer.None)
+    }
+
+    /** Gives no answer. */
+    fun dismiss() = broker.finish(entry, SshPromptBroker.Answer.None)
+
+    override fun toString(): String = "SshQuestionHandle($question)"
+}
+
+/**
+ * Answers the questions of SSH connections by handing them to the screen that is attached. The
+ * library calls it on a thread of its own and does not say which connection attempt a question
+ * belongs to, so it does not assume the thread. With no screen attached, on the main thread, or
+ * when no connection the app opened is still running, it answers at once with no answer; when the
+ * last running attempt ends or the screen goes away, it takes back the questions it holds. A
+ * question that comes in late from an earlier attempt while a newer one runs can still be shown.
+ *
+ * How the app uses it:
+ * - Every call that opens an SSH connection runs inside [attempt]. The number of running attempts
+ *   goes down once when the call returns or throws, also when its result is thrown away after a
+ *   cancel. Each time it reaches zero the generation goes up and every question is taken back.
+ *   A question is shown only in the generation it came in, while an attempt runs.
+ * - The screen [attach]es itself and [detach]es when it goes; detaching takes back its questions.
+ * - On [AppEvent.Background] ([follow]) every question is answered at once (no answer, a host key
+ *   refused) until [AppEvent.Foreground]. The opener also cancels its own `CancelHandle`.
+ * - When the opener cancels an attempt for any reason, it calls [withdraw] too: taking the
+ *   questions back does not wait for the opening call to return. A callback the library already
+ *   made stays until it returns, and the library drops a late answer.
+ * - One question is shown at a time, in the order they came in. Each one waits up to [timeout]
+ *   (the library's `embedded.prompt_timeout`, [useSettings]); the library's own wait for it is
+ *   separate, and either may end first. How the connection ended is read from the error the
+ *   opening call returns, not from the questions.
+ *
+ * Answers are not kept: the broker hands them to the library and keeps no reference once the
+ * callback returns, and no answer is in a log, a [toString] or a state object. Passwords,
+ * keyboard-interactive answers and passphrases pass to the library as Kotlin strings, which the
+ * Java heap keeps until they are collected and which cannot be wiped; the typed arrays are cleared.
+ *
+ * The callbacks catch every exception of their own and give no answer. They do not call the
+ * library back. The broker lives as long as the process, like [NetworkEntry].
+ */
+class SshPromptBroker(
+    private val clock: Clock = Clock.SYSTEM,
+    private val isMainThread: () -> Boolean = { Looper.myLooper() == Looper.getMainLooper() },
+) : SshPrompt {
+    /** A monotonic clock; tests put in their own. */
+    fun interface Clock {
+        fun nanoTime(): Long
+
+        companion object {
+            val SYSTEM = Clock { System.nanoTime() }
+        }
+    }
+
+    internal sealed interface Answer {
+        data object None : Answer
+
+        data object Accept : Answer
+
+        class Text(
+            val value: String,
+        ) : Answer {
+            override fun toString() = "Text"
+        }
+
+        class Lines(
+            val values: List<String>,
+        ) : Answer {
+            override fun toString() = "Lines"
+        }
+    }
+
+    internal class Entry(
+        val generation: Long,
+        val deadline: Long,
+    ) {
+        var answer: Answer? = null
+        var handle: SshQuestionHandle? = null
+    }
+
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+    private val queue = ArrayDeque<Entry>()
+    private var shown: Entry? = null
+    private var screen: SshQuestionScreen? = null
+    private var running = 0
+    private var generation = 0L
+    private var background = false
+
+    /** How long one question waits for its answer. */
+    @Volatile var timeout: Duration = DEFAULT_TIMEOUT
+
+    /** Takes [timeout] from the library's `embedded.prompt_timeout` row; keeps it when unreadable. */
+    fun useSettings(settings: List<SettingEntry>) {
+        settings
+            .firstOrNull { it.key == PROMPT_TIMEOUT_KEY }
+            ?.let { parseDuration(it.value) }
+            ?.let { timeout = it }
+    }
+
+    /** The number of opening calls running inside [attempt]. */
+    val runningAttempts: Int get() = lock.withLock { running }
+
+    /** The generation of questions; it goes up each time no attempt runs any more. */
+    val currentGeneration: Long get() = lock.withLock { generation }
+
+    /** Runs the opening call [open] as one attempt. */
+    fun <T> attempt(open: () -> T): T {
+        lock.withLock { running++ }
+        try {
+            return open()
+        } finally {
+            val actions =
+                lock.withLock {
+                    running--
+                    if (running == 0) {
+                        generation++
+                        withdrawAllLocked()
+                    } else {
+                        emptyList()
+                    }
+                }
+            run(actions)
+        }
+    }
+
+    /** Takes back every question on the screen and in line: no answer, a host key refused. */
+    fun withdraw() = run(lock.withLock { withdrawAllLocked() })
+
+    /** Shows the next questions on [screen], in place of the screen attached before. */
+    fun attach(screen: SshQuestionScreen) {
+        val actions =
+            lock.withLock {
+                val before = withdrawAllLocked()
+                this.screen = screen
+                before
+            }
+        run(actions)
+    }
+
+    /** Detaches [screen] when it is the one attached and takes back its questions. */
+    fun detach(screen: SshQuestionScreen) {
+        val actions =
+            lock.withLock {
+                if (this.screen !== screen) return
+                val taken = withdrawAllLocked()
+                this.screen = null
+                taken
+            }
+        run(actions)
+    }
+
+    /** Follows the app's foreground and background. */
+    fun follow(event: AppEvent) {
+        when (event) {
+            is AppEvent.Background -> {
+                val actions =
+                    lock.withLock {
+                        background = true
+                        withdrawAllLocked()
+                    }
+                run(actions)
+            }
+
+            is AppEvent.Foreground -> {
+                lock.withLock { background = false }
+            }
+
+            is AppEvent.NetworkChanged, AppEvent.NetworkLost -> {}
+        }
+    }
+
+    override fun passphrase(keyFile: String): String? = (ask(SshQuestion.Passphrase(keyFile)) as? Answer.Text)?.value
+
+    override fun password(
+        user: String,
+        host: String,
+    ): String? = (ask(SshQuestion.Password(user, host)) as? Answer.Text)?.value
+
+    override fun keyboardInteractive(request: KeyboardInteractiveRecord): List<String>? =
+        (
+            ask(
+                SshQuestion.KeyboardInteractive(
+                    request.name,
+                    request.instructions,
+                    request.prompts.map { SshQuestion.KeyboardInteractive.Line(it.text, it.echo) },
+                ),
+            ) as? Answer.Lines
+        )?.values
+
+    override fun confirmHostKey(question: HostKeyQuestionRecord): Boolean =
+        ask(SshQuestion.HostKey(question.host, question.keyType, question.fingerprint)) == Answer.Accept
+
+    /** Asks [question] and waits for its answer; [Answer.None] for every way it gets none. */
+    private fun ask(question: SshQuestion): Answer =
+        try {
+            askOrThrow(question)
+        } catch (_: Throwable) {
+            Answer.None
+        }
+
+    private fun askOrThrow(question: SshQuestion): Answer {
+        if (isMainThread()) return Answer.None
+        val (entry, actions) =
+            lock.withLock {
+                if (screen == null || background || running == 0) {
+                    null
+                } else {
+                    val added = Entry(generation, clock.nanoTime() + timeout.toNanos())
+                    added.handle = SshQuestionHandle(question, added, this)
+                    queue.addLast(added)
+                    added to showNextLocked()
+                }
+            } ?: return Answer.None
+        run(actions)
+        var timedOut = false
+        lock.withLock {
+            try {
+                while (entry.answer == null) {
+                    val left = entry.deadline - clock.nanoTime()
+                    if (left <= 0) {
+                        timedOut = true
+                        break
+                    }
+                    changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                timedOut = true
+            }
+        }
+        if (timedOut) finish(entry, Answer.None)
+        return lock.withLock {
+            val answer = entry.answer ?: Answer.None
+            entry.answer = Answer.None
+            answer
+        }
+    }
+
+    /** Ends [entry] with [answer] unless it has one, and shows the next question. */
+    internal fun finish(
+        entry: Entry,
+        answer: Answer,
+    ) = run(lock.withLock { finishLocked(entry, answer) })
+
+    private fun finishLocked(
+        entry: Entry,
+        answer: Answer,
+    ): List<() -> Unit> {
+        if (entry.answer != null) return emptyList()
+        entry.answer = answer
+        changed.signalAll()
+        val actions = mutableListOf<() -> Unit>()
+        queue.remove(entry)
+        if (shown === entry) {
+            shown = null
+            hideAction(entry)?.let(actions::add)
+            actions += showNextLocked()
+        }
+        return actions
+    }
+
+    /** Shows the first question in line that may be shown; the others before it get no answer. */
+    private fun showNextLocked(): List<() -> Unit> {
+        if (shown != null) return emptyList()
+        while (true) {
+            val next = queue.removeFirstOrNull() ?: return emptyList()
+            val target = screen
+            if (target == null || background || running == 0 || next.generation != generation) {
+                next.answer = Answer.None
+                changed.signalAll()
+                continue
+            }
+            shown = next
+            val handle = next.handle ?: return emptyList()
+            return listOf { target.show(handle) }
+        }
+    }
+
+    private fun withdrawAllLocked(): List<() -> Unit> {
+        val actions = mutableListOf<() -> Unit>()
+        for (entry in queue) entry.answer = Answer.None
+        queue.clear()
+        shown?.let { entry ->
+            entry.answer = Answer.None
+            shown = null
+            hideAction(entry)?.let(actions::add)
+        }
+        changed.signalAll()
+        return actions
+    }
+
+    private fun hideAction(entry: Entry): (() -> Unit)? {
+        val target = screen ?: return null
+        val handle = entry.handle ?: return null
+        return { target.hide(handle) }
+    }
+
+    /** Runs the screen calls collected under the lock, after it is let go. */
+    private fun run(actions: List<() -> Unit>) {
+        for (action in actions) {
+            try {
+                action()
+            } catch (_: Exception) {
+                // A failing screen does not stop the others; its question already has its answer.
+            }
+        }
+    }
+
+    override fun toString(): String = "SshPromptBroker"
+
+    companion object {
+        /** The library's default of `embedded.prompt_timeout`, used until [useSettings]. */
+        val DEFAULT_TIMEOUT: Duration = Duration.ofMinutes(5)
+
+        /** The library's setting of the question wait. */
+        const val PROMPT_TIMEOUT_KEY = "embedded.prompt_timeout"
+
+        /** The waiting thread looks at the clock at least this often. */
+        private val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
+
+        /**
+         * A duration as the library's settings show it: a whole number and a unit (`ns`, `µs`,
+         * `ms`, `s`, `min`, `h`), or null for any other text.
+         */
+        internal fun parseDuration(text: String): Duration? {
+            val match = Regex("""^\s*(\d+)\s*(ns|µs|us|ms|s|min|h)\s*$""").matchEntire(text) ?: return null
+            val value = match.groupValues[1].toLongOrNull() ?: return null
+            return when (match.groupValues[2]) {
+                "ns" -> Duration.ofNanos(value)
+                "µs", "us" -> Duration.ofNanos(value * 1000)
+                "ms" -> Duration.ofMillis(value)
+                "s" -> Duration.ofSeconds(value)
+                "min" -> Duration.ofMinutes(value)
+                else -> Duration.ofHours(value)
+            }
+        }
+    }
+}
