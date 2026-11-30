@@ -182,7 +182,9 @@ class RemoteTastyOverviewDeviceTest {
 
     @Test
     fun aHandleFreedUnderACallIsAlreadyClosed() {
-        // The handle goes between the adapter's own check and the native call.
+        // The handle is freed without the adapter's finish, so the adapter's own check passes and
+        // the call reaches the destroyed binding. This is the path a call takes when the handle
+        // goes between that check and the native call; the test does not race the two.
         val channel = FakeRequestChannel { R3_REPLY_JSON }
         val adapter = NetRequestChannel(channel)
         channel.close()

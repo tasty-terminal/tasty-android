@@ -40,8 +40,10 @@ sealed interface OverviewState {
     /**
      * The remote answered with an error other than a missing method. [code] is the JSON text of
      * the code as sent (a string code keeps its quotes) and null when the key is missing; [message]
-     * is null when it is missing or null. Both are the remote's text, as it sent them: values not
-     * to be trusted, to show at most as a detail, never as the app's own words.
+     * is null when it is missing or null. Both come from the remote, but not byte for byte: the
+     * network library reads the error as JSON, may mask parts of its strings and keys (secrets of
+     * this end), and writes it out again. Values not to be trusted, to show at most as a detail,
+     * never as the app's own words.
      */
     data class RemoteError(
         val code: String?,
