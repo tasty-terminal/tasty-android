@@ -20,3 +20,10 @@ tasty-attach-protocol.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 # Network bindings, kept in the library by the use line in src/lib.rs.
 tasty-net-ffi.workspace = true
+# Ed25519 SSH user keys (ssh_key). The same version and features as tasty-net-identity uses for
+# the device key, so no other package comes in.
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# The OS random source for the SSH key seed and check numbers.
+getrandom = "0.4"
+# Clears the buffers that hold an SSH private key.
+zeroize = "1"
