@@ -186,7 +186,7 @@ class RemoteTastyOverviewDeviceTest {
         // generated binding throws from a call after its handle was freed. Closing it without the
         // adapter's finish lets the adapter's own check pass, so this checks that the adapter turns
         // that exception into AlreadyClosed and false. It frees no real handle and makes no
-        // generated call.
+        // generated call or hasCap.
         val channel = FakeRequestChannel { R3_REPLY_JSON }
         val adapter = NetRequestChannel(channel)
         channel.close()
