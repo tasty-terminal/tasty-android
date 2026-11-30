@@ -182,6 +182,8 @@ class RemoteTastyOverview(
     private fun reopenLocked() {
         val number = ++generation
         scope.launch(io) {
+            // Started late: the app went back or something else took its place.
+            if (!isCurrent(number)) return@launch
             // Null: nothing to reopen or it could not be opened; the state stays closed.
             val reopened = source.reopen() ?: return@launch
             val late: Boolean
@@ -201,14 +203,28 @@ class RemoteTastyOverview(
     private fun readLocked(channel: OverviewChannel) {
         val number = ++generation
         scope.launch(io) {
-            val next = read(channel)
+            val next = read(number, channel) ?: return@launch
             settle(number, channel, next)
         }
     }
 
+    /**
+     * Whether work numbered [number] may still start: nothing replaced it, the app is in the
+     * foreground and the repository is open. Work checks it right before each step that reaches the
+     * remote, so a read queued just before the app went back, the channel was replaced or the
+     * repository was closed sends nothing.
+     */
+    private fun isCurrent(number: Long): Boolean = synchronized(lock) { !closed && foreground && number == generation }
+
+    /** The state the read ends in, or null when it was no longer current before sending. */
     @WorkerThread
-    private fun read(channel: OverviewChannel): OverviewState {
+    private fun read(
+        number: Long,
+        channel: OverviewChannel,
+    ): OverviewState? {
+        if (!isCurrent(number)) return null
         if (!channel.hasCap(NET_REQUEST)) return OverviewState.RequestsNotOffered
+        if (!isCurrent(number)) return null
         return when (val result = channel.call(METHOD, PARAMS, callTimeout)) {
             is CallResult.Ok -> listed(result.resultJson)
             is CallResult.Failed -> failed(result.failure)

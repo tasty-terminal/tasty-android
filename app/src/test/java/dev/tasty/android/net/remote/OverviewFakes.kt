@@ -76,7 +76,10 @@ class FakeInterpreter(
     }
 }
 
-/** A channel whose calls answer with [answer] (given the call's index from 0). */
+/**
+ * A channel whose calls answer with [answer] (given the call's index from 0). Like the generated
+ * object once its handle is freed, it throws [IllegalStateException] from a call after [finish].
+ */
 class FakeChannel(
     private val caps: Set<String> = setOf(RemoteTastyOverview.NET_REQUEST),
     private val answer: (Int) -> CallResult = { CallResult.Ok(R3_REPLY) },
@@ -90,13 +93,17 @@ class FakeChannel(
     val calls = CopyOnWriteArrayList<Call>()
     val finishes = AtomicInteger()
 
-    override fun hasCap(name: String): Boolean = name in caps
+    override fun hasCap(name: String): Boolean {
+        checkAlive()
+        return name in caps
+    }
 
     override fun call(
         method: String,
         paramsJson: String,
         timeout: Duration,
     ): CallResult {
+        checkAlive()
         val index = calls.size
         calls += Call(method, paramsJson, timeout)
         return answer(index)
@@ -105,6 +112,8 @@ class FakeChannel(
     override fun finish() {
         finishes.incrementAndGet()
     }
+
+    private fun checkAlive() = check(finishes.get() == 0) { "already destroyed" }
 
     companion object {
         fun failing(failure: ChannelFailure) = FakeChannel { CallResult.Failed(failure) }
@@ -134,7 +143,13 @@ class HeldAnswer(
  * The repository's own scope is unconfined, so its collector runs on the calling thread.
  */
 class OverviewHarness : AutoCloseable {
-    private val executor = Executors.newSingleThreadExecutor()
+    /** What escaped the repository's work; [close] fails the test when there is any. */
+    val escaped = CopyOnWriteArrayList<Throwable>()
+
+    private val executor =
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task, "overview-io").apply { setUncaughtExceptionHandler { _, e -> escaped += e } }
+        }
     val io = executor.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val defects = CopyOnWriteArrayList<String>()
@@ -147,9 +162,25 @@ class OverviewHarness : AutoCloseable {
         repeat(SETTLE_ROUNDS) { executor.submit {}.get(5, TimeUnit.SECONDS) }
     }
 
+    /**
+     * Keeps the work thread busy until the returned function is called, so work queued meanwhile
+     * waits as it would behind another task.
+     */
+    fun hold(): () -> Unit {
+        val released = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        executor.execute {
+            started.countDown()
+            released.await(5, TimeUnit.SECONDS)
+        }
+        check(started.await(5, TimeUnit.SECONDS))
+        return { released.countDown() }
+    }
+
     override fun close() {
         scope.cancel()
         executor.shutdownNow()
+        check(escaped.isEmpty()) { "the repository's work threw: $escaped" }
     }
 
     private companion object {

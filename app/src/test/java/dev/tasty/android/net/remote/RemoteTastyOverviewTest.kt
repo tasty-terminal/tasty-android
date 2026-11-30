@@ -218,6 +218,36 @@ class RemoteTastyOverviewTest {
     }
 
     @Test
+    fun aReadQueuedBeforeClosingSendsNothing() {
+        val repo = repository()
+        val channel = FakeChannel()
+        val release = harness.hold()
+        repo.connect(channel)
+        repo.close()
+        release()
+        harness.settle()
+        assertEquals(0, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun aReadQueuedBeforeReplacingSendsNothing() {
+        val repo = repository()
+        val old = FakeChannel()
+        val new = FakeChannel()
+        val release = harness.hold()
+        repo.connect(old)
+        repo.connect(new)
+        release()
+        harness.settle()
+        assertEquals(0, old.calls.size)
+        assertEquals(1, old.finishes.get())
+        assertEquals(1, new.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
     fun anAnswerThatComesBackAfterClosingIsDropped() {
         val repo = repository()
         val held = HeldAnswer(CallResult.Ok(R3_REPLY))

@@ -64,6 +64,43 @@ class RemoteTastyOverviewSignalsTest {
     }
 
     @Test
+    fun aRefreshQueuedBeforeGoingBackSendsNothing() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+
+        val release = harness.hold()
+        repo.refresh()
+        send(AppEvent.Background)
+        release()
+        harness.settle()
+
+        assertEquals(1, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
+    fun aReopenQueuedBeforeGoingBackIsNotStarted() {
+        val source = Reopener(FakeChannel())
+        val repo = repository(source)
+        repo.connect(FakeChannel())
+        harness.settle()
+        send(AppEvent.Background)
+        harness.settle()
+
+        val release = harness.hold()
+        send(AppEvent.Foreground)
+        send(AppEvent.Background)
+        release()
+        harness.settle()
+
+        assertEquals(0, source.asked.get())
+        assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
+    }
+
+    @Test
     fun aRefreshInTheBackgroundSendsNothing() {
         val repo = repository()
         val channel = FakeChannel()
