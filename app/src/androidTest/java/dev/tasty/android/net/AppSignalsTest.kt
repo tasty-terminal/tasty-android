@@ -181,6 +181,79 @@ class AppSignalsTest {
         assertNull(events.none())
     }
 
+    /**
+     * Reads the query where each switch event is taken, in a collector that the event wakes at once
+     * on the thread that sends it: the side of the switch is already there.
+     */
+    @Test
+    fun theQueryWhereAnEventIsTakenHasItsSwitch() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val taken = LinkedBlockingQueue<Pair<AppEvent, AppSide>>()
+        val subscribed = CountDownLatch(1)
+        val collector = CoroutineScope(Dispatchers.Unconfined + Job())
+        collector.launch {
+            signals.events.onSubscription { subscribed.countDown() }.collect { taken.put(it to signals.current()) }
+        }
+        check(subscribed.await(5, TimeUnit.SECONDS)) { "the collector did not subscribe" }
+        try {
+            start(signals)
+            owner.currentState = Lifecycle.State.STARTED
+            taken.expect(AppEvent.Foreground(1))
+            owner.currentState = Lifecycle.State.CREATED
+            taken.expect(AppEvent.Background(2))
+            owner.currentState = Lifecycle.State.RESUMED
+            taken.expect(AppEvent.Foreground(3))
+            // A replayed start, then the background a restart makes up.
+            stop(signals)
+            start(signals)
+            taken.expect(AppEvent.Foreground(4))
+            stop(signals)
+            owner.currentState = Lifecycle.State.CREATED
+            start(signals)
+            taken.expect(AppEvent.Background(5))
+            assertNull(taken.poll(500, TimeUnit.MILLISECONDS))
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    /** Takes the next event with the query read where it was taken, and checks both. */
+    private fun LinkedBlockingQueue<Pair<AppEvent, AppSide>>.expect(event: AppEvent) {
+        val (got, side) = checkNotNull(poll(10, TimeUnit.SECONDS)) { "no event, expected $event" }
+        assertEquals(event, got)
+        val number = (event as? AppEvent.Foreground)?.transition ?: (event as AppEvent.Background).transition
+        assertTrue("$side where $event was taken", side.transition >= number)
+        assertEquals("$side where $event was taken", event is AppEvent.Foreground, side.foreground)
+    }
+
+    @Test
+    fun aNetworkSignalLeavesANumberedSideAlone() {
+        val active = systemDefaultNetwork()
+        val source = RecordingSource(ConnectivityDefaultNetworkSource(connectivity))
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, source)
+        val events = collect(signals)
+        start(signals)
+        val first = events.next()
+        assertTrue("first event $first", first is AppEvent.NetworkChanged)
+        assertEquals(active, (first as AppEvent.NetworkChanged).handle)
+
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground(1), events.next())
+        owner.currentState = Lifecycle.State.CREATED
+        assertEquals(AppEvent.Background(2), events.next())
+        val side = AppSide(foreground = false, transition = 2, backgroundTransition = 2)
+        assertEquals(side, signals.current())
+
+        // A new start reports the network again while nothing switches.
+        stop(signals)
+        start(signals)
+        assertEquals(first, events.next())
+        assertEquals(side, signals.current())
+        assertNull(events.none())
+    }
+
     @Test
     fun repeatedStartAndStopKeepTheNumbers() {
         val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
