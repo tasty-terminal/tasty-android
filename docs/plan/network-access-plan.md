@@ -333,7 +333,7 @@
 
 - 두 층을 나눠 보인다.
   - (a) Tasty 전송 링크: tasty-network의 `ConnectionTable`(포트 발견을 거치는 터널 단위의 항목, `transport.md` "연결 목록"@b103e90). 스냅샷 `connections()`, 전이 이벤트, 상태(`connecting`·`connected`·`reconnecting`·`disconnected`), 마지막 원인.
-  - (b) attach 없이 쓰는 일반 SSH 세션(Explorer·Git용). b103e90의 `ConnectionTable`에는 이 단위가 없다. 같은 상태 API로 볼 수 있게 해 달라는 것이 새 요구다(#6b).
+  - (b) attach 없이 쓰는 일반 SSH 세션(Explorer·Git용). b103e90의 `ConnectionTable`에는 이 단위가 없다. 같은 상태 API로 볼 수 있게 해 달라는 것이 새 요구다(#6b). `v0.1.0`의 설계는 연결 목록을 바꾸지 않고 `tasty-net-ssh`의 `SshConnector::sessions()`·`session_events()`를 따로 두며, 두 목록을 앱에 한 흐름으로 합치는 것은 ffi 몫으로 적는다(`docs/design/ssh-backends.md`@v0.1.0 "SSH 세션 목록"). `v0.1.0` 코드에는 아직 그 함수가 없고, 앱 입구는 ③-b의 FFI 2단계 태그에서 온다(3절 "결정 대기").
 - 화면이 쓰는 값: 연결 목록, 실패 사유, 다시 시도할 수 있는지(ffi `ConnectionCause.retryable`. 코어 `Cause::is_retryable()`의 답을 옮긴 필드, `crates/tasty-net-ffi/src/records.rs`@v0.1.0 379~387·427~432행), 재시도 대기 표시. 이벤트는 `EventStream::next(timeout)`으로 끌어오고, 이벤트가 유실되면(`Lagged`) 스냅샷을 다시 읽는다.
 - 앱 수명 알림: 앱의 앞·뒤 전환과 망 바뀜·끊김을 `AppEvent`(`Foreground`·`Background`·`NetworkChanged`·`NetworkLost`)로 라이브러리에 넘긴다. 앱이 앞으로 돌아오면 상태 화면이 재연결 상태를 보인다. 라이브러리 쪽 입구 `TastyNet::app_event`는 `v0.1.0`에 없고, Rust 쪽 앱 수명 API가 들어온 태그에서 생긴다(`docs/design/mobile.md`@v0.1.0 "앱이 알리는 API"와 "바인딩 API 초안" #8 행). #8 가운데 이것만 초안이고, 연결 목록·이벤트(`connections()`, `events()`·`EventStream::next`)는 `v0.1.0`에 있다(같은 문서 "바인딩 API (1단계)"의 연결 목록(#8)·이벤트(#8) 행). `app_event`가 들어오기 전에는 아래의 앱 쪽 정리만 한다.
 - U5(앞에 있을 때만 유지)를 앱이 지키는 방법은 한 가지다: 앱이 `Background`를 받으면 새 연결·호출을 막고 앱이 관리하는 연결을 모두 바로 닫기 시작하고(핸들마다 닫는 방법은 아래), `Foreground`를 받으면 앱이 기억한 대상을 앱이 다시 연다. 백그라운드 동안 열어 두는 연결은 없다.
