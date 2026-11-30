@@ -27,7 +27,8 @@ ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fas
 getrandom = "0.4"
 # Clears the buffers that hold an SSH private key.
 zeroize = "1"
-# The app's SSH profile file (profiles.toml). serde is already linked through serde_json and
-# toml 1 through the UniFFI runtime, so neither adds a package or a notice.
+# The app's SSH profile file (profiles.toml). serde is already linked through serde_json. toml 1
+# is already in the graph through the UniFFI macros and, with the network bindings,
+# tasty-net-rendezvous, so it adds no package or notice.
 serde = { version = "1", features = ["derive"] }
 toml = "1"
