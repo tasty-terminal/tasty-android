@@ -206,7 +206,7 @@ class RemoteTastyOverview(
                     publishLocked(OverviewState.Loading)
                 }
             }
-            if (late) reopened.finish()
+            if (late) finishLater(reopened)
         }
     }
 
