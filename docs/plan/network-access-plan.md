@@ -48,29 +48,29 @@
   | 상태 | Kotlin 저장소(repository)와 ViewModel. 막히는 Rust 호출을 화면 스레드 밖에서 부른다 | `app/` |
   | 생성 바인딩 | UniFFI가 만든 Kotlin. 앱 크레이트의 패키지는 `dev.tasty.android.core`(`work/android-terminal`의 `rust/tasty-mobile-core/uniffi.toml`). Rust 라이브러리는 JNA로 싣는다 | 빌드 산출물(커밋하지 않는다) |
   | 앱 Rust | 앱 cdylib `tasty-mobile-core`. ABI마다 **Rust cdylib 하나**(`libtasty_mobile_core.so`)를 싣는다. JNA는 자기 네이티브 라이브러리를 따로 싣는다 | `rust/tasty-mobile-core` |
-  | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(transport·identity·topology, 나중에 p2p), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
+  | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(`v0.1.0`의 ffi는 transport(SSH 없음)·p2p·identity·frame에 의존한다. p2p는 지금 링크되며 `TastyNetConfig.p2p`가 없어도 그 rlib과 quinn·rustls·ring이 들어온다. 내장 SSH는 FFI 2단계 판에서, topology는 토폴로지 바인딩 때 더해진다. `crates/tasty-net-ffi/Cargo.toml`·`docs/design/mobile.md` "크레이트"@v0.1.0), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
 
 - 한 cdylib으로 묶는 근거: UniFFI 라이브러리 모드는 한 cdylib에 링크된 UniFFI 크레이트 전부의 바인딩을 한 번에 만든다. 그래서 앱 export와 tasty-network export를 `.so` 하나에서 함께 생성하고 부를 수 있다. Rust 표준 라이브러리와 전역 상태도 한 벌만 실린다. (런타임이 두 벌 실린다는 근거는 쓰지 않는다. `tasty-terminal`@`e1e705bc`는 tokio에 의존하지 않는다.)
 - 계약(R1 판정 기준):
   1. 앱과 tasty-network 양쪽의 export가 최종 `.so`에 남아 있고, 생성된 Kotlin에서 호출된다. 양쪽 생성 Kotlin이 싣는 네이티브 라이브러리 이름이 `tasty_mobile_core` 하나다.
-  2. 같은 UniFFI 판을 쓴다. 앱은 지금의 `uniffi = "0.32"`를 유지하고, tasty-network가 ffi 구현 시점에 고정하는 판에 맞춘다(3절).
+  2. 같은 UniFFI 판을 쓴다. tasty-network는 `v0.1.0`의 `tasty-net-ffi`에서 `uniffi = { version = "=0.32.2", default-features = false }`로 고정했다(`crates/tasty-net-ffi/Cargo.toml`@v0.1.0, `docs/design/mobile.md` "크레이트"의 UniFFI 판 항목@v0.1.0). 앱의 UniFFI 크레이트와 생성기를 같은 판으로 맞추는 일은 앱 몫이고(같은 문서 "경계" 표) ③에서 한다(3절).
   3. 모든 tasty-network 의존이 같은 rev를 가리킨다.
   4. 최종 Android 배포 빌드의 앱 전체 일반 의존 그래프에서 tasty-network의 `system-ssh` feature가 꺼져 있고, tasty-network develop `130c5d4` `docs/design/mobile.md` "의존 쪽 검사"의 앱 최종 의존 그래프 기준(7절)을 통과한다.
 - 다른 프로그램 실행 금지는 tasty-network 경계의 규칙이다. 앱의 로컬 터미널 PTY(`tasty-terminal`이 쓰는 `portable-pty`)는 그 규칙의 대상이 아니다.
 
 ### 제안
 
-- 스레드: tasty-network 진행 중 초안의 바인딩 API는 동기식이고, 이벤트는 앱이 `EventStream::next(timeout)`으로 끌어온다. 앱은 막히는 호출을 `Dispatchers.IO`에서 부르고, 이벤트 끌어오기는 연결 관리 객체 하나가 전용 코루틴 하나에서 돌린다.
-- 앱이 구현하는 콜백은 둘이다. 모바일 초안은 `SshPrompt` 하나만 적지만, ffi 작업에는 `PeerKeyStore`(6절 #7b)도 들어갔다.
+- 스레드: tasty-network `v0.1.0`의 바인딩 API는 동기식이고(`docs/design/mobile.md` "API 원칙"@v0.1.0), 이벤트는 앱이 `EventStream::next(timeout)`으로 끌어온다. 앱은 막히는 호출을 `Dispatchers.IO`에서 부르고, 이벤트 끌어오기는 연결 관리 객체 하나가 전용 코루틴 하나에서 돌린다.
+- 앱이 구현하는 콜백: `v0.1.0`의 `mobile.md` "API 원칙"은 셋을 적는다. `SshPrompt`, `PeerKeyStore`(6절 #7b), 지역망 판정(#14, 5.5)이다. 셋 모두 연결을 연 앱 스레드가 막혀 있는 동안 그 연결 처리 안에서만 불린다. `v0.1.0`이 구현한 것은 `PeerKeyStore`(`TastyNet::new`의 `peer_store` 인자)뿐이고, 나머지 둘은 같은 문서 "바인딩 API 초안 (구현하지 않음)"에 이름과 모양만 있다.
   - `SshPrompt`: 초안은 연결을 연 앱 스레드가 막혀 있는 동안 불린다고 적는다. 앱은 그 스레드를 막은 채 UI에 질문을 띄우고 답을 돌려준다. 대기 상한은 tasty-network 설정값(`embedded.prompt_timeout`)이다.
-  - `PeerKeyStore`: handshake 도중 불린다. 어느 스레드에서 불리는지, 같은 저장소에 겹쳐 불릴 수 있는지는 `SshPrompt`의 규칙을 그대로 가정하지 않고 ffi 작업이 정한 계약을 따른다. 앱 구현은 UI를 부르지 않고 파일만 읽고 쓰며, 여러 스레드에서 동시에 불려도 안전하게 만든다.
+  - `PeerKeyStore`: `v0.1.0`의 계약(`crates/tasty-net-ffi/src/store.rs`@v0.1.0 모듈 문서): handshake가 연결마다 `pin_if_absent`를 한 번, 그 연결을 연 스레드에서 그 스레드가 기다리는 동안 부른다. 같은 상대의 첫 호출 둘이 겹치면 `Inserted`는 하나만 답해야 한다. `replace`는 라이브러리가 스스로 부르지 않고, 앱이 사용자 확인 뒤 부르는 `TastyNet::reregister_peer`만 부른다. 연결을 여러 스레드에서 열면 저장소도 여러 스레드에서 겹쳐 불린다. 구현 언어(Kotlin 콜백 또는 앱 Rust)는 ③에서 정한다. 앱 구현은 UI를 부르지 않고 파일만 읽고 쓰며, 여러 스레드에서 동시에 불려도 안전하게 만든다.
 - 앱 크레이트의 역할: `tasty-mobile-core`는 tasty-network의 export를 다시 감싸지 않는다. 앱 고유 로직(프로필 파일 읽기·쓰기 보조, R3 도메인 타입의 해석, Git 출력 해석이 Rust로 갈 경우)만 자기 export로 둔다. tasty-network 쪽 API는 `tasty-net-ffi`의 생성 Kotlin을 그대로 쓴다.
-- 심벌 보존: 라이브러리 모드는 최종 `.so`에 남은 UniFFI 메타데이터와 export 심벌을 읽는다. 앱이 tasty-network export를 다시 감싸지 않으면 rlib 의존의 심벌이 링크 단계에서 빠질 수 있다. 고정한 UniFFI 판에서 의존 크레이트의 scaffolding을 다시 내보내는 수단(0.33.0 소스의 `uniffi_reexport_scaffolding!`)으로 앱 cdylib에 연결한다. 이름과 사용법은 고정한 판의 문서로 다시 확인한다.
-- 확인할 것: 라이브러리 모드에서 `tasty-net-ffi`의 Kotlin 패키지 이름은 그 크레이트의 `uniffi.toml`(git 의존이므로 tasty-network 레포 안)이 정한다. 앱 쪽 덮어쓰기가 필요한지와, 두 크레이트의 생성 Kotlin이 모두 같은 라이브러리 `tasty_mobile_core`를 싣는지는 `tasty-net-ffi`가 생긴 뒤 생성 결과로 확인한다(6절 #12).
+- 심벌 보존: 라이브러리 모드는 최종 `.so`에 남은 UniFFI 메타데이터와 export 심벌을 읽는다. 앱 크레이트가 `tasty-net-ffi`의 항목을 하나도 쓰지 않으면 rlib이 링크되지 않아 export가 빠진다. `v0.1.0`의 계약은 앱 크레이트 루트에 `use tasty_net_ffi as _;` 한 줄을 두는 것이고, tasty-network의 시험 cdylib(`crates/tasty-net-ffi/link-test`)이 같은 줄로 두 크레이트의 export를 함께 싣는다(`docs/design/mobile.md` "rlib 링크 계약"@v0.1.0). 이 계획의 앞 판이 적은 수단(0.33.0 소스의 `uniffi_reexport_scaffolding!`)은 `v0.1.0` 계약의 수단이 아니다. 같은 절은 앱 크레이트 이름과 네임스페이스가 `tasty_net`·`tasty_net_ffi`와 겹치면 안 된다고 적는다. 앱이 실제로 쓴 방법은 ③에서 적는다.
+- 확인할 것: 라이브러리 모드에서 `tasty-net-ffi`의 Kotlin 패키지 이름은 그 크레이트의 `uniffi.toml`(git 의존이므로 tasty-network 레포 안)이 정한다. `v0.1.0`의 `crates/tasty-net-ffi/uniffi.toml`은 `[bindings.kotlin] package_name = "uniffi.tasty_net"`이고 `cdylib_name`을 두지 않는다. 그래서 라이브러리 모드는 입력 라이브러리 이름(앱의 `tasty_mobile_core`)을 싣고 앱은 덮어쓸 필요가 없다(`docs/design/mobile.md` "크레이트"의 Kotlin 패키지 이름·`cdylib_name` 항목@v0.1.0, 6절 #12). 앱의 생성 결과에서 두 크레이트의 Kotlin이 모두 `tasty_mobile_core`를 싣는지는 ③에서 확인한다.
 
 ### 결정 대기
 
-- 없음. UniFFI 판의 실제 값은 tasty-network가 정한다(3절).
+- 없음. UniFFI 판은 tasty-network가 `=0.32.2`로 정했다(3절).
 
 ## 3. 바인딩 크레이트 위치
 
@@ -78,19 +78,19 @@
 
 - `tasty-net-ffi`는 tasty-network 레포에 둔다. 앱은 자기 cdylib `tasty-mobile-core`에 그 크레이트를 rlib으로 링크해 ABI별 `.so` 하나로 싣는다.
 - Kotlin 생성은 앱 Gradle 작업이 라이브러리 모드로 한다. tasty-network는 Gradle, AAR 묶기, 앱 서명을 갖지 않는다(진행 중 초안 "바인딩 층").
-- UniFFI 판은 두 레포가 같은 판을 쓴다. 앱은 지금 0.32를 유지한다. 후보는 0.33.0이고, 판 고정은 tasty-network의 ffi 구현 시점에 한다(tasty-network develop `130c5d4` `mobile.md` "크레이트"의 UniFFI 판 항목도 "앱과 같은 판, 앱은 지금 0.32"로 적는다).
+- UniFFI 판은 두 레포가 같은 판을 쓴다. tasty-network는 `=0.32.2`로 고정했다(2026-11-28, `docs/design/mobile.md` "크레이트"의 UniFFI 판 항목@v0.1.0. 근거는 앱과 같은 0.32이고, 0.33.0은 그 레포의 게시 2주 규칙에 걸렸다). 판을 0.33으로 올리면 두 레포가 함께 올린다(같은 항목). 앞 판의 기록: 이 계획은 0.33.0을 후보로 적었고, tasty-network develop `130c5d4`의 같은 항목은 "앱과 같은 판, 앱은 지금 0.32"였다.
 - Android용 태그가 나오기 전에는 git 의존 `rev = "130c5d46a59e7fb05b598ae2eb5ff5c77fda0005"`(tasty-network develop `130c5d4`) 고정으로 시작한다. ②에서 기기 키 게시 수정을 받으려고 `rev = "36cd2a29adeb33e0b8383767db74ec233c07535c"`(tasty-network develop `36cd2a2`)로 올렸다(8절). 그 뒤 tasty-network 첫 태그 `v0.1.0`이 나와 develop `db42e78`에서 `rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb"`(태그 `v0.1.0`의 커밋)로 올렸다. `rust/Cargo.lock`은 그 의존의 `source` 줄만 바뀌었다. 이 rev로 호스트 시험(통과 63, 무시 2), Gradle CI 4단계, 고지 파일 최신 여부 확인, API 29·37 에뮬레이터 기기 시험(29개 모두)이 통과했다.
 
 ### 제안
 
-- 새로 합의한 것: 진행 중 초안 `bcbcfba`의 "바인딩 층"은 `crate-type = ["lib", "cdylib", "staticlib"]`의 `lib`를 "생성과 시험용"으로만 적었다. R1은 다른 cdylib에 rlib으로 링크돼도 동작하는 것(`uniffi::setup_scaffolding!` 네임스페이스 충돌 없음)을 요구로 더한다. 이 요구는 tasty-network ffi 작업에 전달됐다.
+- 새로 합의한 것: 진행 중 초안 `bcbcfba`의 "바인딩 층"은 `crate-type = ["lib", "cdylib", "staticlib"]`의 `lib`를 "생성과 시험용"으로만 적었다. R1은 다른 cdylib에 rlib으로 링크돼도 동작하는 것(`uniffi::setup_scaffolding!` 네임스페이스 충돌 없음)을 요구로 더한다. 이 요구는 tasty-network ffi 작업에 전달됐고, `v0.1.0`의 `mobile.md` "경계" 표는 `lib`를 앱 cdylib에 rlib으로 링크되는 정식 경로로 적는다("rlib 링크 계약").
 - ②단계의 임시 브리지: b103e90의 `tasty-net-identity`는 UniFFI에 의존하지 않고 UniFFI export가 없다(`crates/tasty-net-identity/Cargo.toml`@b103e90). 그래서 ②에서는 `tasty-mobile-core`가 기기 키 만들기·읽기와 기기 ID 문자열 반환만 자기 export로 감싼다. ③에서 `tasty-net-ffi`가 같은 기능을 내면 이 임시 export를 지우고 ffi 쪽 API로 바꾼다. 두 단계가 같은 키 폴더를 넘겨야 기기 ID가 바뀌지 않는다(5.4). 임시 export는 앱 안에서만 쓰고 다른 Rust 타입을 FFI로 노출하지 않아, 바꿀 때 Kotlin 호출 자리만 고치면 되게 한다.
-- 판을 올릴 때 생성 명령을 다시 본다. tasty-network develop `558d4c7`의 `mobile.md` "크레이트"는 UniFFI 0.33.0의 `uniffi-bindgen`이 라이브러리 모드를 기본으로 하고 `--library` 플래그를 deprecated로 둔다고 적는다. `work/android-terminal`의 `uniffiBindgen` 작업은 `--library`를 넘긴다. 판을 올리는 커밋에서 그 판의 문서로 인자를 고친다.
+- 판을 올릴 때 생성 명령을 다시 본다. tasty-network develop `558d4c7`의 `mobile.md` "크레이트"는 UniFFI 0.33.0의 `uniffi-bindgen`이 라이브러리 모드를 기본으로 하고 `--library` 플래그를 deprecated로 둔다고 적는다. `work/android-terminal`의 `uniffiBindgen` 작업은 `--library`를 넘긴다. `v0.1.0`의 같은 항목은 고정한 0.32.2에서도 입력이 라이브러리 파일이면 라이브러리 모드로 읽고 `--library`가 deprecated라고 적는다(`uniffi` 0.32.2 `src/cli/uniffi_bindgen.rs`). tasty-network의 생성 검사는 `generate --language kotlin --language swift --no-format --out-dir <임시 폴더> <라이브러리>`다. 앱의 인자는 ③에서 그 판의 문서로 다시 본다.
 - rev를 올리는 단위: tasty-network rev(또는 태그)를 올리는 커밋은 `rust/Cargo.toml`과 `rust/Cargo.lock`을 함께 바꾸고, 그 커밋 하나가 앱 빌드와 생성 Kotlin을 통과해야 한다. tasty 도메인 타입 크레이트(R3 B)가 같은 tasty-network 판을 따로 의존하면 2절 계약 3(같은 rev)이 깨질 수 있으므로, rev를 올릴 때 tasty 쪽 rev도 같은 태그 기준인지 함께 본다.
 
 ### 결정 대기
 
-- tasty-network: UniFFI 판 고정값, `tasty-net-ffi`가 생기는 커밋, Android용 태그 시점.
+- tasty-network: SSH 쪽 바인딩(내장 SSH exec·SFTP, `SshPrompt`, 대상·메모리 키 입구, 지역망 판정 콜백)이 들어오는 FFI 2단계 태그(SSH FFI #1~#6b·#16, tasty-network 내장 SSH 작업 뒤). UniFFI 판(`=0.32.2`), `tasty-net-ffi`가 생기는 커밋, 첫 태그는 `v0.1.0`으로 정해졌다.
 - tasty: R3 (B) 크레이트 이름과 sha.
 
 ## 4. 빌드 연결
@@ -491,7 +491,7 @@ R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdy
 | ①′ 터미널 브랜치 반영 | `work/android-terminal`을 develop 위로 올리고 CI 4단계와 Rust 검사를 돌려 반영한다. develop `ccc0022`에 반영됐다(develop push CI 성공) | ①, U1 |
 | ② Rust 연결 기반 | tasty-network develop rev 고정(`36cd2a29adeb33e0b8383767db74ec233c07535c`, 처음에는 `130c5d4`). 앱 cdylib의 임시 export(3절)로 `noBackupFilesDir/net/` 아래 최종 키 폴더(5.4)에 기기 키를 만들고 읽고 기기 ID를 돌려준다. 두 ABI `.so`와 생성 Kotlin. develop `9a724fe`에 반영됐다(기기 키 만들기·다시 읽기·동시 생성·덮어쓰지 않음 시험이 API 29·37 에뮬레이터에서 통과. 이 시험들은 생성자에 시험용 폴더를 넘긴다). 그때 앱 키 폴더(`forApp`)는 `filesDir/tasty-net`이었고, 뒤 수정에서 이 계획대로 `noBackupFilesDir/net`으로 바꿨다. 그 경로를 쓰는 `forApp` 기기 시험도 API 29·37에서 통과했다 | ①′, 이 계획의 검증. b103e90의 transport는 시스템 ssh 크레이트에 늘 의존하므로 이 단계는 identity만 의존한다. 이미 있는 증거(b103e90 크레이트의 `aarch64-linux-android` `cargo check`)와 이 단계가 새로 내야 할 증거(두 ABI에서 API 29로 앱 링크, 기기·에뮬레이터 위 실행)를 나눈다 |
 | ②′ 고지 파일과 고지 화면 | 7절 고지(U10). `cargo deny`, 고지 파일 생성과 CI의 최신 여부 확인, 앱 안 한 장짜리 고지 화면. ②′는 파일·화면·CI 확인까지이고, 같은 파일의 릴리스 첨부는 릴리스 작업이 생길 때 한다(배포 경로 기획 4.9는 아직 열려 있다) | ②. 늦어도 첫 배포 전. ③·④보다 먼저 두는 까닭: 앱은 지금도 UniFFI 런타임·JNA·`tasty-terminal`·`tasty-net-identity`를 싣고, ③이 tasty-network 의존(`ring`, russh 등)을 크게 더한다. 생성과 CI 확인이 먼저 있으면 그 뒤 단계가 더하는 의존이 고지와 허용 목록 검사에 바로 걸린다 |
-| ③ ffi로 교체 | `tasty-net-ffi`가 생기면 그것을 rlib으로 링크하고 ②의 임시 export를 지운다. ②와 같은 키 폴더를 넘겨 기기 ID를 유지한다. UniFFI 판을 맞추고 scaffolding 재노출(2절)을 붙인다 | tasty-network: transport ssh feature 분리, 내장 SSH(exec·SFTP), ssh-config 이식, ffi 크레이트, UniFFI 판 고정. 진행 중 초안의 ffi 의존에는 `tasty-net-p2p`가 들어 있으므로, 그 구성이 유지되면 p2p 크레이트의 반영도 선행이다 |
+| ③ ffi로 교체 | 둘로 나눈다. ③-a(`v0.1.0`으로 할 수 있는 것): `tasty-net-ffi`를 rlib으로 링크하고(크레이트 루트의 `use tasty_net_ffi as _;`, 2절 "심벌 보존"), 앱의 UniFFI 크레이트와 생성기를 `=0.32.2`로 맞추고, ②의 임시 export를 지우고 `TastyNet`으로 바꾸고(②와 같은 키 폴더를 넘겨 기기 ID 유지), 앱의 `PeerKeyStore`(5.4)를 `TastyNet::new`에 넘기고, 고지 파일과 의존 쪽 검사를 늘어난 의존으로 다시 맞춘다. ③-b(FFI 2단계 태그): SSH 입구(`ssh_home`·`ssh_dir`, `SshPrompt`, 대상·메모리 키, exec·SFTP·SSH 세션 목록)와 지역망 판정 콜백이 들어온 태그로 rev를 올린다(데스크톱과 같은 태그). 반영 sha는 각 단계가 끝날 때 적는다. `v0.1.0`의 ffi(`crates/tasty-net-ffi`@v0.1.0): UniFFI `=0.32.2`(기본 feature 끔), 네임스페이스 `tasty_net`, Kotlin 패키지 `uniffi.tasty_net`, `cdylib_name` 없음, `crate-type = ["lib", "cdylib", "staticlib"]`, 의존 `tasty-net-transport`(`default-features = false`, SSH 없음)·`tasty-net-p2p`·`tasty-net-identity`·`tasty-net-frame`. 1단계 표면(`docs/design/mobile.md` "바인딩 API (1단계)"@v0.1.0): `TastyNet`(키 폴더의 기기 키, `device_id`, 연결 목록, `events`, `settings`, `reregister_peer`, `shutdown`), `EventStream::next(timeout)`, P2P 경로의 `open_attach`·`open_request` → `AttachLink`·`FrameChannel`·`BulkChannel`·`RequestChannel`, 앱이 구현하는 `PeerKeyStore`, 오류 `HandshakeFailure`·`RequestFailure`·`ChannelFailure`·`SetupFailure`. SSH 경로·`SshPrompt`·지역망 콜백·`app_event`는 같은 문서 "바인딩 API 초안 (구현하지 않음)"에 이름과 모양만 있다 | ③-a: `v0.1.0`으로 풀렸다(transport ssh feature 분리, ffi 크레이트, UniFFI 판 고정, p2p 크레이트의 반영). ③-b: tasty-network FFI 2단계 태그(SSH FFI #1~#6b·#16. 내장 SSH(exec·SFTP)와 ssh-config 이식이 FFI로 노출된 판, tasty-network 내장 SSH 작업 뒤). `v0.1.0`의 `tasty-net-ssh`에는 내장 백엔드(`embedded-ssh` feature, 기본 꺼짐)와 exec가 있으나 ffi가 의존하지 않는다 |
 | ④ SSH 프로필 + exec + SFTP 읽기 | 5.1~5.3. 프로필 파일·키 생성과 가져오기, Git 정보(status·log·diff·worktree 목록, U6), Explorer 읽기와 뷰어(Markdown·이미지·HTML·SVG, U7). 앱 수명 이벤트 연결(`AppEvent`), 백그라운드 정리(5.7), LAN 권한 경로(5.5)를 함께 만든다 | ③, #1·#2·#3·#4·#6·#8·#13·#14(#8의 `AppEvent`는 ④가 앱 수명 이벤트 연결에 쓴다. ⑥은 같은 #8을 상태 화면에 쓴다). 화면 범위는 U6·U7로 정해졌다. 5.3의 뷰어 판단 필요 항목(Markdown 렌더링 방식, HTML 스크립트 허용 버튼, 플랫폼 디코더 밖 이미지 형식, 상대 리소스 범위, 외부 링크)을 시작 전에 정한다. 5.3 WebView 수용 조건의 수단 시험은 시작 전에 끝내고, 상대 리소스 보장에 필요한 지원(#4 추가 요구 후보, 확인 필요)을 tasty-network에 전달할지는 시작 전에 정한다. 그 지원이 없어도 ④는 막히지 않고, 보장할 수 없는 상대 리소스 읽기는 거절한다 |
 | ④′ 편집·파일 관리 | 5.3 "쓰기와 파일 관리"(U8). 텍스트 편집 저장(임시 이름 뒤 이름 바꾸기, 충돌 확인), 새 폴더·빈 파일 만들기·이름 바꾸기·옮기기·지우기(확인 단계), 기기 파일 업로드(파일 선택기, 스트림 쓰기). 임시 파일 기기 기록(아래 기록 상태와 다시 실행한 뒤의 판정은 이름 바꾸기 한 번으로 게시하는 저장·업로드에 적용한다. 대체안 (나)의 기록·판정·복구는 5.3 판단 필요 항목에서 ④′ 전에 정하는 단계별 정의를 따른다): 기록은 '만들기 전'·'임시 파일 만듦'·'보냄'·끝 상태(5.3 "쓰기 결과 상태")를 구분한다. 임시 파일을 만들기 전에 기록을 '만들기 전'으로 먼저 쓰고, 배타적 생성(#5c)이 성공한 직후 '임시 파일 만듦'으로, 이름 바꾸기 요청을 보내기 직전에 '보냄'으로, 끝 상태에서 그 상태로 갱신한다. '만들기 전'에 멈춘 기록의 경로는 앱이 만들었다는 근거가 없으므로 앱의 임시 파일로 표시하거나 지우기를 제안하지 않고, 기록만 지운다. 앱 프로세스가 도중에 죽어도 다음 실행 때 그 기록이 남아 있어야 한다. 다음 실행에서 기록이 '보냄'에 멈춘 쓰기는 상태 3(미확정)으로 본다 | ④(계획이 정한 순서, 사용자 미지정. ④의 목록·`stat`·범위 읽기를 쓴다), #5a~#5h와 그 FFI 바인딩 제공(tasty-network M4 2단계의 Rust API가 ffi로 노출된 판). 덮어쓰는 이름 바꾸기가 없는 서버의 저장(5.3 판단 필요)을 시작 전에 정한다 |
 | ⑤-1 원격 Tasty 목록·상태 | 5.4 1단계. 링크·요청 채널의 백그라운드 정리(5.7)를 함께 만든다 | 모델·호출부 개발: ④, #7·#7b(R3 답의 응답 모양으로 시작, 어느 tasty 반영도 기다리지 않는다). 실제 목록 연동: tasty R3 (A) `workspace.overview` 반영, v2 레코드 게시, tasty 전환과 같은 tasty-network 태그 |
