@@ -719,6 +719,71 @@ mod tests {
         assert!(openssh_public_line(text.into_bytes()).is_some());
     }
 
+    /// A key text with `cipher` whose private part (any bytes: it is not read when encrypted) is
+    /// followed by `tail` bytes, built by hand.
+    fn key_text_with_tail(cipher: &str, tail: usize) -> Vec<u8> {
+        let made = make_ed25519_key(String::new()).expect("make");
+        let text = String::from_utf8(made.private_openssh).expect("utf-8");
+        let body = body_of(&text);
+        let mut at = MAGIC.len();
+        for _ in 0..3 {
+            take_string(&body, &mut at);
+        }
+        take_u32(&body, &mut at);
+        let blob = take_string(&body, &mut at).to_vec();
+        let mut changed = MAGIC.to_vec();
+        put_string(&mut changed, cipher.as_bytes());
+        put_string(
+            &mut changed,
+            if cipher == "none" { b"none" } else { b"bcrypt" },
+        );
+        put_string(&mut changed, b"");
+        changed.extend_from_slice(&1u32.to_be_bytes());
+        put_string(&mut changed, &blob);
+        put_string(&mut changed, &[0x5a; 32]);
+        changed.extend(std::iter::repeat_n(0xa5, tail));
+        format!("{BEGIN}\n{}\n{END}\n", base64_encode(&changed)).into_bytes()
+    }
+
+    #[test]
+    fn only_the_aead_ciphers_take_a_16_byte_tag() {
+        // (cipher, bytes after the private part, whether a line is read)
+        let cases = [
+            ("none", 0, true),
+            ("none", 16, false),
+            ("aes256-ctr", 0, true),
+            ("aes256-ctr", 16, false),
+            ("chacha20-poly1305@openssh.com", 16, true),
+            ("aes128-gcm@openssh.com", 16, true),
+            ("aes256-gcm@openssh.com", 16, true),
+            ("aes256-gcm@openssh.com", 0, false),
+            ("aes256-gcm@openssh.com", 15, false),
+            ("aes256-gcm@openssh.com", 17, false),
+            ("chacha20-poly1305@openssh.com", 0, false),
+            // Names close to an AEAD cipher are other ciphers, without a tag.
+            ("aes256-gcm", 16, false),
+            ("aes256-gcm", 0, true),
+            ("aes256-gcm@openssh.com.x", 16, false),
+            ("AES256-GCM@OPENSSH.COM", 0, true),
+        ];
+        for (cipher, tail, expected) in cases {
+            let read = openssh_public_line(key_text_with_tail(cipher, tail));
+            assert_eq!(
+                read.is_some(),
+                expected,
+                "{cipher} with {tail} bytes after: {read:?}"
+            );
+            if let Some(line) = read {
+                assert!(line.starts_with("ssh-ed25519 "), "{line}");
+                assert_eq!(
+                    line.split(' ').count(),
+                    2,
+                    "no comment from an encrypted part"
+                );
+            }
+        }
+    }
+
     /// ssh-keygen makes keys (Ed25519 without a passphrase, Ed25519 locked with the default
     /// cipher and with each of the three AEAD ciphers, RSA) and writes their `.pub`; the line
     /// read from each private key file matches it. The comment is expected only for the
