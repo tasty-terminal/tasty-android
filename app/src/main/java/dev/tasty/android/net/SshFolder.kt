@@ -14,11 +14,11 @@ import java.io.File
  * `known_hosts` in the OpenSSH formats, and one public key file `<name>.pub` for each key in the
  * [KeyVault] (same name). No private key is ever written here.
  *
- * The folder is created private to the app (0700), and each file this class publishes is created
- * private (0600). Existing files are not changed: [prepare] checks the permissions of `config`
- * and `known_hosts`, but the permissions of a `.pub` file are not checked when it is read. Each
- * write replaces the whole file, so a reader sees the old or the new content, also after a power
- * loss.
+ * The folder is created private to the app (0700). [prepare] creates `config` and `known_hosts`
+ * where they are missing and does not change existing files; it only checks the permissions of
+ * the two. Each write replaces the whole file with a new private file (0600), so a reader sees
+ * the old or the new content, also after a power loss. The permissions of a `.pub` file are not
+ * checked when it is read.
  *
  * The app does not read `config`: pasted text is stored as it is, and the SSH library checks it
  * and reports what it refuses.
