@@ -1808,7 +1808,7 @@ dependencies = [
 [[package]]
 name = "tasty-ansi"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
+source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
 dependencies = [
  "regex",
 ]
@@ -1816,7 +1816,7 @@ dependencies = [
 [[package]]
 name = "tasty-attach-protocol"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
+source = "git+https://github.com/tasty-terminal/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1826,7 +1826,7 @@ dependencies = [
 [[package]]
 name = "tasty-i18n"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
+source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
 dependencies = [
  "ab_glyph",
  "tasty-utils",
@@ -1857,7 +1857,7 @@ dependencies = [
 [[package]]
 name = "tasty-net-ffi"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "serde_json",
  "tasty-net-frame",
@@ -1870,12 +1870,12 @@ dependencies = [
 [[package]]
 name = "tasty-net-frame"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 
 [[package]]
 name = "tasty-net-identity"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -1889,7 +1889,7 @@ dependencies = [
 [[package]]
 name = "tasty-net-p2p"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "getrandom 0.4.3",
  "quinn",
@@ -1906,7 +1906,7 @@ dependencies = [
 [[package]]
 name = "tasty-net-rendezvous"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -1927,7 +1927,7 @@ dependencies = [
 [[package]]
 name = "tasty-net-transport"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 dependencies = [
  "getrandom 0.4.3",
  "serde_json",
@@ -1942,7 +1942,7 @@ dependencies = [
 [[package]]
 name = "tasty-plugin-protocol"
 version = "0.2.16"
-source = "git+https://github.com/zilhak/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
+source = "git+https://github.com/tasty-terminal/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1953,7 +1953,7 @@ dependencies = [
 [[package]]
 name = "tasty-reaper"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
+source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
 dependencies = [
  "libc",
  "tracing",
@@ -1963,7 +1963,7 @@ dependencies = [
 [[package]]
 name = "tasty-terminal"
 version = "0.1.1"
-source = "git+https://github.com/zilhak/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
+source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
 dependencies = [
  "anyhow",
  "finl_unicode",
@@ -1983,7 +1983,7 @@ dependencies = [
 [[package]]
 name = "tasty-type-appearance"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
+source = "git+https://github.com/tasty-terminal/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
 dependencies = [
  "bytemuck",
  "serde",
@@ -1993,7 +1993,7 @@ dependencies = [
 [[package]]
 name = "tasty-type-geometry"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
+source = "git+https://github.com/tasty-terminal/tasty?rev=6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b#6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b"
 dependencies = [
  "serde",
 ]
@@ -2001,7 +2001,7 @@ dependencies = [
 [[package]]
 name = "tasty-utils"
 version = "0.1.0"
-source = "git+https://github.com/zilhak/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
+source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
 dependencies = [
  "directories",
  "libc",

@@ -118,13 +118,13 @@ jobs:
       - name: Mobile dependency check (system-ssh, both Android ABIs)
         working-directory: rust
         run: |
-          revs=$(grep -oE 'git\+https://github\.com/zilhak/tasty-network\?rev=[0-9a-f]{40}' Cargo.lock | sed 's/.*rev=//' | sort -u || true)
+          revs=$(grep -oE 'git\+https://github\.com/tasty-terminal/tasty-network\?rev=[0-9a-f]{40}' Cargo.lock | sed 's/.*rev=//' | sort -u || true)
           if [ "$(printf '%s\n' "$revs" | grep -c .)" -ne 1 ]; then
             echo "expected one tasty-network rev in Cargo.lock, got: ${revs:-none}" >&2
             exit 1
           fi
           script="$RUNNER_TEMP/check-mobile-deps.sh"
-          curl -fsSL -o "$script" "https://raw.githubusercontent.com/zilhak/tasty-network/$revs/scripts/check-mobile-deps.sh"
+          curl -fsSL -o "$script" "https://raw.githubusercontent.com/tasty-terminal/tasty-network/$revs/scripts/check-mobile-deps.sh"
           echo "check-mobile-deps.sh from tasty-network $revs"
           bash "$script" --manifest-path "$PWD/Cargo.toml" --app \
             --target aarch64-linux-android --target x86_64-linux-android \
