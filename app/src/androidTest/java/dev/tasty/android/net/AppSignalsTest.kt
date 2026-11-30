@@ -3,6 +3,7 @@ package dev.tasty.android.net
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -55,6 +56,17 @@ class AppSignalsTest {
     /** A source with no network, for the lifecycle checks. */
     private object NoNetworks : DefaultNetworkSource {
         override fun register(callback: ConnectivityManager.NetworkCallback) = Unit
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
+    }
+
+    /** Keeps the callbacks it is given without registering them, so only the test calls them. */
+    private class HeldSource : DefaultNetworkSource {
+        val registered = mutableListOf<ConnectivityManager.NetworkCallback>()
+
+        override fun register(callback: ConnectivityManager.NetworkCallback) {
+            registered += callback
+        }
 
         override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
     }
@@ -229,16 +241,12 @@ class AppSignalsTest {
 
     @Test
     fun aNetworkSignalLeavesANumberedSideAlone() {
-        val active = systemDefaultNetwork()
-        val source = RecordingSource(ConnectivityDefaultNetworkSource(connectivity))
+        val (network, capabilities) = systemDefaultReport()
+        val source = HeldSource()
         val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
         val signals = AppSignals(owner.lifecycle, source)
         val events = collect(signals)
         start(signals)
-        val first = events.next()
-        assertTrue("first event $first", first is AppEvent.NetworkChanged)
-        assertEquals(active, (first as AppEvent.NetworkChanged).handle)
-
         owner.currentState = Lifecycle.State.STARTED
         assertEquals(AppEvent.Foreground(1), events.next())
         owner.currentState = Lifecycle.State.CREATED
@@ -246,12 +254,35 @@ class AppSignalsTest {
         val side = AppSide(foreground = false, transition = 2, backgroundTransition = 2)
         assertEquals(side, signals.current())
 
-        // A new start reports the network again while nothing switches.
-        stop(signals)
-        start(signals)
-        assertEquals(first, events.next())
+        // The test reports a default network and then loses it, through the callback the signals gave.
+        val callback = source.registered.single()
+        callback.onCapabilitiesChanged(network, capabilities)
+        val changed = events.next()
+        assertTrue("event $changed", changed is AppEvent.NetworkChanged)
+        assertEquals(network.networkHandle, (changed as AppEvent.NetworkChanged).handle)
+        assertEquals(side, signals.current())
+        callback.onLost(network)
+        assertEquals(AppEvent.NetworkLost, events.next())
         assertEquals(side, signals.current())
         assertNull(events.none())
+    }
+
+    /** The default network and its capabilities as the system's own default network callback reports them. */
+    private fun systemDefaultReport(): Pair<Network, NetworkCapabilities> {
+        val reports = LinkedBlockingQueue<Pair<Network, NetworkCapabilities>>()
+        val reference =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    capabilities: NetworkCapabilities,
+                ) = reports.put(network to capabilities)
+            }
+        connectivity.registerDefaultNetworkCallback(reference)
+        try {
+            return checkNotNull(reports.poll(10, TimeUnit.SECONDS)) { "the emulator has no default network" }
+        } finally {
+            connectivity.unregisterNetworkCallback(reference)
+        }
     }
 
     @Test
