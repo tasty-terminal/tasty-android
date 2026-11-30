@@ -103,6 +103,7 @@ abstract class CargoNdkBuild : DefaultTask() {
             check(library.isFile) { "cargo-ndk did not write $library" }
             library.copyTo(out.resolve("$abi/$LIBRARY"))
         }
+        staging.deleteRecursively()
     }
 
     companion object {
