@@ -9,17 +9,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /** An app lifecycle or network signal for the connection code. */
 sealed interface AppEvent {
-    /** The app as a whole came to the foreground. */
-    data object Foreground : AppEvent
+    /** The app as a whole came to the foreground, in switch number [transition] ([AppSide]). */
+    data class Foreground(
+        val transition: Long,
+    ) : AppEvent
 
-    /** The app as a whole went to the background. */
-    data object Background : AppEvent
+    /** The app as a whole went to the background, in switch number [transition] ([AppSide]). */
+    data class Background(
+        val transition: Long,
+    ) : AppEvent
 
     /**
      * The default network appeared or another network became the default. [handle] tells networks
@@ -36,6 +41,37 @@ sealed interface AppEvent {
 
 /** The transport of a default network. */
 enum class NetworkKind { Wifi, Cellular, Other }
+
+/**
+ * The side the app is on, as [AppSignalSource.current] reports it.
+ *
+ * Every switch between the foreground and the background takes the next [transition] number of its
+ * signals, starting from 1; [backgroundTransition] is the number of the latest switch to the
+ * background, 0 before any. A switch event carries the same number, so a collector can tell which
+ * switches it has already taken into account.
+ */
+data class AppSide(
+    val foreground: Boolean,
+    val transition: Long,
+    val backgroundTransition: Long,
+) {
+    companion object {
+        /** Before the signals start: nothing was seen yet, so the app counts as in the background. */
+        val NotStarted = AppSide(foreground = false, transition = 0, backgroundTransition = 0)
+    }
+}
+
+/** The app signals together with the side they last reported, from the same source. */
+interface AppSignalSource {
+    /** The signals in the order they happened. */
+    val events: Flow<AppEvent>
+
+    /**
+     * The side as of the latest switch. It may be newer than the event a collector is handling,
+     * never older: the side is updated before the event of its switch is sent. Any thread.
+     */
+    fun current(): AppSide
+}
 
 /**
  * The event to send when the default network goes from [previous] to [next] (null: no default
@@ -78,6 +114,11 @@ internal class ConnectivityDefaultNetworkSource(
  * [AppEvent.Background]. When [start] is called while the app is already in the foreground, the
  * lifecycle replays `ON_START` and [AppEvent.Foreground] is sent at once.
  *
+ * Each of these switches takes the next number, a replayed `ON_START` too, and [current] reports
+ * the side with the numbers of the latest switch and of the latest switch to the background
+ * ([AppSide]). The numbers only grow and belong to this instance. [stop] keeps them and the side;
+ * switches while stopped are not seen.
+ *
  * The network comes from `registerDefaultNetworkCallback`. Right after registration the system
  * reports the current default network, if there is one. That first report is sent as
  * [AppEvent.NetworkChanged], so a collector learns which network it starts on and can tell a
@@ -94,26 +135,33 @@ internal class ConnectivityDefaultNetworkSource(
 class AppSignals internal constructor(
     private val lifecycle: Lifecycle,
     private val networks: DefaultNetworkSource,
-) {
+) : AppSignalSource {
     private val lock = Any()
     private val flow =
         MutableSharedFlow<AppEvent>(extraBufferCapacity = BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** The signals in the order they happened. */
-    val events: SharedFlow<AppEvent> = flow.asSharedFlow()
+    override val events: SharedFlow<AppEvent> = flow.asSharedFlow()
 
     // Guarded by lock.
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var network: AppEvent.NetworkChanged? = null
 
+    // Written under lock, before the event of its switch is sent; read without it.
+    @Volatile
+    private var side = AppSide.NotStarted
+
     private val observer =
         LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> emit(AppEvent.Foreground)
-                Lifecycle.Event.ON_STOP -> emit(AppEvent.Background)
+                Lifecycle.Event.ON_START -> switchTo(foreground = true)
+                Lifecycle.Event.ON_STOP -> switchTo(foreground = false)
                 else -> Unit
             }
         }
+
+    /** The side as of the latest switch. It takes no lock, so it can be asked under any other lock. */
+    override fun current(): AppSide = side
 
     /**
      * Starts reporting. Calling it again while started does nothing. When the network callback
@@ -157,8 +205,16 @@ class AppSignals internal constructor(
         }
     }
 
-    private fun emit(event: AppEvent) {
-        synchronized(lock) { flow.tryEmit(event) }
+    /**
+     * Numbers a switch, publishes the new side, then sends the switch's event, in that order under
+     * the lock, so a collector woken by the event at once already finds the side of it.
+     */
+    private fun switchTo(foreground: Boolean) {
+        synchronized(lock) {
+            val number = side.transition + 1
+            side = AppSide(foreground, number, if (foreground) side.backgroundTransition else number)
+            flow.tryEmit(if (foreground) AppEvent.Foreground(number) else AppEvent.Background(number))
+        }
     }
 
     private inner class DefaultCallback : ConnectivityManager.NetworkCallback() {

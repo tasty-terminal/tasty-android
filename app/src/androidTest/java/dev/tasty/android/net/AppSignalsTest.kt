@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -134,22 +135,156 @@ class AppSignalsTest {
     fun startAndStopOfTheLifecycleAreForegroundAndBackground() {
         val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
         val signals = AppSignals(owner.lifecycle, NoNetworks)
+        assertEquals(AppSide.NotStarted, signals.current())
         val events = collect(signals)
         start(signals)
         assertNull(events.none())
+        assertEquals(AppSide(foreground = false, transition = 0, backgroundTransition = 0), signals.current())
 
         owner.currentState = Lifecycle.State.STARTED
-        assertEquals(AppEvent.Foreground, events.next())
+        assertEquals(AppEvent.Foreground(1), events.next())
+        assertEquals(AppSide(foreground = true, transition = 1, backgroundTransition = 0), signals.current())
         owner.currentState = Lifecycle.State.CREATED
-        assertEquals(AppEvent.Background, events.next())
+        assertEquals(AppEvent.Background(2), events.next())
+        assertEquals(AppSide(foreground = false, transition = 2, backgroundTransition = 2), signals.current())
         owner.currentState = Lifecycle.State.RESUMED
-        assertEquals(AppEvent.Foreground, events.next())
+        assertEquals(AppEvent.Foreground(3), events.next())
+        assertEquals(AppSide(foreground = true, transition = 3, backgroundTransition = 2), signals.current())
         owner.currentState = Lifecycle.State.CREATED
-        assertEquals(AppEvent.Background, events.next())
+        assertEquals(AppEvent.Background(4), events.next())
+        assertEquals(AppSide(foreground = false, transition = 4, backgroundTransition = 4), signals.current())
 
         stop(signals)
         owner.currentState = Lifecycle.State.STARTED
         assertNull(events.none())
+        assertEquals(AppSide(foreground = false, transition = 4, backgroundTransition = 4), signals.current())
+    }
+
+    @Test
+    fun theQueryIsNeverOlderThanAnEvent() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+
+        // All three switches happen before any event is looked at.
+        owner.currentState = Lifecycle.State.STARTED
+        owner.currentState = Lifecycle.State.CREATED
+        owner.currentState = Lifecycle.State.STARTED
+        val seen = listOf(events.next(), events.next(), events.next())
+        assertEquals(listOf(AppEvent.Foreground(1), AppEvent.Background(2), AppEvent.Foreground(3)), seen)
+        for (event in seen) {
+            val number = (event as? AppEvent.Foreground)?.transition ?: (event as AppEvent.Background).transition
+            assertTrue("$event against ${signals.current()}", signals.current().transition >= number)
+        }
+        assertEquals(AppSide(foreground = true, transition = 3, backgroundTransition = 2), signals.current())
+        assertNull(events.none())
+    }
+
+    @Test
+    fun repeatedStartAndStopKeepTheNumbers() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+        owner.currentState = Lifecycle.State.STARTED
+        owner.currentState = Lifecycle.State.CREATED
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground(3), listOf(events.next(), events.next(), events.next()).last())
+        val side = AppSide(foreground = true, transition = 3, backgroundTransition = 2)
+        assertEquals(side, signals.current())
+
+        start(signals)
+        assertNull(events.none())
+        assertEquals(side, signals.current())
+        stop(signals)
+        stop(signals)
+        assertNull(events.none())
+        assertEquals(side, signals.current())
+    }
+
+    @Test
+    fun restartingInTheForegroundTakesANewForegroundNumberOnly() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        start(signals)
+        owner.currentState = Lifecycle.State.STARTED
+        owner.currentState = Lifecycle.State.CREATED
+        owner.currentState = Lifecycle.State.STARTED
+        assertEquals(AppEvent.Foreground(3), listOf(events.next(), events.next(), events.next()).last())
+
+        // Stopped in front; the app goes back and comes to the front again unseen.
+        stop(signals)
+        owner.currentState = Lifecycle.State.CREATED
+        owner.currentState = Lifecycle.State.STARTED
+        start(signals)
+        assertEquals(AppEvent.Foreground(4), events.next())
+        assertNull(events.none())
+        assertEquals(AppSide(foreground = true, transition = 4, backgroundTransition = 2), signals.current())
+    }
+
+    /**
+     * When the replayed `ON_START` comes compared with [AppSignals.start] returning, on the main
+     * thread: first start, then a start after stop. The values are logged for the record.
+     */
+    @Test
+    fun theReplayOfAStartOutsideALifecycleCallback() {
+        val owner = TestLifecycleOwner(Lifecycle.State.STARTED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        started += signals
+
+        var first: AppSide? = null
+        instrumentation.runOnMainSync {
+            signals.start()
+            first = signals.current()
+        }
+        Log.i(TAG, "replay right after the first start returned: $first")
+        assertEquals(AppSide(foreground = true, transition = 1, backgroundTransition = 0), first)
+        assertEquals(AppEvent.Foreground(1), events.next())
+
+        stop(signals)
+        var again: AppSide? = null
+        instrumentation.runOnMainSync {
+            signals.start()
+            again = signals.current()
+        }
+        Log.i(TAG, "replay right after the start after stop returned: $again")
+        assertEquals(AppSide(foreground = true, transition = 2, backgroundTransition = 0), again)
+        assertEquals(AppEvent.Foreground(2), events.next())
+        assertNull(events.none())
+    }
+
+    /**
+     * When the replayed `ON_START` comes if [AppSignals.start] is called while the lifecycle is
+     * sending `ON_START` to another observer. The values are logged for the record.
+     */
+    @Test
+    fun theReplayOfAStartInsideALifecycleCallback() {
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(owner.lifecycle, NoNetworks)
+        val events = collect(signals)
+        started += signals
+
+        var inside: AppSide? = null
+        val starter =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) {
+                    signals.start()
+                    inside = signals.current()
+                }
+            }
+        instrumentation.runOnMainSync { owner.lifecycle.addObserver(starter) }
+        owner.currentState = Lifecycle.State.STARTED
+        var after: AppSide? = null
+        instrumentation.runOnMainSync { after = signals.current() }
+        Log.i(TAG, "replay inside a callback: right after start returned $inside, after the dispatch $after")
+
+        assertEquals(AppEvent.Foreground(1), events.next())
+        assertNull(events.none())
+        assertEquals(AppSide(foreground = true, transition = 1, backgroundTransition = 0), after)
+        instrumentation.runOnMainSync { owner.lifecycle.removeObserver(starter) }
     }
 
     @Test
@@ -158,8 +293,9 @@ class AppSignalsTest {
         val signals = AppSignals(owner.lifecycle, NoNetworks)
         val events = collect(signals)
         start(signals)
-        assertEquals(AppEvent.Foreground, events.next())
+        assertEquals(AppEvent.Foreground(1), events.next())
         assertNull(events.none())
+        assertEquals(AppSide(foreground = true, transition = 1, backgroundTransition = 0), signals.current())
     }
 
     @Test
@@ -178,6 +314,8 @@ class AppSignalsTest {
         first as AppEvent.NetworkChanged
         assertEquals(active, first.handle)
         Log.i(TAG, "first network handle=${first.handle} kind=${first.kind}")
+        // A network signal is not a switch.
+        assertEquals(AppSide.NotStarted, signals.current())
 
         stop(signals)
         stop(signals)
@@ -244,7 +382,7 @@ class AppSignalsTest {
         assertEquals(2, source.attempts.size)
         // The lifecycle is already started, so Foreground comes too; the order of the two can vary.
         val seen = listOf(events.next(), events.next())
-        assertTrue("events $seen", AppEvent.Foreground in seen)
+        assertTrue("events $seen", seen.any { it is AppEvent.Foreground })
         assertEquals(systemDefaultNetwork(), seen.filterIsInstance<AppEvent.NetworkChanged>().single().handle)
         stop(signals)
         assertEquals(listOf(source.attempts[1]), source.unregistered)

@@ -190,8 +190,8 @@ class RemoteTastyOverview(
         // late collector took it with the foreground after it); the query then decides the side,
         // so a lost event is made up by the next signal. A network signal changes nothing else: a
         // new network may break the channel, and the code that opened it gives a new one.
-        if (event == AppEvent.Background) toBackground()
-        if (inForeground()) toForeground(readAgain = event == AppEvent.Foreground) else toBackground()
+        if (event is AppEvent.Background) toBackground()
+        if (inForeground()) toForeground(readAgain = event is AppEvent.Foreground) else toBackground()
     }
 
     private fun toBackground() {

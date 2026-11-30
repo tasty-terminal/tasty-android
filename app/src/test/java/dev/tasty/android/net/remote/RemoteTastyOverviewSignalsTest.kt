@@ -57,12 +57,20 @@ class RemoteTastyOverviewSignalsTest {
     /** Sends [event]; a lifecycle event also moves the side the query answers. */
     private fun send(event: AppEvent) {
         when (event) {
-            AppEvent.Background -> foreground.set(false)
-            AppEvent.Foreground -> foreground.set(true)
+            is AppEvent.Background -> foreground.set(false)
+            is AppEvent.Foreground -> foreground.set(true)
             else -> Unit
         }
         check(harness.events.tryEmit(event))
     }
+
+    private var switches = 0L
+
+    /** The next switch to the foreground, numbered as the app signals number it. */
+    private fun nextForeground() = AppEvent.Foreground(++switches)
+
+    /** The next switch to the background, numbered as the app signals number it. */
+    private fun nextBackground() = AppEvent.Background(++switches)
 
     @Test
     fun anAnswerThatComesBackAfterGoingToTheBackgroundIsDropped() {
@@ -72,7 +80,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         held.awaitEntered()
 
-        send(AppEvent.Background)
+        send(nextBackground())
         held.release()
         harness.settle()
 
@@ -89,7 +97,7 @@ class RemoteTastyOverviewSignalsTest {
 
         val release = harness.hold()
         repo.refresh()
-        send(AppEvent.Background)
+        send(nextBackground())
         release()
         harness.settle()
 
@@ -104,12 +112,12 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
         repo.connect(FakeChannel())
         harness.settle()
-        send(AppEvent.Background)
+        send(nextBackground())
         harness.settle()
 
         val release = harness.hold()
-        send(AppEvent.Foreground)
-        send(AppEvent.Background)
+        send(nextForeground())
+        send(nextBackground())
         release()
         harness.settle()
 
@@ -124,7 +132,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(AppEvent.Background)
+        send(nextBackground())
         repo.refresh()
         harness.settle()
 
@@ -142,8 +150,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(first)
         harness.settle()
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         harness.settle()
 
         assertEquals(1, source.asked.get())
@@ -164,12 +172,12 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
 
         // In front, nothing opens it again on its own.
-        send(AppEvent.Foreground)
+        send(nextForeground())
         harness.settle()
         assertEquals(0, source.asked.get())
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         harness.settle()
         assertEquals(1, source.asked.get())
         assertEquals(1, reopened.calls.size)
@@ -184,7 +192,7 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
 
         // Rule 1: the repository collects from the constructor on.
-        send(AppEvent.Background)
+        send(nextBackground())
         val given = FakeChannel()
         repo.connect(given)
         harness.settle()
@@ -192,7 +200,7 @@ class RemoteTastyOverviewSignalsTest {
         assertEquals(1, given.finishes.get())
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
 
-        send(AppEvent.Foreground)
+        send(nextForeground())
         harness.settle()
         assertEquals(1, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
@@ -218,7 +226,7 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(AppEvent.Foreground)
+        send(nextForeground())
         harness.settle()
 
         assertEquals(2, channel.calls.size)
@@ -230,8 +238,8 @@ class RemoteTastyOverviewSignalsTest {
     fun aForegroundWithNothingToReopenAsksNothing() {
         val source = Reopener()
         val repo = repository(source)
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         harness.settle()
         assertEquals(0, source.asked.get())
         assertEquals(OverviewState.Idle, repo.state.value)
@@ -252,10 +260,10 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         harness.settle()
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         check(entered.await(5, TimeUnit.SECONDS))
-        send(AppEvent.Background)
+        send(nextBackground())
         released.countDown()
         harness.settle()
 
@@ -281,7 +289,7 @@ class RemoteTastyOverviewSignalsTest {
 
         // Both signals are taken before the reopen runs.
         val release = harness.hold()
-        sendLate(AppEvent.Background, AppEvent.Foreground)
+        sendLate(nextBackground(), nextForeground())
         assertEquals(0, source.asked.get())
         release()
         harness.settle()
@@ -301,16 +309,16 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
 
         // The reopen and its read finish before the foreground signal of the same return is taken.
-        sendLate(AppEvent.Background)
+        sendLate(nextBackground())
         harness.settle()
         assertEquals(1, reopened.calls.size)
-        sendLate(AppEvent.Foreground)
+        sendLate(nextForeground())
         harness.settle()
         assertEquals(1, source.asked.get())
         assertEquals(1, reopened.calls.size)
 
         // A later foreground signal while the app stays in front reads again.
-        sendLate(AppEvent.Foreground)
+        sendLate(nextForeground())
         harness.settle()
         assertEquals(2, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
@@ -327,7 +335,7 @@ class RemoteTastyOverviewSignalsTest {
 
         // Both signals are taken before the reopen runs.
         val release = harness.hold()
-        sendLate(AppEvent.Background, AppEvent.Foreground)
+        sendLate(nextBackground(), nextForeground())
         assertEquals(0, source.asked.get())
         release()
         harness.settle()
@@ -351,8 +359,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
 
         assertEquals(listOf<OverviewState>(OverviewState.Closed(ClosedCause.InBackground)), seen)
         assertEquals(1, reopened.calls.size)
@@ -382,7 +390,7 @@ class RemoteTastyOverviewSignalsTest {
         val repo = repository(source)
         repo.connect(FakeChannel())
         harness.settle()
-        send(AppEvent.Background)
+        send(nextBackground())
         harness.settle()
 
         foreground.set(true)
@@ -399,8 +407,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(FakeChannel())
         harness.settle()
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         harness.settle()
 
         assertEquals(OverviewState.Closed(ClosedCause.InBackground), repo.state.value)
@@ -434,8 +442,8 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
         repo.close()
 
-        send(AppEvent.Background)
-        send(AppEvent.Foreground)
+        send(nextBackground())
+        send(nextForeground())
         harness.settle()
 
         assertEquals(0, source.asked.get())
@@ -450,8 +458,8 @@ class RemoteTastyOverviewSignalsTest {
         repo.connect(channel)
         harness.settle()
 
-        send(AppEvent.Background)
-        send(AppEvent.Background)
+        send(nextBackground())
+        send(nextBackground())
         repo.close()
         harness.settle()
 
