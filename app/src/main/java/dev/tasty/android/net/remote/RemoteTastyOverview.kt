@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Duration
 
+/** Work numbered under the lock, to start once the lock is released. */
+private typealias Start = () -> Unit
+
 /**
  * Reads the workspaces of one remote Tasty over a request channel and keeps the outcome in
  * [state]. It does not open channels: the code that opens one hands it over with [connect].
@@ -106,6 +109,7 @@ class RemoteTastyOverview(
      */
     fun connect(channel: OverviewChannel) {
         val previous: OverviewChannel?
+        var start: Start? = null
         synchronized(lock) {
             when {
                 closed -> {
@@ -123,20 +127,23 @@ class RemoteTastyOverview(
                     previous = this.channel
                     this.channel = channel
                     remembered = true
-                    readLocked(channel)
+                    start = readLocked(channel)
                     publishLocked(OverviewState.Loading)
                 }
             }
         }
         previous?.let(::finishLater)
+        start?.invoke()
     }
 
     /** Reads the overview again through the current channel. Without one it does nothing. */
     fun refresh() {
-        synchronized(lock) {
-            if (closed || !foreground) return
-            channel?.let(::readLocked)
-        }
+        val start =
+            synchronized(lock) {
+                if (closed || !foreground) return
+                channel?.let(::readLocked)
+            }
+        start?.invoke()
     }
 
     /** Ends the channel and stops following the app signals; the repository does nothing after this. */
@@ -179,40 +186,47 @@ class RemoteTastyOverview(
 
     /** [readAgain]: the signal was [AppEvent.Foreground], which reads again through a channel. */
     private fun toForeground(readAgain: Boolean) {
-        synchronized(lock) {
-            if (closed) return
-            val wasForeground = foreground
-            foreground = true
-            // With a channel already there (the signals were started while in the foreground),
-            // the list is read again through it. Without one, the remote is opened again only when
-            // the app comes back from the background: a channel that ended while the app stayed in
-            // front is given again by the code that opened it.
-            val current = channel
-            if (current != null) {
-                if (readAgain || !wasForeground) readLocked(current)
-            } else if (remembered && !wasForeground) {
-                reopenLocked()
-            }
-        }
-    }
-
-    private fun reopenLocked() {
-        val number = ++generation
-        scope.launch(io) {
-            // Started late: the app went back or something else took its place.
-            if (!isCurrent(number)) return@launch
-            // Null: nothing to reopen or it could not be opened; the state stays closed.
-            val reopened = reopenOrNull() ?: return@launch
-            val late: Boolean
+        val start: Start? =
             synchronized(lock) {
-                late = number != generation
-                if (!late) {
-                    channel = reopened
-                    readLocked(reopened)
-                    publishLocked(OverviewState.Loading)
+                if (closed) return
+                val wasForeground = foreground
+                foreground = true
+                // With a channel already there (the signals were started while in the foreground),
+                // the list is read again through it. Without one, the remote is opened again only
+                // when the app comes back from the background: a channel that ended while the app
+                // stayed in front is given again by the code that opened it.
+                val current = channel
+                when {
+                    current != null && (readAgain || !wasForeground) -> readLocked(current)
+                    current == null && remembered && !wasForeground -> reopenLocked()
+                    else -> null
                 }
             }
-            if (late) finishLater(reopened)
+        start?.invoke()
+    }
+
+    /** Numbers a reopen; it starts when the returned [Start] is called, after the lock is released. */
+    private fun reopenLocked(): Start {
+        val number = ++generation
+        return {
+            scope.launch(io) {
+                // Started late: the app went back or something else took its place.
+                if (!isCurrent(number)) return@launch
+                // Null: nothing to reopen or it could not be opened; the state stays closed.
+                val reopened = reopenOrNull() ?: return@launch
+                var start: Start? = null
+                val late: Boolean
+                synchronized(lock) {
+                    late = number != generation
+                    if (!late) {
+                        channel = reopened
+                        start = readLocked(reopened)
+                        publishLocked(OverviewState.Loading)
+                    }
+                }
+                if (late) finishLater(reopened)
+                start?.invoke()
+            }
         }
     }
 
@@ -229,11 +243,19 @@ class RemoteTastyOverview(
             null
         }
 
-    private fun readLocked(channel: OverviewChannel) {
+    /**
+     * Numbers a read through [channel]; it starts when the returned [Start] is called, after the
+     * lock is released. Work is never launched under the lock: with a dispatcher that runs at once
+     * (`Dispatchers.Unconfined`) it would run there, with the lock held, before the change that
+     * queued it has published its state.
+     */
+    private fun readLocked(channel: OverviewChannel): Start {
         val number = ++generation
-        scope.launch(io) {
-            val next = read(number, channel) ?: return@launch
-            settle(number, channel, next)
+        return {
+            scope.launch(io) {
+                val next = read(number, channel) ?: return@launch
+                settle(number, channel, next)
+            }
         }
     }
 

@@ -2,10 +2,13 @@ package dev.tasty.android.net.remote
 
 import dev.tasty.android.net.AppEvent
 import dev.tasty.android.net.NetworkKind
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,6 +40,7 @@ class RemoteTastyOverviewSignalsTest {
     private fun repository(
         source: OverviewChannelSource = Reopener(),
         inForeground: Boolean = true,
+        io: CoroutineDispatcher = harness.io,
     ): RemoteTastyOverview {
         foreground.set(inForeground)
         return RemoteTastyOverview(
@@ -45,7 +49,7 @@ class RemoteTastyOverviewSignalsTest {
             source = source,
             scope = harness.scope,
             interpreter = FakeInterpreter(),
-            io = harness.io,
+            io = io,
             onAppDefect = { harness.defects += it },
         )
     }
@@ -297,6 +301,28 @@ class RemoteTastyOverviewSignalsTest {
         harness.settle()
 
         assertEquals(1, source.asked.get())
+        assertEquals(1, reopened.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun anImmediateDispatcherReopensAfterTheChangeIsPublished() {
+        val reopened = FakeChannel()
+        lateinit var repo: RemoteTastyOverview
+        val seen = CopyOnWriteArrayList<OverviewState>()
+        val source =
+            OverviewChannelSource {
+                seen += repo.state.value
+                reopened
+            }
+        repo = repository(source, io = Dispatchers.Unconfined)
+        repo.connect(FakeChannel())
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+
+        send(AppEvent.Background)
+        send(AppEvent.Foreground)
+
+        assertEquals(listOf<OverviewState>(OverviewState.Closed(ClosedCause.InBackground)), seen)
         assertEquals(1, reopened.calls.size)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }

@@ -1,11 +1,14 @@
 package dev.tasty.android.net.remote
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The outcome of each answer of a fake channel, read through fake readers. */
@@ -16,14 +19,18 @@ class RemoteTastyOverviewTest {
     @After
     fun tearDown() = harness.close()
 
-    private fun repository(requiredCapabilities: Set<String> = emptySet()) =
+    private fun repository(
+        requiredCapabilities: Set<String> = emptySet(),
+        io: CoroutineDispatcher = harness.io,
+        source: OverviewChannelSource = OverviewChannelSource { null },
+    ): RemoteTastyOverview =
         RemoteTastyOverview(
             events = harness.events,
             inForeground = { true },
-            source = { null },
+            source = source,
             scope = harness.scope,
             interpreter = interpreter,
-            io = harness.io,
+            io = io,
             requiredCapabilities = requiredCapabilities,
             onAppDefect = { harness.defects += it },
         )
@@ -311,6 +318,22 @@ class RemoteTastyOverviewTest {
         assertEquals(0, first.calls.size)
         assertEquals(1, first.finishes.get())
         assertEquals(1, second.calls.size)
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun anImmediateDispatcherReadsAfterTheChangeIsPublished() {
+        // With a dispatcher that runs work at once, the read must still start only after connect
+        // left the lock and published Loading, or Loading would overwrite the list.
+        val repo = repository(io = Dispatchers.Unconfined)
+        val seen = CopyOnWriteArrayList<OverviewState>()
+        val channel =
+            FakeChannel {
+                seen += repo.state.value
+                CallResult.Ok(R3_REPLY)
+            }
+        repo.connect(channel)
+        assertEquals(listOf<OverviewState>(OverviewState.Loading), seen)
         assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
     }
 
