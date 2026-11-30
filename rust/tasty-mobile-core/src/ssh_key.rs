@@ -208,7 +208,7 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let b = [
+        let mut b = [
             chunk[0],
             chunk.get(1).copied().unwrap_or(0),
             chunk.get(2).copied().unwrap_or(0),
@@ -218,8 +218,11 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
         for (i, slot) in quad.iter_mut().enumerate().take(chunk.len() + 1) {
             *slot = BASE64[((n >> (18 - 6 * i)) & 0x3f) as usize];
         }
-        n.zeroize();
         out.extend(quad.iter().map(|&c| char::from(c)));
+        // The scratch values hold the secret too.
+        b.zeroize();
+        n.zeroize();
+        quad.zeroize();
     }
     out
 }
@@ -241,13 +244,18 @@ pub(crate) fn base64_decode(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         }
         let mut n = 0u32;
         for &c in &quad[..4 - pad] {
-            let value = BASE64.iter().position(|&a| a == c)?;
+            let Some(value) = BASE64.iter().position(|&a| a == c) else {
+                // The scratch value holds the secret too, also on this way out.
+                n.zeroize();
+                return None;
+            };
             n = (n << 6) | value as u32;
         }
         n <<= 6 * pad as u32;
-        let bytes = n.to_be_bytes();
+        let mut bytes = n.to_be_bytes();
         out.extend_from_slice(&bytes[1..4 - pad]);
         n.zeroize();
+        bytes.zeroize();
     }
     Some(out)
 }
