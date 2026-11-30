@@ -18,7 +18,9 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use tasty_net_identity::{DeviceId, PeerKeyStore, PeerRef, PinOutcome, StoreError};
+use tasty_net_identity::{
+    DeviceId, DeviceIdParseError, PeerKeyStore, PeerRef, PinOutcome, StoreError,
+};
 
 /// The longest peer name, in bytes.
 const MAX_PEER_LEN: usize = 64;
@@ -50,9 +52,7 @@ impl FilePeerKeyStore {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
         if !valid {
-            return Err(PeerFileError::InvalidPeer {
-                name: name.to_owned(),
-            });
+            return Err(PeerFileError::InvalidPeer { len: name.len() });
         }
         Ok(self.dir.join(format!("{name}.{RECORD_EXT}")))
     }
@@ -109,8 +109,9 @@ fn read_record(path: &Path) -> Result<Option<DeviceId>, PeerFileError> {
 /// Why the file store failed. It travels inside [`StoreError`].
 #[derive(Debug)]
 pub(crate) enum PeerFileError {
-    /// The peer name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
-    InvalidPeer { name: String },
+    /// The peer name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`. Only its length in
+    /// bytes is kept: a refused name can be any text, so it is not repeated in messages.
+    InvalidPeer { len: usize },
     /// The record file does not have the expected format. It was not changed.
     Corrupt { path: PathBuf, reason: String },
     /// A file system call failed.
@@ -137,9 +138,10 @@ impl PeerFileError {
 impl fmt::Display for PeerFileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidPeer { name } => write!(
+            Self::InvalidPeer { len } => write!(
                 f,
-                "peer name {name:?} is not 1 to {MAX_PEER_LEN} of A-Z, a-z, 0-9, _ and -"
+                "the peer name is not 1 to {MAX_PEER_LEN} of A-Z, a-z, 0-9, _ and - \
+                 (it has {len} bytes)"
             ),
             Self::Corrupt { path, reason } => {
                 write!(f, "peer record {} is corrupt: {reason}", path.display())
@@ -172,8 +174,9 @@ impl From<PeerFileError> for StoreError {
 ///
 /// `replace` is called only by `TastyNet::reregister_peer`, the user's re-registration after a
 /// key change; no connection replaces a record. Every error is
-/// [`tasty_net_ffi::PeerStoreError::Failed`] with the file store's message, which names the peer
-/// and the record path but holds no secret (device IDs are public keys).
+/// [`tasty_net_ffi::PeerStoreError::Failed`] with the file store's message. A message names a
+/// peer and its record path only after the name passed the name check; a refused name or device
+/// ID is described by its kind and the accepted format, never repeated, since it can be any text.
 impl tasty_net_ffi::PeerKeyStore for FilePeerKeyStore {
     fn get(&self, peer: String) -> Result<Option<String>, tasty_net_ffi::PeerStoreError> {
         let id = PeerKeyStore::get(self, &PeerRef::new(peer)).map_err(store_failure)?;
@@ -213,11 +216,14 @@ fn store_failure(error: StoreError) -> tasty_net_ffi::PeerStoreError {
     }
 }
 
+/// The device ID in `hex`. A refused one is described by the identity crate's message, which
+/// says what is wrong without repeating the text.
 fn parse_id(hex: &str) -> Result<DeviceId, tasty_net_ffi::PeerStoreError> {
-    hex.parse()
-        .map_err(|e| tasty_net_ffi::PeerStoreError::Failed {
-            reason: format!("device ID {hex:?}: {e}"),
-        })
+    hex.parse().map_err(
+        |e: DeviceIdParseError| tasty_net_ffi::PeerStoreError::Failed {
+            reason: format!("the {e} (it has {} bytes)", hex.len()),
+        },
+    )
 }
 
 /// The peer key store over the record folder `dir`, for `TastyNet`'s setup and for reading
@@ -806,6 +812,44 @@ mod tests {
         let reason = failure_reason(store.get("p2".into()).expect_err("corrupt"));
         assert!(reason.contains("corrupt"), "{reason}");
         assert!(!dir.store_dir().join("p1.id").exists());
+    }
+
+    #[test]
+    fn refused_input_is_not_repeated_in_messages() {
+        let dir = TempDir::new("bindings-no-echo");
+        let store = bindings_store(&dir);
+        let valid = id(1).to_string();
+        // Text a caller could pass by mistake; none of it may come back in a message.
+        let bad_ids = [
+            "secret-5e5e5e5e".to_owned(),
+            valid.to_uppercase(),
+            format!("{}zz", &valid[..62]),
+            "한글".to_owned(),
+        ];
+        for bad in &bad_ids {
+            let pin = store.pin_if_absent("p1".into(), bad.clone()).err();
+            let replace = store.replace("p1".into(), bad.clone()).err();
+            for reason in [pin, replace] {
+                let reason = failure_reason(reason.expect("refused"));
+                assert!(reason.contains("device ID is not"), "{reason}");
+                assert!(!reason.contains(bad.as_str()), "{bad:?}: {reason}");
+            }
+        }
+        let long = "s".repeat(MAX_PEER_LEN + 1);
+        for bad in ["secret/5e5e", "secret.5e5e", " secret", long.as_str()] {
+            let get = store.get(bad.into()).err();
+            let pin = store.pin_if_absent(bad.into(), valid.clone()).err();
+            let replace = store.replace(bad.into(), valid.clone()).err();
+            for reason in [get, pin, replace] {
+                let reason = failure_reason(reason.expect("refused"));
+                assert!(reason.contains("peer name is not"), "{reason}");
+                assert!(!reason.contains(bad), "{bad:?}: {reason}");
+            }
+        }
+        // The file store's own error, which the TOFU check of the identity crate sees, too.
+        let error = file_error(dir.store().get(&peer("secret/5e5e")).expect_err("name"));
+        assert!(!error.to_string().contains("secret"), "{error}");
+        assert!(!dir.store_dir().exists());
     }
 
     #[cfg_attr(
