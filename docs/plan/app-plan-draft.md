@@ -6,7 +6,7 @@
 - 작성일: 2026-11-08
 - 근거: 레포 지침 [`CLAUDE.md`](../../CLAUDE.md)의 "역할" 절, 요청 R-20261108-4
 - 쓰는 방법: 2절 "전제"는 지침에서 이미 정한 것이다. 3절부터는 후보와 선택지이며, 사용자가 고를 때까지 정해지지 않은 상태로 둔다.
-- 조사 기준: 본체 크레이트와 공식 플러그인 정보는 공개 레포 [github.com/zilhak/tasty](https://github.com/zilhak/tasty)의 커밋 `89efb560203f7041959515ebe17dc7f3de2bbcd2`(짧게 `89efb5602`)에서 각 크레이트의 `Cargo.toml`과 `tasty-plugin.toml`을 읽어 확인했다.
+- 조사 기준: 본체 크레이트와 공식 플러그인 정보는 공개 레포 [github.com/tasty-terminal/tasty](https://github.com/tasty-terminal/tasty)의 커밋 `89efb560203f7041959515ebe17dc7f3de2bbcd2`(짧게 `89efb5602`)에서 각 크레이트의 `Cargo.toml`과 `tasty-plugin.toml`을 읽어 확인했다.
 
 ## 2. 전제 (확정)
 
@@ -173,7 +173,7 @@ applicationId·namespace: 골격은 임시 값 `dev.tasty.android`를 쓴다. �
 ## 5. 공유 Rust 크레이트 후보
 
 - **이번 골격에는 UniFFI와 Rust 크레이트를 넣지 않았다.** 아래는 후보일 뿐이며 어느 것을 공유할지 정하지 않았다.
-- 기준: 공개 레포 github.com/zilhak/tasty `89efb5602`의 `crates/*/Cargo.toml`.
+- 기준: 공개 레포 github.com/tasty-terminal/tasty `89efb5602`의 `crates/*/Cargo.toml`.
 
 | 크레이트 | 하는 일 (description 요약) | 공유하는 이유 | 걸림돌 |
 |---|---|---|---|
