@@ -3,10 +3,11 @@
 //! The folder holds `config` and `known_hosts` in the OpenSSH formats and one public key file
 //! `<name>.pub` per wrapped key (the name is the wrapped key's name). The folder is created
 //! private to the app (0700). Preparing the folder creates `config` and `known_hosts` where
-//! they are missing and does not change existing files; it only checks the permissions of the
-//! two. Every write replaces the whole file with a new private file (0600), published with
-//! `secret_file`, so a reader sees the old or the new content, also after a power loss. The
-//! permissions of a `.pub` file are not checked when it is read.
+//! they are missing and does not change existing files; it checks that each of the two is a
+//! regular file, not a link, with the permissions 0600. Every write replaces the whole file
+//! with a new private file (0600), published with `secret_file`, so a reader sees the old or
+//! the new content, also after a power loss. The permissions of a `.pub` file are not checked
+//! when it is read.
 //!
 //! The app does not read `config`: pasted text is stored as it is, and the SSH library checks
 //! and refuses it. No private key is ever written here; private keys are wrapped in the key
