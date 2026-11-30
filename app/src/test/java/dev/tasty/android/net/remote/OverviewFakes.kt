@@ -1,0 +1,154 @@
+package dev.tasty.android.net.remote
+
+import dev.tasty.android.core.RemoteErrorKind
+import dev.tasty.android.core.RemoteSurface
+import dev.tasty.android.core.RemoteWorkspace
+import dev.tasty.android.core.RemoteWorkspaceOverview
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** The reply of the R3 answer's shape: one workspace with two surfaces. */
+const val R3_REPLY = "r3-reply"
+
+/** A reply whose `result` is a JSON array. */
+const val ARRAY_REPLY = "[]"
+
+val R3_OVERVIEW =
+    RemoteWorkspaceOverview(
+        workspaces =
+            listOf(
+                RemoteWorkspace(
+                    id = 1u,
+                    name = "main",
+                    subtitle = "~/src",
+                    busyCount = 1uL,
+                    mirror = false,
+                    wsHolder = null,
+                    surfaces =
+                        listOf(
+                            RemoteSurface(10u, "terminal", "zsh", true, null, null),
+                            RemoteSurface(11u, "explorer", "files", false, 7u, 42uL),
+                        ),
+                ),
+            ),
+        capabilities = listOf("workspace.overview"),
+    )
+
+/**
+ * Stands in for the Rust readers. It knows [R3_REPLY] and the error objects in [errors]; anything
+ * else is malformed, as the real readers say for an array or an unknown text.
+ */
+class FakeInterpreter(
+    private val errors: Map<String, RemoteErrorKind> = ERRORS,
+) : OverviewInterpreter {
+    val parsed = CopyOnWriteArrayList<String>()
+
+    override fun parseOverview(json: String): RemoteWorkspaceOverview? {
+        parsed += json
+        return if (json == R3_REPLY) R3_OVERVIEW else null
+    }
+
+    override fun classifyError(errorJson: String): RemoteErrorKind = errors[errorJson] ?: RemoteErrorKind.Malformed
+
+    companion object {
+        const val NOT_FOUND = """{"code":-32601,"message":"x"}"""
+        const val STRING_CODE = """{"code":"-32601"}"""
+        const val FLOAT_CODE = """{"code":-32601.0}"""
+
+        /** What the real classifier says for these objects (its own tests are in remote_error.rs). */
+        val ERRORS: Map<String, RemoteErrorKind> =
+            mapOf(
+                NOT_FOUND to RemoteErrorKind.MethodNotFound,
+                STRING_CODE to RemoteErrorKind.Other(code = "\"-32601\"", message = null),
+                FLOAT_CODE to RemoteErrorKind.Other(code = "-32601.0", message = null),
+            )
+    }
+}
+
+/** A channel whose calls answer with [answer] (given the call's index from 0). */
+class FakeChannel(
+    private val caps: Set<String> = setOf(RemoteTastyOverview.NET_REQUEST),
+    private val answer: (Int) -> CallResult = { CallResult.Ok(R3_REPLY) },
+) : OverviewChannel {
+    data class Call(
+        val method: String,
+        val paramsJson: String,
+        val timeout: Duration,
+    )
+
+    val calls = CopyOnWriteArrayList<Call>()
+    val finishes = AtomicInteger()
+
+    override fun hasCap(name: String): Boolean = name in caps
+
+    override fun call(
+        method: String,
+        paramsJson: String,
+        timeout: Duration,
+    ): CallResult {
+        val index = calls.size
+        calls += Call(method, paramsJson, timeout)
+        return answer(index)
+    }
+
+    override fun finish() {
+        finishes.incrementAndGet()
+    }
+
+    companion object {
+        fun failing(failure: ChannelFailure) = FakeChannel { CallResult.Failed(failure) }
+    }
+}
+
+/** A call that waits until the test lets it answer. */
+class HeldAnswer(
+    private val result: CallResult,
+) {
+    private val entered = CountDownLatch(1)
+    private val released = CountDownLatch(1)
+
+    fun answer(): CallResult {
+        entered.countDown()
+        check(released.await(5, TimeUnit.SECONDS)) { "the test did not release the call" }
+        return result
+    }
+
+    fun awaitEntered() = check(entered.await(5, TimeUnit.SECONDS)) { "the call did not start" }
+
+    fun release() = released.countDown()
+}
+
+/**
+ * Runs the repository's blocking work on one thread, so [settle] can wait until it has all run.
+ * The repository's own scope is unconfined, so its collector runs on the calling thread.
+ */
+class OverviewHarness : AutoCloseable {
+    private val executor = Executors.newSingleThreadExecutor()
+    val io = executor.asCoroutineDispatcher()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val defects = CopyOnWriteArrayList<String>()
+
+    /** Waits until the work queued on [io], and the work it queued in turn, has run. */
+    fun settle() {
+        repeat(SETTLE_ROUNDS) { executor.submit {}.get(5, TimeUnit.SECONDS) }
+    }
+
+    override fun close() {
+        scope.cancel()
+        executor.shutdownNow()
+    }
+
+    private companion object {
+        // A read queues at most one finish after it, so a few rounds empty the queue.
+        const val SETTLE_ROUNDS = 4
+    }
+}

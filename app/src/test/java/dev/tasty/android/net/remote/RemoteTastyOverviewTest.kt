@@ -1,0 +1,230 @@
+package dev.tasty.android.net.remote
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The outcome of each answer of a fake channel, read through fake readers. */
+class RemoteTastyOverviewTest {
+    private val harness = OverviewHarness()
+    private val interpreter = FakeInterpreter()
+
+    @After
+    fun tearDown() = harness.close()
+
+    private fun repository(requiredCapabilities: Set<String> = emptySet()) =
+        RemoteTastyOverview(
+            scope = harness.scope,
+            interpreter = interpreter,
+            io = harness.io,
+            requiredCapabilities = requiredCapabilities,
+            onAppDefect = { harness.defects += it },
+        )
+
+    /** The state after [channel] was given to a new repository and its read came back. */
+    private fun stateAfterReading(channel: FakeChannel): OverviewState {
+        val repo = repository()
+        repo.connect(channel)
+        harness.settle()
+        return repo.state.value
+    }
+
+    private fun failingWith(failure: ChannelFailure) = stateAfterReading(FakeChannel.failing(failure))
+
+    @Test
+    fun aPeerWithoutRequestsIsNotCalled() {
+        val channel = FakeChannel(caps = setOf("net.other"))
+        assertEquals(OverviewState.RequestsNotOffered, stateAfterReading(channel))
+        assertEquals(0, channel.calls.size)
+    }
+
+    @Test
+    fun theReplyIsListedAsItCame() {
+        val channel = FakeChannel()
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), stateAfterReading(channel))
+        assertEquals(
+            listOf(FakeChannel.Call("workspace.overview", "{}", RemoteTastyOverview.CALL_TIMEOUT)),
+            channel.calls,
+        )
+        assertEquals(listOf(R3_REPLY), interpreter.parsed)
+    }
+
+    @Test
+    fun theStateIsLoadingUntilTheFirstReadComesBack() {
+        val repo = repository()
+        assertEquals(OverviewState.Idle, repo.state.value)
+        val held = HeldAnswer(CallResult.Ok(R3_REPLY))
+        repo.connect(FakeChannel { held.answer() })
+        held.awaitEntered()
+        assertEquals(OverviewState.Loading, repo.state.value)
+        held.release()
+        harness.settle()
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun aMissingMethodIsUnsupported() {
+        assertEquals(OverviewState.Unsupported, failingWith(ChannelFailure.Remote(FakeInterpreter.NOT_FOUND)))
+    }
+
+    @Test
+    fun aStringCodeIsAnOrdinaryRemoteError() {
+        assertEquals(
+            OverviewState.RemoteError(code = "\"-32601\"", message = null),
+            failingWith(ChannelFailure.Remote(FakeInterpreter.STRING_CODE)),
+        )
+    }
+
+    @Test
+    fun aFractionalCodeIsAnOrdinaryRemoteError() {
+        assertEquals(
+            OverviewState.RemoteError(code = "-32601.0", message = null),
+            failingWith(ChannelFailure.Remote(FakeInterpreter.FLOAT_CODE)),
+        )
+    }
+
+    @Test
+    fun aMalformedErrorObjectIsMalformed() {
+        assertEquals(
+            OverviewState.Malformed(MalformedPart.ErrorObject),
+            failingWith(ChannelFailure.Remote("[1]")),
+        )
+    }
+
+    @Test
+    fun aResponseTooLargeIsNotAnEmptyList() {
+        assertEquals(OverviewState.ResponseTooLarge, failingWith(ChannelFailure.ResponseTooLarge))
+    }
+
+    @Test
+    fun aTimeoutKeepsTheChannel() {
+        val repo = repository()
+        val channel =
+            FakeChannel { index ->
+                if (index == 0) CallResult.Failed(ChannelFailure.TimedOut) else CallResult.Ok(R3_REPLY)
+            }
+        repo.connect(channel)
+        harness.settle()
+        assertEquals(OverviewState.TimedOut, repo.state.value)
+        assertEquals(0, channel.finishes.get())
+
+        repo.refresh()
+        harness.settle()
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+        assertEquals(2, channel.calls.size)
+    }
+
+    @Test
+    fun invalidParamsAreAnAppDefect() {
+        assertEquals(OverviewState.InvalidParams, failingWith(ChannelFailure.InvalidParams("expected value")))
+        assertEquals(1, harness.defects.size)
+        // The library's detail text stays out of the record.
+        assertTrue(harness.defects.none { "expected value" in it })
+    }
+
+    @Test
+    fun aMissingDomainCapabilityIsNotUnsupported() {
+        val repo = repository(requiredCapabilities = setOf("attach", "workspace.overview"))
+        repo.connect(FakeChannel())
+        harness.settle()
+        assertEquals(OverviewState.MissingCapabilities(setOf("attach"), R3_OVERVIEW), repo.state.value)
+    }
+
+    @Test
+    fun anArrayReplyIsMalformed() {
+        val channel = FakeChannel { CallResult.Ok(ARRAY_REPLY) }
+        assertEquals(OverviewState.Malformed(MalformedPart.Overview), stateAfterReading(channel))
+    }
+
+    @Test
+    fun aProtocolFailureIsMalformed() {
+        assertEquals(OverviewState.Malformed(MalformedPart.Answer), failingWith(ChannelFailure.Protocol("bad id")))
+    }
+
+    @Test
+    fun anIoFailureIsItsOwnCase() {
+        assertEquals(OverviewState.IoFailed, failingWith(ChannelFailure.Io("broken pipe")))
+    }
+
+    @Test
+    fun anUnknownFailureIsItsOwnCase() {
+        assertEquals(OverviewState.Failed, failingWith(ChannelFailure.Other("new")))
+    }
+
+    @Test
+    fun anEndedChannelIsClosedAndReleased() {
+        for (failure in listOf(ChannelFailure.Closed, ChannelFailure.AlreadyClosed)) {
+            val repo = repository()
+            val channel = FakeChannel.failing(failure)
+            repo.connect(channel)
+            harness.settle()
+            assertEquals(OverviewState.Closed(ClosedCause.ChannelEnded), repo.state.value)
+            assertEquals(1, channel.finishes.get())
+
+            // Nothing is left to call.
+            repo.refresh()
+            harness.settle()
+            assertEquals(1, channel.calls.size)
+        }
+    }
+
+    @Test
+    fun closingFinishesTheChannelOnce() {
+        val repo = repository()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+        repo.close()
+        repo.close()
+        harness.settle()
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun aChannelGivenAfterClosingIsFinishedAndNotCalled() {
+        val repo = repository()
+        repo.close()
+        val channel = FakeChannel()
+        repo.connect(channel)
+        harness.settle()
+        assertEquals(0, channel.calls.size)
+        assertEquals(1, channel.finishes.get())
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+    }
+
+    @Test
+    fun aNewChannelReplacesTheOldOneAndItsLateAnswerIsDropped() {
+        val repo = repository()
+        val held = HeldAnswer(CallResult.Failed(ChannelFailure.TimedOut))
+        val old = FakeChannel { held.answer() }
+        repo.connect(old)
+        held.awaitEntered()
+
+        val new = FakeChannel()
+        repo.connect(new)
+        held.release()
+        harness.settle()
+
+        // The old call's timeout came back after the new channel was given and is dropped.
+        assertEquals(OverviewState.Listed(R3_OVERVIEW), repo.state.value)
+        assertEquals(1, old.finishes.get())
+        assertEquals(1, new.calls.size)
+        assertEquals(0, new.finishes.get())
+    }
+
+    @Test
+    fun anAnswerThatComesBackAfterClosingIsDropped() {
+        val repo = repository()
+        val held = HeldAnswer(CallResult.Ok(R3_REPLY))
+        val channel = FakeChannel { held.answer() }
+        repo.connect(channel)
+        held.awaitEntered()
+        repo.close()
+        held.release()
+        harness.settle()
+        assertEquals(OverviewState.Closed(ClosedCause.RepositoryClosed), repo.state.value)
+        assertEquals(1, channel.finishes.get())
+    }
+}
