@@ -9,7 +9,7 @@
   - tasty-network develop `b103e9073b9e0e33ac5f586d8cb3b3825f54fa1b`(짧게 `b103e90`). 이 문서에서 `@b103e90`을 붙인 인용은 그 커밋의 파일이다.
   - tasty-network의 모바일 설계(`docs/design/mobile.md`)와 SSH 백엔드 설계(`docs/design/ssh-backends.md`)는 develop `558d4c7`(`558d4c72fa9b541046d3bbafa205771b87dd123c`)에 들어갔다. 이 문서는 그 두 문서를 develop `558d4c7`로 인용한다. 그 전의 진행 중 초안(`bcbcfba`, 그 뒤 수정본 `6bad6ff`)을 인용한 곳은 develop 판과 내용이 달라 그대로 남긴 곳이다(그 초안의 기록이다). 이름과 값은 구현 작업에서 바뀔 수 있다.
   - tasty-network 첫 태그 `v0.1.0`(`caed5c0f7be23c93bb7728e952810cb3aa0a80fb`, 짧게 `caed5c0f`). 앱은 develop `db42e78`에서 tasty-network 의존을 이 커밋으로 올렸다. 이 문서에서 `@v0.1.0`이나 `v0.1.0:<경로>`를 붙인 인용은 그 태그의 파일이다. 위 판(`b103e90`, `558d4c7`, `130c5d4`, `36cd2a2`)을 붙인 인용은 그 판의 기록으로 남긴다.
-  - 사용자 작업 브랜치 `work/android-terminal` `4415132f9e35247b98f328d2d5546b302c5dd8d6`(기점 `ab57f98`, 커밋 9개, 공개 원격에는 아직 없다). 로컬 터미널 화면과 Rust 연결 구조가 들어 있다. 사용자 결정 U1에 따라 이 브랜치는 develop `ccc0022`에 반영됐다(원본 커밋 9개를 develop 위로 올린 커밋과 CI 트리거 커밋 `ccc0022`. 올린 커밋이라 sha는 원본과 다르다. develop push CI 성공). 이 문서는 그 구조를 이어 쓴다.
+  - develop `ccc0022`. 로컬 터미널 화면과 Rust 연결 구조가 들어 있다. 사용자 결정 U1에 따라 사용자의 로컬 작업 커밋 9개(기점 `ab57f98`, 공개 원격에 없던 브랜치)를 develop 위로 올린 커밋과 CI 트리거 커밋 `ccc0022`로 반영했다(올린 커밋이라 sha는 원본과 다르다. develop push CI 성공). 이 문서는 그 구조를 이어 쓴다.
 - 쓰는 방법: 각 절은 **정해진 것 / 제안 / 결정 대기**로 나눈다. "정해진 것"은 아래 결정 표나 레포 지침에 출처가 있는 것이다. "제안"은 이 계획이 고른 설계이며 검토와 구현 리뷰에서 바뀔 수 있다. "결정 대기"는 사용자나 다른 레포가 정할 것이다.
 
 ### 결정 표
@@ -20,7 +20,7 @@
 | A1 | 앱을 열면 로컬 터미널 하나, 상단 탭바에 탭 하나, 탭바 오른쪽 위 메뉴 버튼 | 사용자 결정 2026-11-11 |
 | SSH 백엔드 | 모바일 SSH는 tasty-network의 내장(russh) 백엔드를 쓴다. 내장 백엔드는 OpenSSH 설정·키·known_hosts 형식을 같은 뜻으로 읽고, exec 채널과 SFTP도 지원한다 | 같은 요청(2026-11-27)의 "이미 정해진 것" |
 | handshake v2 | v2는 v1 상대를 거절한다. 마이그레이션은 지원하지 않는다. Android attach는 tasty-network로 전환한 데스크톱 Tasty에만 붙고, tasty 전환과 Android attach는 같은 tasty-network 태그를 기준으로 함께 간다 | 같은 요청 |
-| U1 | `work/android-terminal`을 develop 위로 올려 반영한다 | 요청 답 2026-11-27 |
+| U1 | 사용자의 로컬 터미널 작업 브랜치를 develop 위로 올려 반영한다(develop `ccc0022`) | 요청 답 2026-11-27 |
 | U2 | 원격 Tasty는 목록·상태를 먼저 하고, 화면 attach는 다음 단계에서 한다(C) | 같은 답 |
 | U3 | 앱에서 Ed25519 키를 만들어 Android Keystore의 AES 키로 감싸 저장한다. 기존 개인 키 가져오기와 공개키 복사 화면을 둔다. 비밀번호는 저장하지 않고 매번 묻는다(B) | 같은 답 |
 | U4 | 접속 프로필은 앱의 `ssh/config`(OpenSSH 형식, UI 편집과 붙여넣기 가져오기)이고, Tasty 전용 값은 앱 고유 파일에 둔다(A) | 같은 답 |
@@ -46,7 +46,7 @@
   |---|---|---|
   | 화면 | Compose 화면(A1 탭바, 프로필·Explorer·Git·원격 Tasty·연결 상태 화면) | `app/` |
   | 상태 | Kotlin 저장소(repository)와 ViewModel. 막히는 Rust 호출을 화면 스레드 밖에서 부른다 | `app/` |
-  | 생성 바인딩 | UniFFI가 만든 Kotlin. 앱 크레이트의 패키지는 `dev.tasty.android.core`(`work/android-terminal`의 `rust/tasty-mobile-core/uniffi.toml`). Rust 라이브러리는 JNA로 싣는다 | 빌드 산출물(커밋하지 않는다) |
+  | 생성 바인딩 | UniFFI가 만든 Kotlin. 앱 크레이트의 패키지는 `dev.tasty.android.core`(`rust/tasty-mobile-core/uniffi.toml`, develop `ccc0022`부터). Rust 라이브러리는 JNA로 싣는다 | 빌드 산출물(커밋하지 않는다) |
   | 앱 Rust | 앱 cdylib `tasty-mobile-core`. ABI마다 **Rust cdylib 하나**(`libtasty_mobile_core.so`)를 싣는다. JNA는 자기 네이티브 라이브러리를 따로 싣는다 | `rust/tasty-mobile-core` |
   | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(`v0.1.0`의 ffi는 transport(SSH 없음)·p2p·identity·frame에 의존한다. 그 태그의 ffi 의존 그래프에서는 p2p가 늘 링크되어 `TastyNetConfig.p2p`가 없어도 그 rlib과 quinn·rustls·ring이 들어온다. 앱의 `rust/Cargo.lock`에는 아직 `tasty-net-ffi`가 없고 앱 반영은 ③-a다. 내장 SSH는 FFI 2단계 판에서, topology는 토폴로지 바인딩 때 더해진다. `crates/tasty-net-ffi/Cargo.toml`·`docs/design/mobile.md` "크레이트"@v0.1.0, quinn·rustls·ring은 `crates/tasty-net-p2p/Cargo.toml`@v0.1.0 16·17행), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
 
@@ -85,7 +85,7 @@
 
 - 새로 합의한 것: 진행 중 초안 `bcbcfba`의 "바인딩 층"은 `crate-type = ["lib", "cdylib", "staticlib"]`의 `lib`를 "생성과 시험용"으로만 적었다. R1은 다른 cdylib에 rlib으로 링크돼도 동작하는 것(`uniffi::setup_scaffolding!` 네임스페이스 충돌 없음)을 요구로 더한다. 이 요구는 tasty-network ffi 작업에 전달됐고, `v0.1.0`의 `mobile.md` "경계" 표는 `lib`를 앱 cdylib에 rlib으로 링크되는 정식 경로로 적는다("rlib 링크 계약").
 - ②단계의 임시 브리지: b103e90의 `tasty-net-identity`는 UniFFI에 의존하지 않고 UniFFI export가 없다(`crates/tasty-net-identity/Cargo.toml`@b103e90). 그래서 ②에서는 `tasty-mobile-core`가 기기 키 만들기·읽기와 기기 ID 문자열 반환만 자기 export로 감싼다. ③에서 `tasty-net-ffi`가 같은 기능을 내면 이 임시 export를 지우고 ffi 쪽 API로 바꾼다. 두 단계가 같은 키 폴더를 넘겨야 기기 ID가 바뀌지 않는다(5.4). 임시 export는 앱 안에서만 쓰고 다른 Rust 타입을 FFI로 노출하지 않아, 바꿀 때 Kotlin 호출 자리만 고치면 되게 한다.
-- 판을 올릴 때 생성 명령을 다시 본다. tasty-network develop `558d4c7`의 `mobile.md` "크레이트"는 UniFFI 0.33.0의 `uniffi-bindgen`이 라이브러리 모드를 기본으로 하고 `--library` 플래그를 deprecated로 둔다고 적는다. `work/android-terminal`의 `uniffiBindgen` 작업은 `--library`를 넘긴다. `v0.1.0`의 같은 항목은 고정한 0.32.2에서도 입력이 라이브러리 파일이면 라이브러리 모드로 읽고 `--library`가 deprecated라고 적는다(`uniffi` 0.32.2 `src/cli/uniffi_bindgen.rs`). tasty-network의 생성 검사는 `generate --language kotlin --language swift --no-format --out-dir <임시 폴더> <라이브러리>`다. 앱의 인자는 ③에서 그 판의 문서로 다시 본다.
+- 판을 올릴 때 생성 명령을 다시 본다. tasty-network develop `558d4c7`의 `mobile.md` "크레이트"는 UniFFI 0.33.0의 `uniffi-bindgen`이 라이브러리 모드를 기본으로 하고 `--library` 플래그를 deprecated로 둔다고 적는다. develop의 `uniffiBindgen` 작업(`ccc0022`부터, `app/build.gradle.kts`)은 `--library`를 넘긴다. `v0.1.0`의 같은 항목은 고정한 0.32.2에서도 입력이 라이브러리 파일이면 라이브러리 모드로 읽고 `--library`가 deprecated라고 적는다(`uniffi` 0.32.2 `src/cli/uniffi_bindgen.rs`). tasty-network의 생성 검사는 `generate --language kotlin --language swift --no-format --out-dir <임시 폴더> <라이브러리>`다. 앱의 인자는 ③에서 그 판의 문서로 다시 본다.
 - rev를 올리는 단위: tasty-network rev(또는 태그)를 올리는 커밋은 `rust/Cargo.toml`과 `rust/Cargo.lock`을 함께 바꾸고, 그 커밋 하나가 앱 빌드와 생성 Kotlin을 통과해야 한다. tasty 도메인 타입 크레이트(R3 B)가 같은 tasty-network 판을 따로 의존하면 2절 계약 3(같은 rev)이 깨질 수 있으므로, rev를 올릴 때 tasty 쪽 rev도 같은 태그 기준인지 함께 본다. tasty 데스크톱 전환 1단계는 `v0.1.0`을 쓰기로 계획돼 있다(tasty develop `46424b8`의 `Cargo.lock`에는 아직 tasty-network 크레이트가 없다). 새 태그가 생기면 데스크톱과 Android를 같은 태그로 함께 옮긴다(tasty 확인, 2026-11-30).
 
 ### 결정 대기
@@ -95,7 +95,7 @@
 
 ## 4. 빌드 연결
 
-### 정해진 것 (U1, `work/android-terminal`에서 이어 쓰는 구조)
+### 정해진 것 (U1, develop `ccc0022`에 반영된 구조)
 
 - `app/build.gradle.kts`에 `ndkVersion = "30.0.16248370"`.
 - Gradle 작업 `cargoNdkBuild`: `rust/`에서 `cargo ndk -t <abi>... -P 29 -o <출력> build --release --locked -p tasty-mobile-core`를 실행한다. 기본 ABI는 `arm64-v8a`·`x86_64`이고, `-Ptasty.rustAbis=x86_64`처럼 줄일 수 있다. 출력은 `app/build/rust/jniLibs`.
@@ -109,7 +109,7 @@
 
 - `cargoNdkBuild` 입력 보강: 지금 입력(정본: `app/build.gradle.kts`의 `cargoNdkBuild` 등록과 `CargoNdkBuild` 선언)에는 `rust/rust-toolchain.toml`이 없고 NDK 폴더는 `@Internal`이다. 그래서 `rust/rust-toolchain.toml`이나 `ndkVersion`만 바꾸면 작업이 다시 돌지 않는다. 두 값을 입력에 넣는다(툴체인 파일은 입력 파일로, NDK 판은 `@Input` 문자열로).
 - `uniffiBindgen` 입력 보강: 지금 선언한 입력은 첫 ABI의 `.so` 하나다(정본: `UniffiBindgen` 선언). 그래서 `.so` 내용이 같으면 앞 작업이 다시 돌아도 생성을 건너뛰고, 반대로 `uniffi.toml`이나 `uniffi-bindgen` 크레이트(소스·판)만 바뀌어 Kotlin 출력이 달라져야 할 때도 건너뛸 수 있다. 생성기 크레이트 소스, 생성에 쓰는 `uniffi.toml`, `Cargo.lock`, 툴체인 파일을 이 작업의 입력으로도 선언한다. NDK 판이나 ABI 목록은 `.so`를 바꾸는 경로로만 생성에 영향을 준다.
-- APK 패키징 ABI: `tasty.rustAbis`는 cargo-ndk 출력만 줄인다. `work/android-terminal`의 Gradle에는 `abiFilters`가 없고, JNA `5.19.1` AAR에는 `armeabi-v7a`·`x86` 등의 `libjnidispatch.so`도 들어 있다. 그래서 지금 APK에는 Rust `.so`가 없는 ABI 폴더가 생길 수 있다. 64비트 두 ABI 정책을 `defaultConfig.ndk.abiFilters`(또는 같은 뜻의 패키징 설정)에도 적용해 두 네이티브 라이브러리가 ABI마다 짝을 이루게 한다. 한 ABI만 빌드하는 개발용 `-Ptasty.rustAbis`는 패키징 ABI도 같은 값으로 줄인다.
+- APK 패키징 ABI: `tasty.rustAbis`는 cargo-ndk 출력만 줄인다. develop의 Gradle(`ccc0022`부터)에는 `abiFilters`가 없고, JNA `5.19.1` AAR에는 `armeabi-v7a`·`x86` 등의 `libjnidispatch.so`도 들어 있다. 그래서 지금 APK에는 Rust `.so`가 없는 ABI 폴더가 생길 수 있다. 64비트 두 ABI 정책을 `defaultConfig.ndk.abiFilters`(또는 같은 뜻의 패키징 설정)에도 적용해 두 네이티브 라이브러리가 ABI마다 짝을 이루게 한다. 한 ABI만 빌드하는 개발용 `-Ptasty.rustAbis`는 패키징 ABI도 같은 값으로 줄인다.
 - git 의존: tasty-network·tasty rev를 바꾸면 `rust/Cargo.toml`과 `rust/Cargo.lock`이 바뀌므로 지금 입력으로도 다시 돈다. git 의존의 소스는 `CARGO_HOME`의 git 캐시에 받는다. `--locked`는 lock 파일 변경만 막고 네트워크 받기는 막지 않는다. 오프라인 빌드는 목표로 두지 않는다. 캐시가 비어 있으면 받고, 있으면 다시 받지 않는 것이 기대 동작이다.
 - Gradle 빌드 캐시: 두 작업은 `@CacheableTask`가 아니므로 빌드 캐시에 저장되지 않고 최신 여부 확인(up-to-date)만 받는다. `.so` 두 벌은 크고, Rust 쪽은 `rust/target`이 따로 증분을 맡으므로 이대로 둔다. 구성 캐시(`gradle.properties`의 `org.gradle.configuration-cache=true`)와는 지금 구조(`ExecOperations` 주입, provider 연결)가 맞는지 4절 검증 항목으로 본다.
 - 16 KB 페이지: NDK r28 이상은 기본으로 16 KB ELF 정렬을 적용한다. JNA `5.19.1` AAR의 두 대상 ABI `libjnidispatch.so`도 `PT_LOAD` 정렬이 `0x4000`이다(계획 검토 때 확인). 최종 산출물에서는 두 가지를 따로 본다: APK 안 모든 네이티브 라이브러리의 ELF 정렬, 압축하지 않은 `.so` 엔트리의 ZIP 정렬. NDK 기본값은 ZIP 정렬까지 보장하지 않는다.
@@ -291,7 +291,7 @@
 - 다시 읽는 조건: `workspace.overview`는 호출 시점의 원자 응답이고, 요청 채널은 호출마다 응답을 돌려줄 뿐 바뀜을 알리지 않는다. `ConnectionTable` 이벤트도 연결 전이만 알린다. 그래서 1단계는 첫 조회, 사용자의 새로고침, 재연결 뒤, 앱이 앞으로 돌아온 뒤에 다시 읽는다. 링크가 살아 있는 동안의 점유 바뀜을 자동으로 받는 일은 2단계(attach 도메인 메시지) 이후로 둔다.
 - 응답 크기: b103e90의 요청 채널은 직렬화된 응답을 프레임 하나(`MAX_FRAME_LEN`, 1 MiB)로 제한하고, 넘으면 `RequestError::ResponseTooLarge`(원격 응답 코드 `net.response_too_large`)를 돌려준다(`crates/tasty-net-transport/src/request.rs`@b103e90). `workspace.overview`는 워크스페이스와 서피스를 한 응답에 담으므로, 앱은 이 오류를 ffi의 `RequestFailure::ResponseTooLarge`로 받아 "응답이 너무 큼"으로 보이고 빈 목록이나 기능 미지원으로 읽지 않는다. R3의 원자 응답 계약은 바꾸지 않는다.
 - 응답 해석: Kotlin에 JSON 해석 의존을 따로 들이지 않고 `tasty-mobile-core`의 serde 타입으로 해석한다. 앱은 develop `17bf9b5`에서 R3 (B) 크레이트 `tasty-attach-protocol`을 tasty `6e99e0d`로 고정했고, `rust/tasty-mobile-core/src/overview.rs`의 `parse_workspace_overview`가 그 rev가 공개하는 wire 타입 `WorkspaceOverview`·`OverviewWorkspace`·`OverviewSurface`(`crates/tasty-attach-protocol/src/lib.rs`@6e99e0d 15행)로 응답을 해석해 앱 레코드로 넘긴다. 이력: R3 답이 (B)가 `workspace.overview` 응답 타입까지 담는지 적지 않았을 때, 이 계획은 앱 안에 같은 모양의 임시 serde 타입을 두고 (B)나 (A)가 응답 타입을 공개하면 바꾸기로 했다.
-- 2단계(화면 attach): A1 탭바에서 원격 서피스를 탭 하나로 연다. 렌더러는 `work/android-terminal`의 터미널 화면을 다시 쓴다. 이 단계에는 tasty의 mirror 계약(descriptor, snapshot·delta, 리사이즈, 입력 확인. `transport.md` "순서 계약과 채널" O1~O15@b103e90)과 R3 (B)의 도메인 메시지가 필요하다. 2단계의 자세한 계획은 1단계가 끝난 뒤 따로 쓴다.
+- 2단계(화면 attach): A1 탭바에서 원격 서피스를 탭 하나로 연다. 렌더러는 develop의 로컬 터미널 화면(`ccc0022`부터)을 다시 쓴다. 이 단계에는 tasty의 mirror 계약(descriptor, snapshot·delta, 리사이즈, 입력 확인. `transport.md` "순서 계약과 채널" O1~O15@b103e90)과 R3 (B)의 도메인 메시지가 필요하다. 2단계의 자세한 계획은 1단계가 끝난 뒤 따로 쓴다.
 
 결정 대기:
 
@@ -458,7 +458,7 @@ R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdy
 ### 정해진 것
 
 - develop `84278b0`의 CI(`.github/workflows/ci.yml`)는 `ubuntu-latest` 한 잡, `timeout-minutes: 30`, SDK 설치(`platforms;android-37.0`, `build-tools;37.0.0`) 뒤 4단계: `spotlessCheck` → `lint` → `test` → `assembleDebug`. 실패하면 `app/build/reports/`를 올린다.
-- `work/android-terminal`의 CI는 그 위에 다음을 더한다(U1로 develop `ccc0022`에 반영됨): SDK 설치에 `ndk;30.0.16248370`, `rust/`에서 `rustup show active-toolchain || rustup toolchain install`과 `cargo install cargo-ndk --version 4.1.2 --locked`, `Swatinem/rust-cache@v2`(`workspaces: rust`), `rust/`에서 `cargo fmt --all --check`·`cargo clippy --workspace --all-targets --locked -- -D warnings`·`cargo test --workspace --locked`, 그 뒤 기존 Gradle 4단계.
+- develop `ccc0022`의 CI는 그 위에 다음을 더했다(U1): SDK 설치에 `ndk;30.0.16248370`, `rust/`에서 `rustup show active-toolchain || rustup toolchain install`과 `cargo install cargo-ndk --version 4.1.2 --locked`, `Swatinem/rust-cache@v2`(`workspaces: rust`), `rust/`에서 `cargo fmt --all --check`·`cargo clippy --workspace --all-targets --locked -- -D warnings`·`cargo test --workspace --locked`, 그 뒤 기존 Gradle 4단계.
 - 생성된 UniFFI Kotlin은 커밋하지 않는다. `app/build/` 아래에 생기고 `.gitignore`의 `build/`에 들어간다. `spotlessCheck`도 `**/build/**`를 빼고 본다(루트 `build.gradle.kts`).
 - CI의 push 대상 브랜치를 git-flow에 맞추는 일은 U1 반영에서 했다(`ccc0022`: `develop`·`release`·`main`의 push와 그 브랜치로 가는 pull request에서 CI를 돈다).
 - 고지(U10): 앱 안에 한 장짜리 고지 화면을 두고, 같은 고지 파일을 릴리스에도 붙인다. 고지 파일은 `scripts/notices.sh generate`가 만들어 레포 루트 `THIRD_PARTY_NOTICES.txt`로 커밋하고, CI가 `cargo deny` 뒤 `scripts/notices.sh check`로 다시 만들어 최신 여부를 확인한다(아래 제안의 "확인"). 고지 화면은 로고 메뉴 → About → Open source licenses로 열고, 고지 첫 항목은 앱 자신의 MIT(레포 루트 `LICENSE`)다.
@@ -488,7 +488,7 @@ R1에서 함께 요구한 것(전달됨): `tasty-net-ffi`가 `lib`로 다른 cdy
 | 단계 | 내용 | 선행(레포·사용자 결정) |
 |---|---|---|
 | ① 원격 빌드 칸 | Android 빌드와 에뮬레이터 시험을 도는 원격 Windows 빌드 칸 | 없음 |
-| ①′ 터미널 브랜치 반영 | `work/android-terminal`을 develop 위로 올리고 CI 4단계와 Rust 검사를 돌려 반영한다. develop `ccc0022`에 반영됐다(develop push CI 성공) | ①, U1 |
+| ①′ 터미널 브랜치 반영 | 사용자의 로컬 터미널 작업 브랜치를 develop 위로 올리고 CI 4단계와 Rust 검사를 돌려 반영한다. develop `ccc0022`에 반영됐다(develop push CI 성공) | ①, U1 |
 | ② Rust 연결 기반 | tasty-network develop rev 고정(`36cd2a29adeb33e0b8383767db74ec233c07535c`, 처음에는 `130c5d4`). 앱 cdylib의 임시 export(3절)로 `noBackupFilesDir/net/` 아래 최종 키 폴더(5.4)에 기기 키를 만들고 읽고 기기 ID를 돌려준다. 두 ABI `.so`와 생성 Kotlin. develop `9a724fe`에 반영됐다(기기 키 만들기·다시 읽기·동시 생성·덮어쓰지 않음 시험이 API 29·37 에뮬레이터에서 통과. 이 시험들은 생성자에 시험용 폴더를 넘긴다). 그때 앱 키 폴더(`forApp`)는 `filesDir/tasty-net`이었고, 뒤 수정에서 이 계획대로 `noBackupFilesDir/net`으로 바꿨다. 그 경로를 쓰는 `forApp` 기기 시험도 API 29·37에서 통과했다 | ①′, 이 계획의 검증. b103e90의 transport는 시스템 ssh 크레이트에 늘 의존하므로 이 단계는 identity만 의존한다. 이미 있는 증거(b103e90 크레이트의 `aarch64-linux-android` `cargo check`)와 이 단계가 새로 내야 할 증거(두 ABI에서 API 29로 앱 링크, 기기·에뮬레이터 위 실행)를 나눈다 |
 | ②′ 고지 파일과 고지 화면 | 7절 고지(U10). `cargo deny`, 고지 파일 생성과 CI의 최신 여부 확인, 앱 안 한 장짜리 고지 화면. ②′는 파일·화면·CI 확인까지이고, 같은 파일의 릴리스 첨부는 릴리스 작업이 생길 때 한다(배포 경로 기획 4.9는 아직 열려 있다) | ②. 늦어도 첫 배포 전. ③·④보다 먼저 두는 까닭: 앱은 지금도 UniFFI 런타임·JNA·`tasty-terminal`·`tasty-net-identity`를 싣고, ③-a가 tasty-network ffi 의존(p2p의 quinn·rustls·`ring` 등)을, ③-b가 내장 SSH 의존(russh 등)을 더한다. 파일·화면·CI 확인은 develop에 반영됐다(`b57c7b9` 고지 파일, `328ea07` 고지 화면, 위 7절 "확인"). 생성과 CI 확인이 먼저 있으면 그 뒤 단계가 더하는 의존이 고지와 허용 목록 검사에 바로 걸린다 |
 | ③ ffi로 교체 | 둘로 나눈다. ③-a(`v0.1.0`으로 할 수 있는 것): `tasty-net-ffi`를 rlib으로 링크하고(크레이트 루트의 `use tasty_net_ffi as _;`, 2절 "심벌 보존"), 앱의 UniFFI 크레이트와 생성기를 `=0.32.2`로 맞추고, ②의 임시 export를 지우고 `TastyNet`으로 바꾸고(②와 같은 키 폴더를 넘겨 기기 ID 유지), 앱의 `PeerKeyStore`(5.4)를 `TastyNet::new`에 넘기고, 고지 파일과 의존 쪽 검사를 늘어난 의존으로 다시 맞춘다. ③-b(FFI 2단계 태그, 3절 "결정 대기"): SSH 입구(`ssh_home`·`ssh_dir`, `SshPrompt`, 대상·메모리 키, `open_ssh_attach`·`open_ssh_request`, exec·SFTP 읽기·SSH 세션 목록)와 지역망 판정 콜백이 들어온 태그가 나오면 rev를 올리고 앱 작업을 진행한다. 쓰기(#5)와 PTY 셸(#16)의 바인딩은 ④′와 ⑤-3이 각각 기다린다. 데스크톱과 같은 태그 sha는 ③-b 착수의 조건이 아니라 ⑤-1 실제 연동의 조건이다(3절 "rev를 올리는 단위"의 함께 옮기는 원칙은 그대로). 반영 sha는 각 단계가 끝날 때 적는다. `v0.1.0`의 ffi(`crates/tasty-net-ffi`@v0.1.0): UniFFI `=0.32.2`(기본 feature 끔), 네임스페이스 `tasty_net`, Kotlin 패키지 `uniffi.tasty_net`, `cdylib_name` 없음, `crate-type = ["lib", "cdylib", "staticlib"]`, 의존 `tasty-net-transport`(`default-features = false`, SSH 없음)·`tasty-net-p2p`·`tasty-net-identity`·`tasty-net-frame`. 1단계 표면(`docs/design/mobile.md` "바인딩 API (1단계)"@v0.1.0): `TastyNet`(키 폴더의 기기 키, `device_id`, 연결 목록, `events`, `settings`, `reregister_peer`, `shutdown`), `EventStream::next(timeout)`, P2P 경로의 `open_attach`·`open_request` → `AttachLink`·`FrameChannel`·`BulkChannel`·`RequestChannel`, 앱이 구현하는 `PeerKeyStore`, 오류 `HandshakeFailure`·`RequestFailure`·`ChannelFailure`·`SetupFailure`. SSH 경로·`SshPrompt`·지역망 콜백·`app_event`는 같은 문서 "바인딩 API 초안 (구현하지 않음)"에 이름과 모양만 있다 | ③-a: `v0.1.0`으로 풀렸다(transport ssh feature 분리, ffi 크레이트, UniFFI 판 고정, p2p 크레이트의 반영). ③-b: tasty-network FFI 2단계 태그(③-b가 쓰는 입구 #1~#4·#6·#6b·#14가 든 태그. 내장 SSH(exec·SFTP 읽기)와 ssh-config 이식이 FFI로 노출된 판, tasty-network 내장 SSH 작업 뒤, 3절 "결정 대기"). `v0.1.0`의 `tasty-net-ssh`에는 내장 백엔드(`embedded-ssh` feature, 기본 꺼짐)와 exec가 있으나 ffi가 의존하지 않는다 |
