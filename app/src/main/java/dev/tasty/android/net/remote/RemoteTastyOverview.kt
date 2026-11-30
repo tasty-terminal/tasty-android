@@ -46,19 +46,13 @@ private typealias Start = () -> Unit
  *    or a query that says foreground at a network signal) and that started a reopen or a read, the
  *    first [AppEvent.Foreground] after it reads nothing more. A [AppEvent.Foreground] while the app
  *    stays in front reads again. An event does not say which switch it belongs to, so two orders
- *    are known limits and are not prevented. First, if the [AppEvent.Foreground] of such a return
- *    and the [AppEvent.Background] after it are both lost from the buffer (two events in a row),
- *    the [AppEvent.Foreground] of the next return only clears the mark and reads nothing. The list
- *    is read again only by a [refresh] while there is a channel, by going to the background, or
- *    by the next [AppEvent.Foreground] while the app stays in front; a network signal while the
- *    app is in front neither reads nor clears the mark. Second, an [AppEvent.Background] that the
- *    query already took into account but that is handled late (for example two network signals,
- *    then the background and the foreground, with only the first signal handled while the app was
- *    behind) opens the channel once more for the same return. If the earlier read has already
- *    given its result, the late background ends that channel and gives [OverviewState.Closed]
- *    ([ClosedCause.InBackground]), then the new channel gives [OverviewState.Loading] and is read:
- *    one more reopen and one more end, and at most one more request. If the earlier work has not
- *    run yet, the numbers of rule 4 drop it and no request is added.
+ *    are known limits and are not prevented. If the [AppEvent.Foreground] of a return and the
+ *    [AppEvent.Background] after it are both lost from the buffer, the next return may not read
+ *    the list again, and the earlier list stays until a later read (a [refresh], or one that a
+ *    later signal starts). If an [AppEvent.Background] that the query already took into account
+ *    is handled late, the same return may open the channel once more; at most one more request is
+ *    sent, and the numbers of rule 4 drop the earlier result. No test pins these orders; the exact
+ *    paths are in the code of `onAppEvent`, `toForeground` and `toBackground`.
  * 3. While the app is in the background no request is sent. Going to the background (a received
  *    [AppEvent.Background], or a query that says background) ends the channel with
  *    [OverviewChannel.finish] (not left to the garbage collector) and keeps its remote to open
@@ -229,9 +223,8 @@ class RemoteTastyOverview(
                 // stayed in front is given again by the code that opened it.
                 val current = channel
                 val returned = !wasForeground
-                // First branch: a return already queued its reopen or read, and this is the first
-                // foreground event after it: mostly the one that came with that return, but after
-                // two lost events (rule 2) the one of a later return.
+                // First branch: this return, or after two lost events a later one, already queued
+                // its reopen or read; this foreground event reads nothing more.
                 val started =
                     when {
                         !returned && readAgain && returnRead -> null
