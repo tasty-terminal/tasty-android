@@ -50,10 +50,10 @@ private typealias Start = () -> Unit
  *    the switch to the background. Going to the background (a query that says background with a
  *    newer number) ends the channel with [OverviewChannel.finish] (not left to the garbage
  *    collector) and keeps its remote to open again; a channel given then is ended at once, and
- *    [refresh] does nothing. The same holds when the query says foreground again but the app went
- *    to the background since the switch applied last: the channel used before that is ended too.
- *    Coming back asks [source] for a new channel to the same remote and reads the list through it,
- *    once per return (rule 2).
+ *    [refresh] does nothing. A channel used before a switch to the background is ended also when
+ *    the query already says foreground again by the time that switch is applied. Coming back asks
+ *    [source] for a new channel to the same remote and reads the list through it, once per return
+ *    (rule 2).
  * 4. Every read and every reopen gets a number, and a new read, a new channel, going to the
  *    background or [close] takes the next one. A result whose number is no longer the current one
  *    is dropped, so an answer that comes back after its channel was replaced or ended never

@@ -191,7 +191,7 @@ class AppSignals internal constructor(
                 callback = null
                 throw e
             }
-            // Stopped in the foreground and in the background by now: the lifecycle replays no
+            // Stopped while in the foreground and now in the background: the lifecycle replays no
             // ON_STOP, so the switch missed while stopped is sent here.
             if (side.foreground && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 switchTo(foreground = false)
