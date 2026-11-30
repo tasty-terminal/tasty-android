@@ -139,15 +139,19 @@ license = "WTFPL"
 path = "LICENSE"
 checksum = "cb48c148fb5c4903aac7905101492a3fb5acc252b98f0cceb8137dfcfa2f5956"
 
-# Use the license files only, as for terminfo; without this the license headers of 23 source files
-# are added too. LICENSE says which file covers which code: LICENSE-other-bits (ISC) the new code
-# of ring, LICENSE-BoringSSL (Apache-2.0, with the older OpenSSL and ISC texts) the code taken from
-# BoringSSL.
+# ring: its license files, the license files inside its sources, and the license headers of its
+# sources, so that every copyright holder and permission notice of the code linked into the app is
+# kept. Without this cargo-about takes the headers of 23 source files and none of the files below.
+# LICENSE says which file covers which code: LICENSE-other-bits (ISC) the new code of ring,
+# LICENSE-BoringSSL (Apache-2.0, with the older OpenSSL and ISC texts) the code taken from BoringSSL,
+# src/polyfill/once_cell/ the code taken from once_cell. It names both licenses, so it is listed
+# once, under ISC.
 [ring.clarify]
 license = "Apache-2.0 AND ISC"
 
 [[ring.clarify.files]]
 path = "LICENSE"
+license = "ISC"
 checksum = "b3d734001a94efff3579978d953391aa7115f877657d25eb54037a43875d078a"
 
 [[ring.clarify.files]]
@@ -159,6 +163,165 @@ checksum = "f025ccfb7dfb6bdfedc75ca0f67acc69e6fb4998143d834f7c2f38a29989680f"
 path = "LICENSE-BoringSSL"
 license = "Apache-2.0"
 checksum = "005fc765ddc5115da796cca915baa9557abae13ff35e0a47c47affc56f6c414d"
+
+[[ring.clarify.files]]
+path = "src/polyfill/once_cell/LICENSE-MIT"
+license = "MIT"
+checksum = "6ee2ed6c77710de911761acd5fc1ad1da00f476beb1a7ef27e78c2d1858deafc"
+
+[[ring.clarify.files]]
+path = "src/polyfill/once_cell/LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+
+# Fiat Cryptography code, included by crypto/curve25519/curve25519.c and crypto/fipsmodule/ec/p256.c.
+[[ring.clarify.files]]
+path = "third_party/fiat/LICENSE"
+license = "Apache-2.0"
+checksum = "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+
+# License headers of the sources that build.rs compiles for the two Android ABIs (and the headers
+# they include) and of the Rust sources, for the copyright holders the files above do not name.
+# One header per holder and license, chosen so that their years cover those of every other file.
+[[ring.clarify.files]]
+path = "crypto/poly1305/poly1305.c"
+license = "ISC"
+start = "Copyright (c) 2014, Google Inc."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "ed6813e62aea0e5af661f769415dc44e1d316c37487634181661d9c2ea974391"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/ec/ecp_nistz.h"
+license = "ISC"
+start = "Copyright (c) 2015, Google Inc."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "a4716a1ece644e3e80c2fab29012c567f6c4edb4a5ad8ff0590e42c2c751b34f"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/aes/aes_nohw.c"
+license = "ISC"
+start = "Copyright (c) 2019, Google Inc."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "a3e1cc5cfe20882b769f280a2090cbbee3d33f844901379401b6840f7861f7ae"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/ec/ecp_nistz384.h"
+license = "ISC"
+start = "Copyright (c) 2014, Intel Corporation."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "4e622e20d04fd552b8b528b950c08a8125b0c7f934f20a2a1df75f8273a17773"
+
+[[ring.clarify.files]]
+path = "src/aead/chacha.rs"
+license = "ISC"
+start = "Copyright 2016 Brian Smith."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "abd785ff52ffcb0df97d8bb785f07dc22240312b9246861dbb1302ddb3bc63bb"
+
+[[ring.clarify.files]]
+path = "src/digest/sha1.rs"
+license = "ISC"
+start = "Copyright 2015-2025 Brian Smith."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "904b266ceade273cb7d069f32413e97ced78f7edd46da853f4e72412b5d82f73"
+
+[[ring.clarify.files]]
+path = "src/debug.rs"
+license = "ISC"
+start = "Copyright 2018 Trent Clarke."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "14a67430aef942ebaf72deed89a78834d1725f7c99ebf5cbbad2585a44adeec5"
+
+[[ring.clarify.files]]
+path = "src/limb.rs"
+license = "ISC"
+start = "Copyright 2016 David Judd."
+end = "PERFORMANCE OF THIS SOFTWARE."
+checksum = "b146bcea2f89d2e464f3d9cd13f1126e978c6228539bee216627c6366a05ee17"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/bn/internal.h"
+license = "Apache-2.0"
+start = "Copyright 1995-2016 The OpenSSL Project Authors. All Rights Reserved."
+end = "limitations under the License."
+checksum = "90e00fcafbd6ec9ae400ed6b93ae0590c3a7de026d99e03895f82552ef52dd55"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/aes/asm/ghashv8-armx.pl"
+license = "Apache-2.0"
+start = "Copyright 2014-2020 The OpenSSL Project Authors. All Rights Reserved."
+end = "limitations under the License."
+checksum = "e67677ceb9ff7f85f7ca0787418a691fb9b13c80489d4d4578adf1b84d7c798c"
+
+[[ring.clarify.files]]
+path = "crypto/crypto.c"
+license = "Apache-2.0"
+start = "Copyright 2014 The BoringSSL Authors"
+end = "limitations under the License."
+checksum = "912e225b2fe43be265a74c6bcee5daa5c0058bb674aae1b9a6921753b95d77a5"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/ec/util.h"
+license = "Apache-2.0"
+start = "Copyright 2015 The BoringSSL Authors"
+end = "limitations under the License."
+checksum = "067172870ceee105b8eae3a2109cac8448d2fd9984b95964a60c6042a304f1f8"
+
+[[ring.clarify.files]]
+path = "crypto/curve25519/curve25519.c"
+license = "Apache-2.0"
+start = "Copyright 2020 The BoringSSL Authors"
+end = "limitations under the License."
+checksum = "96d8843347742dece5acfa8f212f008db983c8747b11c5de45a7bb6c96ed9a06"
+
+[[ring.clarify.files]]
+path = "include/ring-core/asm_base.h"
+license = "Apache-2.0"
+start = "Copyright 2023 The BoringSSL Authors"
+end = "limitations under the License."
+checksum = "d4bbeb734ff9b3a06fffe523f6bdc031ba81e574310c0b6f72cbb29d1eb550c1"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/aes/asm/aes-gcm-avx2-x86_64.pl"
+license = "Apache-2.0"
+start = "Copyright 2024 The BoringSSL Authors"
+end = "limitations under the License."
+checksum = "ea7096793bd60e04cb77cb0443cd6f9679b0fc4283227a106cb1ce4c261bb4da"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl"
+license = "Apache-2.0"
+start = "Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved."
+end = "limitations under the License."
+checksum = "e56b038b08e736a2ea40bea1781db545bbccdc343f02060d7441e6585cc64c46"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/ec/p256-nistz-table.h"
+license = "Apache-2.0"
+start = "Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved."
+end = "limitations under the License."
+checksum = "dd2fcaf6e75b3d9f6c230cd981e45339c2dfed48a258a202ae305f460ef218df"
+
+[[ring.clarify.files]]
+path = "crypto/cipher/asm/chacha20_poly1305_x86_64.pl"
+license = "Apache-2.0"
+start = "Copyright (c) 2015, CloudFlare Ltd."
+end = "limitations under the License."
+checksum = "f95e69b07730b4457b07170b64e5eb1805f859af143fafa4098b7b03e35ae3dc"
+
+[[ring.clarify.files]]
+path = "crypto/cipher/asm/chacha20_poly1305_armv8.pl"
+license = "Apache-2.0"
+start = "Copyright (c) 2020, CloudFlare Ltd."
+end = "limitations under the License."
+checksum = "fa80ab64c92a9465fd0dfce307a4cd9902c53635a6305c7b13d59e2e6aaa3a6c"
+
+[[ring.clarify.files]]
+path = "crypto/fipsmodule/aes/asm/aesv8-gcm-armv8.pl"
+license = "Apache-2.0"
+start = "Copyright (c) 2022, ARM Inc."
+end = "limitations under the License."
+checksum = "5da1689bf37250b1830a3fef701d9762f83264aa733fe16bc29cd6ba4dc9f7c7"
 
 # These crates give their MIT text without a copyright line; the copyright statement is in another
 # file of the package, so that file is added. A clarification applies to every version of a crate:
