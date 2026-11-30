@@ -7,9 +7,6 @@ import dev.tasty.android.core.SshKeyException
 import dev.tasty.android.core.makeEd25519Key
 import dev.tasty.android.core.opensshPublicLine
 import java.io.InputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 
 /**
  * The app's SSH user keys: the private key wrapped in [vault] and the public key line in
@@ -206,27 +203,58 @@ class SshKeys(
             if (privateKey.isEmpty()) {
                 throw SshKeyImportException(SshKeyImportException.Kind.Empty, "the key file is empty")
             }
-            val decoder =
-                Charsets.UTF_8
-                    .newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-            try {
-                val chars = decoder.decode(ByteBuffer.wrap(privateKey))
-                // The decoded copy holds the secret too.
-                if (chars.hasArray()) chars.array().fill('\u0000')
-            } catch (e: CharacterCodingException) {
-                throw SshKeyImportException(SshKeyImportException.Kind.NotText, "the key file is not UTF-8 text", e)
+            // Both checks read the bytes in place: a decoded or copied part would be a copy of the
+            // secret that nothing clears.
+            if (!isUtf8(privateKey)) {
+                throw SshKeyImportException(SshKeyImportException.Kind.NotText, "the key file is not UTF-8 text")
             }
             var start = 0
             while (start < privateKey.size && privateKey[start].toInt().toChar() in ASCII_SPACE) start++
-            val head = privateKey.copyOfRange(start, minOf(privateKey.size, start + PUTTY_MAGIC.size))
-            if (head.contentEquals(PUTTY_MAGIC)) {
+            val isPutty =
+                privateKey.size - start >= PUTTY_MAGIC.size &&
+                    PUTTY_MAGIC.indices.all { privateKey[start + it] == PUTTY_MAGIC[it] }
+            if (isPutty) {
                 throw SshKeyImportException(
                     SshKeyImportException.Kind.Unsupported,
                     "PuTTY key files are not supported; convert the key to the OpenSSH format",
                 )
             }
+        }
+
+        /**
+         * Whether [bytes] are well-formed UTF-8 (RFC 3629): no stray continuation byte, no
+         * truncated sequence, no overlong form, no surrogate and nothing above U+10FFFF. Reads
+         * the bytes in place.
+         */
+        internal fun isUtf8(bytes: ByteArray): Boolean {
+            var i = 0
+            while (i < bytes.size) {
+                val lead = bytes[i].toInt() and 0xff
+                if (lead < 0x80) {
+                    i++
+                    continue
+                }
+                // The number of continuation bytes, and the range the second byte must fall in.
+                val (count, low, high) =
+                    when (lead) {
+                        in 0xc2..0xdf -> Triple(1, 0x80, 0xbf)
+                        0xe0 -> Triple(2, 0xa0, 0xbf)
+                        in 0xe1..0xec, 0xee, 0xef -> Triple(2, 0x80, 0xbf)
+                        0xed -> Triple(2, 0x80, 0x9f)
+                        0xf0 -> Triple(3, 0x90, 0xbf)
+                        in 0xf1..0xf3 -> Triple(3, 0x80, 0xbf)
+                        0xf4 -> Triple(3, 0x80, 0x8f)
+                        else -> return false
+                    }
+                if (i + count >= bytes.size) return false
+                for (k in 1..count) {
+                    val next = bytes[i + k].toInt() and 0xff
+                    val (min, max) = if (k == 1) low to high else 0x80 to 0xbf
+                    if (next !in min..max) return false
+                }
+                i += count + 1
+            }
+            return true
         }
 
         /** The SSH keys of this app install: the app's [KeyVault] and [SshFolder]. */

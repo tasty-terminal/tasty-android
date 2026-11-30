@@ -186,6 +186,8 @@ class SshKeysTest {
             listOf(
                 ByteArray(0) to SshKeyImportException.Kind.Empty,
                 byteArrayOf(0x30, -126, 0x01, 0x22) to SshKeyImportException.Kind.NotText,
+                // Valid text first, then a byte that cannot be UTF-8.
+                "-----BEGIN".toByteArray() + byteArrayOf(-1) to SshKeyImportException.Kind.NotText,
                 "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n".toByteArray() to
                     SshKeyImportException.Kind.Unsupported,
                 "\r\n  PuTTY-User-Key-File-2: ssh-rsa\n".toByteArray() to SshKeyImportException.Kind.Unsupported,
