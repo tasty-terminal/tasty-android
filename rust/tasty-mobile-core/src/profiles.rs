@@ -67,6 +67,66 @@ impl TastyDiscovery {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// The values to hand the SSH library's port discovery: each value the profile leaves out
+    /// becomes the Tasty default ([`DEFAULT_REMOTE_PROGRAM`], [`DEFAULT_REMOTE_ARGS`],
+    /// [`DEFAULT_DATA_DIR`], [`DEFAULT_PORT_FILE`], no explicit file); each value it gives is
+    /// kept as it is, an empty argument list and empty arguments included.
+    pub fn resolved(&self) -> ResolvedDiscovery {
+        ResolvedDiscovery {
+            remote_program: self
+                .remote_program
+                .clone()
+                .unwrap_or_else(|| DEFAULT_REMOTE_PROGRAM.to_owned()),
+            remote_args: self.remote_args.clone().unwrap_or_else(|| {
+                DEFAULT_REMOTE_ARGS
+                    .iter()
+                    .map(|arg| (*arg).to_owned())
+                    .collect()
+            }),
+            data_dir: self
+                .data_dir
+                .clone()
+                .unwrap_or_else(|| DEFAULT_DATA_DIR.to_owned()),
+            port_file: self
+                .port_file
+                .clone()
+                .unwrap_or_else(|| DEFAULT_PORT_FILE.to_owned()),
+            explicit_port_file: self.explicit_port_file.clone(),
+        }
+    }
+}
+
+/// The program the remote Tasty answers its port with (`<tasty> port`).
+pub const DEFAULT_REMOTE_PROGRAM: &str = "tasty";
+/// The arguments after [`DEFAULT_REMOTE_PROGRAM`].
+pub const DEFAULT_REMOTE_ARGS: &[&str] = &["port"];
+/// The folder under the remote home that holds the port file of a release build of Tasty. A
+/// debug build uses another folder, which a profile gives in `data_dir`.
+pub const DEFAULT_DATA_DIR: &str = ".tasty";
+/// The port file's name in the data folder.
+pub const DEFAULT_PORT_FILE: &str = "tasty.port";
+
+/// The port discovery of a profile with every value filled in, in the fields of the SSH
+/// library's `PortDiscoveryInput` (the mode is not part of a profile: the app uses `Auto`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ResolvedDiscovery {
+    /// The program the subcommand mode runs.
+    pub remote_program: String,
+    /// The arguments after `remote_program`.
+    pub remote_args: Vec<String>,
+    /// The folder under the remote home that holds the port file.
+    pub data_dir: String,
+    /// The port file's name in `data_dir`.
+    pub port_file: String,
+    /// A remote path to read instead, when the profile gives one.
+    pub explicit_port_file: Option<String>,
+}
+
+/// [`TastyDiscovery::resolved`] for Kotlin.
+#[uniffi::export]
+pub fn tasty_discovery_resolved(discovery: TastyDiscovery) -> ResolvedDiscovery {
+    discovery.resolved()
 }
 
 /// The app's values of one SSH profile.
@@ -306,6 +366,46 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    #[test]
+    fn a_discovery_without_values_gets_the_tasty_defaults() {
+        assert_eq!(
+            TastyDiscovery::default().resolved(),
+            ResolvedDiscovery {
+                remote_program: "tasty".to_owned(),
+                remote_args: vec!["port".to_owned()],
+                data_dir: ".tasty".to_owned(),
+                port_file: "tasty.port".to_owned(),
+                explicit_port_file: None,
+            }
+        );
+    }
+
+    #[test]
+    fn given_values_are_kept_and_only_missing_ones_are_filled() {
+        let given = TastyDiscovery {
+            remote_program: Some("/opt/tasty/bin/tasty".to_owned()),
+            remote_args: Some(vec![String::new(), "port".to_owned()]),
+            data_dir: Some(".tasty-debug".to_owned()),
+            port_file: None,
+            explicit_port_file: Some("/run/tasty.port".to_owned()),
+        };
+        assert_eq!(
+            tasty_discovery_resolved(given),
+            ResolvedDiscovery {
+                remote_program: "/opt/tasty/bin/tasty".to_owned(),
+                remote_args: vec![String::new(), "port".to_owned()],
+                data_dir: ".tasty-debug".to_owned(),
+                port_file: "tasty.port".to_owned(),
+                explicit_port_file: Some("/run/tasty.port".to_owned()),
+            }
+        );
+        let no_args = TastyDiscovery {
+            remote_args: Some(Vec::new()),
+            ..TastyDiscovery::default()
+        };
+        assert_eq!(no_args.resolved().remote_args, Vec::<String>::new());
+    }
 
     /// A fresh test folder, removed on drop. Its `tasty` folder does not exist yet.
     struct TempDir(PathBuf);
