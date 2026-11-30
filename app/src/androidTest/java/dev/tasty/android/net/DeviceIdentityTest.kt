@@ -3,9 +3,11 @@ package dev.tasty.android.net
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -99,6 +101,33 @@ class DeviceIdentityTest {
             assertEquals(first, second)
             // A key already in the expected folder must not hide forApp using another folder.
             assertEquals(DeviceIdentity(appKeyDir).deviceId(), first)
+        } finally {
+            if (!existed) appKeyDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun theNetworkEntryReadsTheDeviceIdOfTheSameFolder() {
+        val made = DeviceIdentity(keyDir).deviceId()
+        val bytes = File(keyDir, "device_key").readBytes()
+        val opened = NetworkEntry.open(keyDir).use { it.net.deviceId() }
+        Log.i(TAG, "same folder: made=$made opened=$opened")
+        assertEquals(made, opened)
+        assertArrayEquals(bytes, File(keyDir, "device_key").readBytes())
+    }
+
+    @Test
+    fun theAppEntryReadsTheDeviceIdOfTheAppKeyFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val appKeyDir = File(context.noBackupFilesDir, "net")
+        // Only remove the folder afterwards when this test made it; a key that was already there stays.
+        val existed = appKeyDir.exists()
+        try {
+            val made = DeviceIdentity.forApp(context).deviceId()
+            val entry = runBlocking { NetworkEntry.forApp(context) }
+            Log.i(TAG, "app folder: existed=$existed made=$made entry=${entry.net.deviceId()}")
+            assertEquals(made, entry.net.deviceId())
+            assertSame(entry, runBlocking { NetworkEntry.forApp(context) })
         } finally {
             if (!existed) appKeyDir.deleteRecursively()
         }
