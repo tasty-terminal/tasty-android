@@ -47,7 +47,7 @@
   | 화면 | Compose 화면(A1 탭바, 프로필·Explorer·Git·원격 Tasty·연결 상태 화면) | `app/` |
   | 상태 | Kotlin 저장소(repository)와 ViewModel. 막히는 Rust 호출을 화면 스레드 밖에서 부른다 | `app/` |
   | 생성 바인딩 | UniFFI가 만든 Kotlin. 앱 크레이트의 패키지는 `dev.tasty.android.core`(`rust/tasty-mobile-core/uniffi.toml`, develop `ccc0022`부터). Rust 라이브러리는 JNA로 싣는다 | 빌드 산출물(커밋하지 않는다) |
-  | 앱 Rust | 앱 cdylib `tasty-mobile-core`. ABI마다 **Rust cdylib 하나**(`libtasty_mobile_core.so`)를 싣는다. JNA는 자기 네이티브 라이브러리를 따로 싣는다 | `rust/tasty-mobile-core` |
+  | 앱 Rust | 앱 cdylib `tasty-mobile-core`. ABI마다 **Rust cdylib 하나**(`libtasty_mobile_core.so`)를 싣는다(`tasty-net-ffi`의 cdylib 사본은 빌드에서 걸러 싣지 않는다, 4절). JNA는 자기 네이티브 라이브러리를 따로 싣는다 | `rust/tasty-mobile-core` |
   | 공유 Rust | rlib으로 링크하는 크레이트: `tasty-terminal`(로컬 터미널), `tasty-net-ffi`와 그 아래 tasty-network 코어(`v0.1.0`의 ffi는 transport(SSH 없음)·p2p·identity·frame에 의존한다. 그 태그의 ffi 의존 그래프에서는 p2p가 늘 링크되어 `TastyNetConfig.p2p`가 없어도 그 rlib과 quinn·rustls·ring이 들어온다. 앱은 develop `10f424e`에서 `tasty-net-ffi`를 `tasty-net-identity`와 같은 rev(`caed5c0f`)로 링크했다(`rust/Cargo.toml` 20~25행, 8절 ③의 ffi 링크). 내장 SSH는 FFI 2단계 판에서, topology는 토폴로지 바인딩 때 더해진다. `crates/tasty-net-ffi/Cargo.toml`·`docs/design/mobile.md` "크레이트"@v0.1.0, quinn·rustls·ring은 `crates/tasty-net-p2p/Cargo.toml`@v0.1.0 16·17행), R3 (B)의 tasty 도메인 타입 크레이트 | 다른 레포, git 의존 |
 
 - 한 cdylib으로 묶는 근거: UniFFI 라이브러리 모드는 한 cdylib에 링크된 UniFFI 크레이트 전부의 바인딩을 한 번에 만든다. 그래서 앱 export와 tasty-network export를 `.so` 하나에서 함께 생성하고 부를 수 있다. Rust 표준 라이브러리와 전역 상태도 한 벌만 실린다. (런타임이 두 벌 실린다는 근거는 쓰지 않는다. `tasty-terminal`@`e1e705bc`는 tokio에 의존하지 않는다.)
@@ -98,7 +98,7 @@
 ### 정해진 것 (U1, develop `ccc0022`에 반영된 구조)
 
 - `app/build.gradle.kts`에 `ndkVersion = "30.0.16248370"`.
-- Gradle 작업 `cargoNdkBuild`: `rust/`에서 `cargo ndk -t <abi>... -P 29 -o <출력> build --release --locked -p tasty-mobile-core`를 실행한다. 기본 ABI는 `arm64-v8a`·`x86_64`이고, `-Ptasty.rustAbis=x86_64`처럼 줄일 수 있다. 출력은 `app/build/rust/jniLibs`.
+- Gradle 작업 `cargoNdkBuild`: `rust/`에서 `cargo ndk -t <abi>... -P 29 -o <출력> build --release --locked -p tasty-mobile-core`를 실행한다. 기본 ABI는 `arm64-v8a`·`x86_64`이고, `-Ptasty.rustAbis=x86_64`처럼 줄일 수 있다. 출력은 `app/build/rust/jniLibs`. develop `baa901f`부터는 `-o`에 작업의 임시 폴더를 주고 ABI마다 `libtasty_mobile_core.so`만 출력 폴더로 복사하며, 그 파일이 없으면 실패한다(`d2dcb92`부터 복사 뒤 임시 폴더를 지운다. `app/build.gradle.kts` 84~111행, 파일 이름은 `CargoNdkBuild.LIBRARY` 하나이고 `uniffiBindgen` 입력도 그 이름을 쓴다). 까닭: `tasty-net-ffi`의 `crate-type`에 `cdylib`이 있어(`crates/tasty-net-ffi/Cargo.toml`@v0.1.0) 앱이 rlib으로 링크해도 cargo가 그 크레이트의 `libtasty_net_ffi-<해시>.so`를 따로 만들고, cargo-ndk가 `-o` 폴더로 그 파일까지 복사해 APK에 실렸다(거르기 전 APK의 그 파일 arm64 3,918,712 B, x86_64 4,459,872 B). 생성 Kotlin 두 파일은 모두 `tasty_mobile_core`만 싣으므로(2절 "확인할 것") 그 사본은 쓰이지 않았다.
 - Gradle 작업 `uniffiBindgen`: 첫 ABI의 `libtasty_mobile_core.so`로 `cargo run --release --locked -q -p uniffi-bindgen -- generate --library <so> --language kotlin --no-format --out-dir <출력>`을 실행한다(`--library`는 develop `b152ce6`에서 뺐다, 3절). 출력은 `app/build/generated/source/uniffi`. bindgen은 workspace 안의 `uniffi-bindgen` 크레이트라 따로 설치하지 않는다.
 - `androidComponents.onVariants`가 두 출력을 각 변형의 `jniLibs`와 `kotlin` 생성 폴더로 연결한다(`addGeneratedSourceDirectory`).
 - JNA는 `aar` 형식으로 의존한다(`libs.versions.toml` `jna = "5.19.1"`).
