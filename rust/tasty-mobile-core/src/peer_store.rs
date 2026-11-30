@@ -846,6 +846,22 @@ mod tests {
                 assert!(!reason.contains(bad), "{bad:?}: {reason}");
             }
         }
+        // The user's re-registration through the bindings refuses the same text the same way.
+        let net = bindings(&dir.0.join("key"), &store);
+        let cases = [
+            ("p1", "secret-5e5e5e5e", "secret-5e5e5e5e"),
+            ("p1", bad_ids[1].as_str(), bad_ids[1].as_str()),
+            ("secret/5e5e", valid.as_str(), "secret/5e5e"),
+            (long.as_str(), valid.as_str(), long.as_str()),
+        ];
+        for (peer, device_id, bad) in cases {
+            let error = net.reregister_peer(peer.into(), device_id.into());
+            let reason = failure_reason(error.expect_err("refused"));
+            assert!(
+                !reason.is_empty() && !reason.contains(bad),
+                "{bad:?}: {reason}"
+            );
+        }
         // The file store's own error, which the TOFU check of the identity crate sees, too.
         let error = file_error(dir.store().get(&peer("secret/5e5e")).expect_err("name"));
         assert!(!error.to_string().contains("secret"), "{error}");
