@@ -396,8 +396,9 @@ class RemoteTastyOverview(
      * here. A state collector that resumes on this thread inside [publishLocked] can call back in
      * (refresh, close) while the outer call still holds the lock; work started there is only
      * queued, still under that lock. The outer call, or any other call that empties the queue
-     * after it, runs it outside the lock. Adding work holds the lock and so does taking it from
-     * the queue; running it never does.
+     * once the outer call has released the lock (which may be before the outer call returns), runs
+     * it outside the lock. Adding work holds the lock and so does taking it from the queue;
+     * running it never does.
      */
     private fun runUnlocked(work: Start? = null) {
         if (Thread.holdsLock(lock)) {
