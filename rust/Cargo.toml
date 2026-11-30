@@ -8,7 +8,10 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-uniffi = "0.32"
+# The exact UniFFI version of tasty-net-ffi: every UniFFI crate in the app library and the
+# generator must use the same one. Without default features, so cargo_metadata (which runs cargo
+# as a child process) stays out of the app graph; uniffi-bindgen turns it on for itself.
+uniffi = { version = "=0.32.2", default-features = false }
 # Shared with the desktop app. Pinned to a pushed commit of github.com/zilhak/tasty;
 # bump the rev on purpose and keep Cargo.lock in step.
 tasty-terminal = { git = "https://github.com/zilhak/tasty", rev = "e1e705bc49486612b39b38c7b3f91c4eba6ca9e9" }
