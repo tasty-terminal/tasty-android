@@ -145,9 +145,10 @@ checksum = "cb48c148fb5c4903aac7905101492a3fb5acc252b98f0cceb8137dfcfa2f5956"
 # LICENSE says which file covers which code: LICENSE-other-bits (ISC) the new code of ring,
 # LICENSE-BoringSSL (Apache-2.0, with the older OpenSSL and ISC texts) the code taken from BoringSSL,
 # src/polyfill/once_cell/ the code taken from once_cell. It names both licenses, so it is listed
-# once, under ISC.
+# once, under ISC. MIT is in the expression for the once_cell text; cargo-about drops a file whose
+# license the expression does not name.
 [ring.clarify]
-license = "Apache-2.0 AND ISC"
+license = "Apache-2.0 AND ISC AND MIT"
 
 [[ring.clarify.files]]
 path = "LICENSE"
