@@ -52,7 +52,8 @@ fun interface LocalNetworkRequester {
     /**
      * Starts the request of [generation]. It returns at once; throwing ends the waits of that
      * request with no, also after an answer it gave. The gate calls it with its lock held, so it
-     * must not wait for another thread that uses the gate; calling
+     * must not wait for another thread that uses the gate, and it does not call [SshConnections]:
+     * the connections end a turn at the gate in their own lock. Calling
      * [LocalNetworkGate.onRequestResult] from it is fine.
      */
     @MainThread
