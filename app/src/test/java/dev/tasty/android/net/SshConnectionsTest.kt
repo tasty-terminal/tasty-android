@@ -1597,6 +1597,30 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun aReleasedOwnerStaysGoneAfterItsReleaseAndANewEqualOneIsNot() {
+        val first = Named("screen")
+        connections.openSftp(first, "p1").await().opened()
+        connections.release(first)
+        val tokens = backend.tokens.size
+        val opens = log.count { it.startsWith("openSftp") || it.startsWith("openExec") }
+        // After the release returned, on another thread and for another profile: no attempt starts.
+        val later = threads.submit<OpenResult<SftpHandle>> { connections.openSftp(first, "p2").await() }
+        assertEquals(StopReason.OwnerGone, later.result().stop())
+        assertEquals(StopReason.OwnerGone, connections.openExec(first, "p1", "git log", LIMIT).await().stop())
+        assertEquals(StopReason.OwnerGone, connections.prepareTarget(first, "p1").await().stop())
+        assertEquals(opens, log.count { it.startsWith("openSftp") || it.startsWith("openExec") })
+        assertTrue(backend.tokens.drop(tokens).all { it.closes.get() == 1 && it.cancels.get() == 0 })
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertEquals(emptyList<SshNotice>(), first.heard)
+        // A new screen equal to it by value is another owner: it opens and hears.
+        val second = Named("screen")
+        connections.openSftp(second, "p1").await().opened()
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertEquals(listOf<SshNotice>(SshNotice.NetworkMissing), second.heard)
+        assertEquals(emptyList<SshNotice>(), first.heard)
+    }
+
+    @Test
     fun aStoppedAttemptWhoseThreadHasNotEndedCancelsNothingAhead() {
         val inEnsure = CountDownLatch(1)
         val go = CountDownLatch(1)
