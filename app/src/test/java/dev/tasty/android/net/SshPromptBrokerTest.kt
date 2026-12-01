@@ -407,21 +407,27 @@ class SshPromptBrokerTest {
     }
 
     @Test
-    fun aFailingScreenGivesNoAnswerAndThrowsNothing() {
+    fun aScreenThatFailsToShowEndsTheQuestionAtOnceAndThrowsNothing() {
+        val hidden = LinkedBlockingQueue<SshQuestionHandle>()
         broker.attach(
             object : SshQuestionScreen {
                 override fun show(question: SshQuestionHandle): Unit = throw IllegalStateException("screen gone")
 
-                override fun hide(question: SshQuestionHandle) = Unit
+                override fun hide(question: SshQuestionHandle) {
+                    hidden.add(question)
+                }
             },
         )
-        broker.timeout = Duration.ofSeconds(1)
         val release = CountDownLatch(1)
         holdAttempt(release)
-        val answer = later { broker.password("me", "edge") }
-        Thread.sleep(SETTLE_MS)
-        now.addAndGet(Duration.ofSeconds(2).toNanos())
-        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        // The clock does not move: the questions end before their five minutes, one after another.
+        val first = later { broker.password("me", "edge") }
+        val second = later { broker.confirmHostKey(HostKeyQuestionRecord("h", "t", "f")) }
+        assertNull(first.get(WAIT_S, TimeUnit.SECONDS))
+        assertFalse(second.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(0L, now.get())
+        // A question that was never shown is not hidden.
+        assertTrue(hidden.isEmpty())
         release.countDown()
     }
 

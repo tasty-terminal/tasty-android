@@ -402,7 +402,13 @@ class SshPromptBroker(
         val waiting = lock.withLock { shown === entry && entry.answer == null && screen === target }
         if (waiting) {
             entry.onScreen = true
-            target.show(handle)
+            try {
+                target.show(handle)
+            } catch (_: Exception) {
+                // A question the screen cannot show gets no answer now, not at its time.
+                entry.onScreen = false
+                finish(entry, Answer.None)
+            }
         }
     }
 
@@ -440,7 +446,7 @@ class SshPromptBroker(
             try {
                 action()
             } catch (_: Exception) {
-                // A failing screen does not stop the others; its question already has its answer.
+                // A failing hide does not stop the others; a failing show ended its question.
             }
         }
     }
