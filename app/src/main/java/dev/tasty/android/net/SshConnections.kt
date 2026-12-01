@@ -621,7 +621,7 @@ class SshConnections internal constructor(
             onHandOver()
             return OpenResult.Opened(handle)
         }
-        handle.release()
+        handle.releaseOnce()
         return OpenResult.Stopped(late)
     }
 
@@ -712,16 +712,15 @@ class SshConnections internal constructor(
         }
     }
 
-    /** Closes [handle] for [reason] once and takes it out of the table. */
+    /** Closes [handle] for [reason] (or waits for the close under way) and takes it out of the table. */
     internal val table =
         object : HandleTable {
             override fun close(
                 handle: SshHandle,
                 reason: CloseReason,
             ) {
-                if (!handle.markClosing(reason)) return
-                lock.withLock { handles.remove(handle) }
-                handle.release()
+                handle.markClosing(reason)
+                releaseAll(listOf(handle))
             }
         }
 
@@ -754,12 +753,15 @@ class SshConnections internal constructor(
             for (entry in attempts.toList()) if (!entry.held) cancelLocked(entry, reason)
         }
 
-    /** Closes every handle for [reason]; returns the owners that had one. */
+    /**
+     * Closes every handle for [reason], and waits for the closes already under way; returns the
+     * owners whose handles were closed for [reason].
+     */
     @WorkerThread
     internal fun closeAll(reason: CloseReason): Set<SshOwner> {
         val closing = lock.withLock { takeHandlesLocked(reason) { true } }
         releaseAll(closing)
-        return closing.mapTo(LinkedHashSet()) { it.owner }
+        return ownersClosedFor(closing, reason)
     }
 
     /**
@@ -877,7 +879,7 @@ class SshConnections internal constructor(
             }
         try {
             releaseAll(closing)
-            notify(closing, SshNotice.Closed(CloseReason.ProfileRemoved))
+            notify(ownersClosedFor(closing, CloseReason.ProfileRemoved), SshNotice.Closed(CloseReason.ProfileRemoved))
             return save()
         } finally {
             lock.withLock {
@@ -891,30 +893,37 @@ class SshConnections internal constructor(
     /** Whether the profile [id] is being changed; for tests. */
     internal fun isChanging(id: String): Boolean = lock.withLock { id in changing }
 
+    /**
+     * Marks the handles [which] closing for [reason] (a handle closing already keeps its reason)
+     * and returns them; they stay in the table until [releaseAll] released them.
+     */
     private fun takeHandlesLocked(
         reason: CloseReason,
         which: (SshHandle) -> Boolean,
-    ): List<SshHandle> {
-        val taken = handles.filter(which).filter { it.markClosing(reason) }
-        handles.removeAll(taken.toSet())
-        return taken
-    }
+    ): List<SshHandle> = handles.filter(which).onEach { it.markClosing(reason) }
 
+    /** Releases each of [closing] or waits for the closer that releases it, then drops it from the table. */
     private fun releaseAll(closing: List<SshHandle>) {
         for (handle in closing) {
             try {
-                handle.release()
+                handle.releaseOrAwait()
             } catch (_: Throwable) {
                 // The other handles are still closed.
             }
+            lock.withLock { handles.remove(handle) }
         }
     }
 
+    private fun ownersClosedFor(
+        closing: List<SshHandle>,
+        reason: CloseReason,
+    ): Set<SshOwner> = closing.filter { it.closedFor == reason }.mapTo(LinkedHashSet()) { it.owner }
+
     private fun notify(
-        handles: List<SshHandle>,
+        owners: Set<SshOwner>,
         notice: SshNotice,
     ) {
-        for (owner in handles.mapTo(LinkedHashSet()) { it.owner }) {
+        for (owner in owners) {
             try {
                 owner.onNotice(notice)
             } catch (_: Exception) {

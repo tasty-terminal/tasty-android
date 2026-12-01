@@ -8,6 +8,8 @@ import uniffi.tasty_net.SftpEntryRecord
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SftpMetadataRecord
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -113,12 +115,18 @@ sealed interface SftpResult<out T> {
  * One handle in the table of [SshConnections]: its owner, its profile, and its state. The state
  * only moves forward: open, closing, closed. A wrapper looks at it before each call and takes no
  * new call once it is not open.
+ *
+ * Whoever closes it first marks it ([markClosing]); one closer runs the release ([releaseOnce]) and
+ * every other closer waits for that release to end ([awaitReleased]), so a close that returns has
+ * seen the native side ended.
  */
 abstract class SshHandle internal constructor(
     val owner: SshOwner,
     val profileId: String,
 ) {
     private val closing = AtomicReference<CloseReason?>(null)
+    private val releasing = AtomicBoolean(false)
+    private val released = CountDownLatch(1)
 
     /** Why the app closed it, or null while it is open. */
     val closedFor: CloseReason? get() = closing.get()
@@ -126,12 +134,45 @@ abstract class SshHandle internal constructor(
     /** Marks it closing for [reason]; true for the first mark only. */
     internal fun markClosing(reason: CloseReason): Boolean = closing.compareAndSet(null, reason)
 
+    /** Runs [release] if no one ran it yet; true for the caller that ran it. Call after [markClosing]. */
+    @WorkerThread
+    internal fun releaseOnce(): Boolean {
+        if (!releasing.compareAndSet(false, true)) return false
+        try {
+            release()
+        } finally {
+            released.countDown()
+        }
+        return true
+    }
+
+    /** Waits until the release that another closer runs has ended. */
+    @WorkerThread
+    internal fun awaitReleased() {
+        var interrupted = false
+        while (true) {
+            try {
+                released.await()
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+    }
+
+    /** Releases it here, or waits for the closer that does. */
+    @WorkerThread
+    internal fun releaseOrAwait() {
+        if (!releaseOnce()) awaitReleased()
+    }
+
     /**
      * Ends the native side, each step on its own so that one failing close does not skip the
-     * others. Called once, after [markClosing].
+     * others. Run once, through [releaseOnce].
      */
     @WorkerThread
-    internal abstract fun release()
+    protected abstract fun release()
 
     /** Closes it now, as its owner. Calls that run meanwhile return [SftpResult.Closed]. */
     @WorkerThread
@@ -216,7 +257,12 @@ class SftpHandle internal constructor(
         val open = synchronized(readers) { readers.toList().also { readers.clear() } }
         // The session first: a reader's own force close waits for a read under way.
         closeEach({ port.forceClose() })
-        for (reader in open) closeEach({ reader.releaseWithSession() })
+        // A reader its owner is closing meanwhile is released by that owner; this waits for it, so
+        // every reader is closed before the session.
+        for (reader in open) {
+            reader.markClosing(closedFor ?: CloseReason.Owner)
+            closeEach({ reader.releaseOrAwait() })
+        }
         closeEach({ port.close() })
     }
 
@@ -268,21 +314,17 @@ class SftpReaderHandle internal constructor(
 
     /** Closes the file, waiting for a read under way; the session stays. */
     override fun close() {
-        if (!markClosing(CloseReason.Owner)) return
+        markClosing(CloseReason.Owner)
         session.forget(this)
-        release()
-    }
-
-    override fun release() {
-        closeEach({ port.forceClose() }, { port.close() })
+        releaseOrAwait()
     }
 
     /**
-     * Frees the reader after its session was force closed: its own force close would wait for a
-     * read under way, which the session's end has already stopped.
+     * Frees the reader. Once its session is closing, the session's force close stops a read under
+     * way, so the reader's own force close (which would wait for that read) is skipped.
      */
-    internal fun releaseWithSession() {
-        markClosing(session.closedFor ?: CloseReason.Owner)
+    override fun release() {
+        if (session.closedFor == null) closeEach({ port.forceClose() })
         closeEach({ port.close() })
     }
 

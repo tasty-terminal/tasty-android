@@ -55,14 +55,20 @@ class SshConnectionsTest {
     private inner class Reader(
         val name: String,
     ) : ReaderPort {
-        override fun read(maxLen: ULong): ByteArray = ByteArray(0)
+        /** The calls that reached this port, closes not counted. */
+        val calls = AtomicInteger()
+
+        override fun read(maxLen: ULong): ByteArray = ByteArray(0).also { calls.incrementAndGet() }
 
         override fun readAt(
             offset: ULong,
             len: ULong,
-        ): ByteArray = ByteArray(0)
+        ): ByteArray = ByteArray(0).also { calls.incrementAndGet() }
 
-        override fun metadata(): SftpMetadataRecord = throw SftpFailure.NotFound()
+        override fun metadata(): SftpMetadataRecord {
+            calls.incrementAndGet()
+            throw SftpFailure.NotFound()
+        }
 
         override fun forceClose() {
             log += "$name forceClose"
@@ -78,13 +84,22 @@ class SshConnectionsTest {
     ) : SftpPort {
         @Volatile var onList: () -> List<SftpEntryRecord> = { emptyList() }
 
-        @Volatile var onOpenRead: () -> ReaderPort = { Reader("$name.reader") }
+        /** The readers the default [onOpenRead] made. */
+        val readers = CopyOnWriteArrayList<Reader>()
+
+        @Volatile var onOpenRead: () -> ReaderPort = { Reader("$name.reader").also { readers += it } }
 
         @Volatile var failForceClose = false
 
-        override fun canonicalize(path: String): String = "/home/test"
+        /** Runs inside the force close, before it returns. */
+        @Volatile var onForceClose: () -> Unit = {}
 
-        override fun list(path: String): List<SftpEntryRecord> = onList()
+        /** The calls that reached this port, closes not counted. */
+        val calls = AtomicInteger()
+
+        override fun canonicalize(path: String): String = "/home/test".also { calls.incrementAndGet() }
+
+        override fun list(path: String): List<SftpEntryRecord> = onList().also { calls.incrementAndGet() }
 
         override fun stat(path: String): SftpMetadataRecord = throw SftpFailure.NotFound()
 
@@ -103,10 +118,14 @@ class SshConnectionsTest {
             len: ULong,
         ): ByteArray = ByteArray(0)
 
-        override fun openRead(path: String): ReaderPort = onOpenRead()
+        override fun openRead(path: String): ReaderPort {
+            calls.incrementAndGet()
+            return onOpenRead()
+        }
 
         override fun forceClose() {
             log += "$name forceClose"
+            onForceClose()
             if (failForceClose) throw IllegalStateException("force close failed for the test")
         }
 
@@ -120,7 +139,18 @@ class SshConnectionsTest {
     ) : ExecPort {
         val events = LinkedBlockingQueue<ExecEventRecord>()
 
-        override fun next(timeout: Duration?): ExecEventRecord? = events.poll()
+        /** What a read returns; the queued events by default. */
+        @Volatile var onNext: () -> ExecEventRecord? = { events.poll() }
+
+        @Volatile var failForceClose = false
+
+        /** The calls that reached this port, closes not counted. */
+        val calls = AtomicInteger()
+
+        override fun next(timeout: Duration?): ExecEventRecord? {
+            calls.incrementAndGet()
+            return onNext()
+        }
 
         override fun wait(timeout: Duration?): ExitRecord? = null
 
@@ -130,6 +160,7 @@ class SshConnectionsTest {
 
         override fun forceClose() {
             log += "$name forceClose"
+            if (failForceClose) throw IllegalStateException("not closed by the app")
         }
 
         override fun close() {
@@ -926,5 +957,78 @@ class SshConnectionsTest {
         val token = backend.tokens.single()
         assertEquals(0, token.cancels.get())
         assertNull(exec.closedFor)
+    }
+
+    @Test
+    fun aReaderClosedByItsOwnerDuringTheSessionCloseIsClosedOnce() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val reader = (sftp.openRead("/f") as SftpResult.Ok).value
+        val inForceClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.sftps[0].onForceClose = {
+            inForceClose.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        val closing = threads.submit { sftp.close() }
+        assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
+        // The owner closes the reader while the session's close runs.
+        reader.close()
+        go.countDown()
+        closing.get(5, TimeUnit.SECONDS)
+        assertEquals(1, log.count { it == "sftp1.reader close" })
+        assertEquals(0, log.count { it == "sftp1.reader forceClose" })
+        assertTrue(log.indexOf("sftp1.reader close") < log.indexOf("sftp1 close"))
+    }
+
+    @Test
+    fun closeAllWaitsForACloseAnOwnerStarted() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val inForceClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.sftps[0].onForceClose = {
+            inForceClose.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        val closing = threads.submit { sftp.close() }
+        assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
+        val all = threads.submit<Set<SshOwner>> { connections.closeAll(CloseReason.Background) }
+        Thread.sleep(100)
+        assertFalse(all.isDone)
+        go.countDown()
+        // The owner closed it: closeAll waited for that close and names no owner of its own.
+        assertEquals(emptySet<SshOwner>(), all.get(5, TimeUnit.SECONDS))
+        assertTrue(log.contains("sftp1 close"))
+        closing.get(5, TimeUnit.SECONDS)
+        assertEquals(1, log.count { it == "sftp1 close" })
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+    }
+
+    @Test
+    fun aClosingWrapperTakesNoCallWhileItsCloseRuns() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val reader = (sftp.openRead("/f") as SftpResult.Ok).value
+        val exec = connections.openExec(owner, "p2", "git log").await().opened()
+        val sftpPort = backend.sftps[0]
+        val readerPort = sftpPort.readers.single()
+        val execPort = backend.execs[0]
+        val inForceClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        sftpPort.onForceClose = {
+            inForceClose.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        val closing = threads.submit<Set<SshOwner>> { connections.closeAll(CloseReason.NetworkChanged) }
+        assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
+        val sftpCalls = sftpPort.calls.get()
+        val execCalls = execPort.calls.get()
+        assertEquals(SftpResult.Closed(CloseReason.NetworkChanged), sftp.canonicalize("."))
+        assertEquals(SftpResult.Closed(CloseReason.NetworkChanged), sftp.openRead("/g"))
+        assertEquals(SftpResult.Closed(CloseReason.NetworkChanged), reader.read(1u))
+        assertEquals(ExecRead.Closed(CloseReason.NetworkChanged), exec.next(null))
+        assertEquals(sftpCalls, sftpPort.calls.get())
+        assertEquals(execCalls, execPort.calls.get())
+        assertEquals(0, readerPort.calls.get())
+        go.countDown()
+        assertEquals(setOf(owner), closing.get(5, TimeUnit.SECONDS))
     }
 }
