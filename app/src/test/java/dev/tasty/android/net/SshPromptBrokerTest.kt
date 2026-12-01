@@ -337,6 +337,8 @@ class SshPromptBrokerTest {
         release.countDown()
         assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
         val question = SshQuestion.Password("me", "edge")
+        // The hide comes on the screen thread after the show returns, maybe after the answer.
+        awaitState { screen.events.size == 2 }
         assertEquals(listOf("show $question", "hide $question"), screen.events.toList())
         open.countDown()
     }
@@ -586,6 +588,7 @@ class SshPromptBrokerTest {
         assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(1, broker.runningAttempts)
         val question = SshQuestion.Password("me", "edge")
+        awaitState { screen.events.size == 2 }
         assertEquals(listOf("show $question", "hide $question"), screen.events.toList())
         release.countDown()
     }
@@ -604,6 +607,7 @@ class SshPromptBrokerTest {
         assertEquals(1, broker.runningAttempts)
         val hostKey = SshQuestion.HostKey("h", "t", "f")
         val password = SshQuestion.Password("me", "edge")
+        awaitState { screen.events.size == 4 }
         assertEquals(
             listOf("show $hostKey", "hide $hostKey", "show $password", "hide $password"),
             screen.events.toList(),
@@ -647,6 +651,7 @@ class SshPromptBrokerTest {
         assertEquals("3", third.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(1, broker.runningAttempts)
         val (a, b, c) = listOf("a", "b", "c").map { SshQuestion.Password(it, "h") }
+        awaitState { events.size == 6 }
         assertEquals(
             listOf("show $a", "hide $a", "show $b", "hide $b", "show $c", "hide $c"),
             events.toList(),
