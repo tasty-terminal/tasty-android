@@ -25,7 +25,8 @@ import uniffi.tasty_net.TastyNet
  * Reuse and invalidation:
  * - A registration is kept for the process and reused while its profile (alias, key names,
  *   discovery) and the change count of each of its keys ([KeyVault.generation]) are the same.
- *   It is not dropped in the background.
+ *   It is not dropped in the background. A registration the library no longer has (after
+ *   [TastyNet.shutdown], for one) is not reused but made again.
  * - When the vault inserts or deletes a key under a name, the registrations that use the name
  *   are removed in the vault's change lock, so an open that starts after the change registers
  *   again. An attempt that already holds the old registration can still finish with the old key.
@@ -116,8 +117,13 @@ class SshTargets internal constructor(
         vault.addChangeListener(onKeyChange)
     }
 
-    /** Stops following the key store. The registrations stay in the library. */
-    fun close() = vault.removeChangeListener(onKeyChange)
+    /** Stops following the key store and removes the registrations this object made. */
+    fun close() =
+        vault.withChangeLock {
+            vault.removeChangeListener(onKeyChange)
+            for (stamp in registered.values) net.removeSshTarget(stamp.alias)
+            registered.clear()
+        }
 
     /**
      * Registers [profile] unless its registration is still current, and returns the fingerprints
@@ -140,7 +146,7 @@ class SshTargets internal constructor(
             }
             val stamp =
                 vault.withChangeLock {
-                    stampOf(current).takeUnless { registered[current.id] == it }
+                    stampOf(current).takeUnless { registered[current.id] == it && isInLibrary(current.alias) }
                 } ?: return emptyList()
             val keys = mutableListOf<SshKey>()
             try {
@@ -211,6 +217,8 @@ class SshTargets internal constructor(
         if (before != null && before.alias != profile.alias) removeUnused(before.alias)
         return fingerprints
     }
+
+    private fun isInLibrary(alias: String) = net.sshTargets().any { it.alias == alias }
 
     /** Removes the library's target [alias] unless a registration uses it; in the change lock. */
     private fun removeUnused(alias: String) {

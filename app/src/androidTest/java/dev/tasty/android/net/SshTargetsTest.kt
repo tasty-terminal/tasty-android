@@ -263,6 +263,25 @@ class SshTargetsTest {
     }
 
     @Test
+    fun closingRemovesTheRegistrationsAndAShutDownLibraryGetsThemAgain() {
+        keys.make("k", "c")
+        val profile = profiles.add("box", listOf("k"))
+        val other = profiles.add("other")
+        assertEquals(1, targets.ensure(profile).size)
+        targets.ensure(other)
+
+        entry.net.shutdown()
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(1, targets.ensure(profile).size)
+        assertEquals(listOf("box"), registered().keys.toList())
+
+        targets.ensure(other)
+        targets.close()
+        assertEquals(emptyMap<String, Any>(), registered())
+        maker.checkClosed()
+    }
+
+    @Test
     fun aKeyStoredWhenItsPublicKeyFileCannotBeWrittenStillDropsTheRegistration() {
         keys.make("k", "old")
         val profile = profiles.add("box", listOf("k"))
