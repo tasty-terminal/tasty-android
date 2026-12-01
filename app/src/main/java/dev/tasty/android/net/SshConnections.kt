@@ -304,7 +304,9 @@ data class ProfileRemoval(
  * 0. It is put in the table with a new cancel handle, unless the app is in the background, the
  *    signals are missing, or its profile is being changed. While the app cleans up after a switch
  *    to the background it is kept and decided after the cleanup.
- * 1. It waits for its turn; a cancel meanwhile ends only its own wait.
+ * 1. It waits for its turn; a cancel meanwhile ends only its own wait. An attempt cancelled before
+ *    its [Attempt.await] ran leaves the line at once and closes its cancel handle; the await
+ *    returns the stop.
  * 2. The entry and the SSH folders are made ready.
  * 3. The stored profile is read.
  * 4. It is registered ([SshTargets.ensure]); a locked key's passphrase is asked on [PassphraseScreen].
@@ -619,7 +621,14 @@ class SshConnections internal constructor(
     ) {
         if (entry.done) return
         if (entry.stop == null) entry.stop = reason
-        if (turn === entry) {
+        if (!entry.started) {
+            // No thread runs it, so nothing else would take it out of the line.
+            attempts.remove(entry)
+            entry.result = OpenResult.Stopped(checkNotNull(entry.stop))
+            entry.done = true
+            entry.status.value = AttemptStatus.Done
+            closeQuietly(entry.cancel)
+        } else if (turn === entry) {
             try {
                 entry.cancel.cancel()
             } catch (_: Exception) {

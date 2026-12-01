@@ -855,4 +855,22 @@ class SshConnectionsTest {
         assertEquals(2, turnBegins.get())
         assertEquals(2, turnEnds.get())
     }
+
+    @Test
+    fun aCancelBeforeAwaitFreesTheLine() {
+        val never = connections.openSftp(owner, "p1")
+        never.cancel()
+        assertEquals(1, backend.tokens[0].closes.get())
+        assertEquals(0, connections.attemptCount)
+        run(connections.openSftp(owner, "p2")).result().opened()
+        // An await after the cancel returns the stop and runs nothing.
+        assertEquals(StopReason.UserCancel, never.await().stop())
+        // The owner going away before the await frees the line too.
+        val gone = connections.openSftp(other, "p1")
+        connections.release(other)
+        run(connections.openSftp(owner, "p1")).result().opened()
+        assertEquals(StopReason.OwnerGone, gone.await().stop())
+        assertEquals(listOf(1, 1, 1, 1), backend.tokens.map { it.closes.get() })
+        assertEquals(2, log.count { it == "prepare" })
+    }
 }
