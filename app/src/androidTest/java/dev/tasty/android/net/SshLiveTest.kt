@@ -320,7 +320,7 @@ class SshLiveTest {
                 val handle = first.value
                 val home = (handle.canonicalize(".") as SftpResult.Ok).value
                 val entries = (handle.list(".") as SftpResult.Ok).value
-                say(LiveText.listing(home, entries.size))
+                say(LiveText.listing(home, entries.size), home)
                 assertTrue(home.isNotEmpty())
                 val sessions = rig.events.sessions
                 val withSftp = { record: SshSessionRecord ->
@@ -506,9 +506,12 @@ class SshLiveTest {
         return true
     }
 
-    /** Writes [text] to the log. */
-    private fun say(text: String) {
-        Log.i(TAG, text)
+    /** Writes [text] to the log once it carries neither the run's host or user nor any of [sent]. */
+    private fun say(
+        text: String,
+        vararg sent: String,
+    ) {
+        Log.i(TAG, LiveText.clean(text, listOf(host, user) + sent))
     }
 
     private fun kind(result: SftpResult<*>): String = LiveText.kind(result)

@@ -26,6 +26,18 @@ internal object LiveText {
         userSet: Boolean,
     ): Check = Check(addr != null, thread, looper, userSet)
 
+    /**
+     * [text] as it is, once it carries none of [values] (the run's host and user, and what the
+     * caller got from the server); else a failure that names none of them.
+     */
+    fun clean(
+        text: String,
+        values: List<String?>,
+    ): String {
+        check(values.none { !it.isNullOrEmpty() && text.contains(it) }) { "the log text carries a value of the run" }
+        return text
+    }
+
     /** A listing of the server's home: the home's length and the count of entries, not the path. */
     fun listing(
         home: String,
