@@ -50,7 +50,9 @@ sealed interface SshQuestion {
 /**
  * The screen that shows SSH questions. [show] and [hide] are called on the library thread that
  * asks, or on the thread that answered or withdrew another question, never under the broker's lock.
- * The screen moves to its own thread. After [hide] the question's answer calls do nothing.
+ * They are called one at a time and in order: a question is shown only while it still waits, and
+ * [hide] comes only for a question that was shown, after its [show] returned. The screen moves to
+ * its own thread. After [hide] the question's answer calls do nothing.
  */
 interface SshQuestionScreen {
     fun show(question: SshQuestionHandle)
@@ -178,9 +180,18 @@ class SshPromptBroker(
     ) {
         var answer: Answer? = null
         var handle: SshQuestionHandle? = null
+
+        /** Whether [SshQuestionScreen.show] ran for it and no hide yet; in the screen lock. */
+        var onScreen = false
     }
 
     private val lock = ReentrantLock()
+
+    /**
+     * Held while a screen call runs, taken before [lock] and never under it: the screen calls of
+     * all threads run one at a time, and each checks in [lock] that it still applies.
+     */
+    private val screenLock = ReentrantLock()
     private val changed = lock.newCondition()
     private val queue = ArrayDeque<Entry>()
     private var shown: Entry? = null
@@ -375,7 +386,20 @@ class SshPromptBroker(
             }
             shown = next
             val handle = next.handle ?: return emptyList()
-            return listOf { target.show(handle) }
+            return listOf { showIfWaiting(target, next, handle) }
+        }
+    }
+
+    /** Shows [entry] on [target] unless it got its answer or the screen changed meanwhile. */
+    private fun showIfWaiting(
+        target: SshQuestionScreen,
+        entry: Entry,
+        handle: SshQuestionHandle,
+    ) = screenLock.withLock {
+        val waiting = lock.withLock { shown === entry && entry.answer == null && screen === target }
+        if (waiting) {
+            entry.onScreen = true
+            target.show(handle)
         }
     }
 
@@ -395,7 +419,14 @@ class SshPromptBroker(
     private fun hideAction(entry: Entry): (() -> Unit)? {
         val target = screen ?: return null
         val handle = entry.handle ?: return null
-        return { target.hide(handle) }
+        return {
+            screenLock.withLock {
+                if (entry.onScreen) {
+                    entry.onScreen = false
+                    target.hide(handle)
+                }
+            }
+        }
     }
 
     /** Runs the screen calls collected under the lock, after it is let go. */

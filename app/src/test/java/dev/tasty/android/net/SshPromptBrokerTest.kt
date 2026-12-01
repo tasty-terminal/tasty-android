@@ -11,6 +11,7 @@ import uniffi.tasty_net.PromptLine
 import uniffi.tasty_net.SettingEntry
 import java.lang.reflect.Modifier
 import java.time.Duration
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -57,6 +58,26 @@ class SshPromptBrokerTest {
     }
 
     private fun <T> later(block: () -> T): Future<T> = pool.submit<T> { block() }
+
+    /** A screen whose [show] waits for [release] before it records; every call is in [events]. */
+    private class SlowScreen(
+        val release: CountDownLatch,
+    ) : SshQuestionScreen {
+        val started = LinkedBlockingQueue<SshQuestionHandle>()
+        val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+        override fun show(question: SshQuestionHandle) {
+            started.add(question)
+            release.await(WAIT_S, TimeUnit.SECONDS)
+            events += "show ${question.question}"
+        }
+
+        override fun hide(question: SshQuestionHandle) {
+            events += "hide ${question.question}"
+        }
+
+        fun nextStarted(): SshQuestionHandle = started.poll(WAIT_S, TimeUnit.SECONDS) ?: error("no show started")
+    }
 
     @Test
     fun anAnswerReachesTheLibraryAndTheTypedArrayIsCleared() {
@@ -183,6 +204,74 @@ class SshPromptBrokerTest {
         assertTrue(screen.shown.isEmpty())
         assertEquals(generation + 1, broker.currentGeneration)
         assertEquals(0, broker.runningAttempts)
+    }
+
+    @Test
+    fun theEndOfOneOfTwoAttemptsKeepsTheQuestionsOfTheOther() {
+        val screen = Screen()
+        broker.attach(screen)
+        val releaseFirst = CountDownLatch(1)
+        val releaseSecond = CountDownLatch(1)
+        val first = holdAttempt(releaseFirst)
+        holdAttempt(releaseSecond)
+        val generation = broker.currentGeneration
+        val answer = later { broker.password("me", "edge") }
+        val shown = screen.nextShown()
+        releaseFirst.countDown()
+        first.get(WAIT_S, TimeUnit.SECONDS)
+        assertEquals(1, broker.runningAttempts)
+        assertEquals(generation, broker.currentGeneration)
+        Thread.sleep(SETTLE_MS)
+        assertTrue(screen.hidden.isEmpty())
+        shown.answer("kept".toCharArray())
+        assertEquals("kept", answer.get(WAIT_S, TimeUnit.SECONDS))
+        releaseSecond.countDown()
+    }
+
+    @Test
+    fun aHideWaitsForTheShowThatIsRunning() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val answer = later { broker.password("me", "edge") }
+        screen.nextStarted()
+        val withdrawn = later { broker.withdraw() }
+        Thread.sleep(SETTLE_MS)
+        release.countDown()
+        withdrawn.get(WAIT_S, TimeUnit.SECONDS)
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        val question = SshQuestion.Password("me", "edge")
+        assertEquals(listOf("show $question", "hide $question"), screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
+    fun aQuestionWithdrawnBeforeItsShowRunsIsNeverShown() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val first = later { broker.password("a", "h") }
+        val firstHandle = screen.nextStarted()
+        val second = later { broker.password("b", "h") }
+        Thread.sleep(SETTLE_MS)
+        // Answering the first makes the second next while the first show still runs.
+        val answered = later { firstHandle.answer("1".toCharArray()) }
+        Thread.sleep(SETTLE_MS)
+        val withdrawn = later { broker.withdraw() }
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        release.countDown()
+        withdrawn.get(WAIT_S, TimeUnit.SECONDS)
+        answered.get(WAIT_S, TimeUnit.SECONDS)
+        first.get(WAIT_S, TimeUnit.SECONDS)
+        Thread.sleep(SETTLE_MS)
+        val a = SshQuestion.Password("a", "h")
+        assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
+        assertTrue(screen.started.isEmpty())
+        open.countDown()
     }
 
     @Test
