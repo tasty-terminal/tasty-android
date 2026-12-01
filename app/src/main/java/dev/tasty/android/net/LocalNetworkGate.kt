@@ -257,14 +257,14 @@ class LocalNetworkGate internal constructor(
         }
     }
 
-    /** Ends [request] with [answer] unless it has one. */
+    /** Ends [request] with [answer] unless it has one; a yes that comes after its deadline is no. */
     private fun finish(
         request: Request,
         answer: Boolean,
     ) {
         lock.withLock {
             if (request.answer != null) return
-            request.answer = answer
+            request.answer = answer && clock.nanoTime() < request.deadline
             if (open === request) open = null
             changed.signalAll()
         }

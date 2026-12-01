@@ -307,4 +307,16 @@ class LocalNetworkGateTest {
         queued.onRequestResult(generation, true)
         assertTrue(waiting.answer())
     }
+
+    @Test
+    fun aYesThatComesAfterTheDeadlineIsNo() {
+        gate.timeout = Duration.ofSeconds(10)
+        // The answer is recorded after the deadline, before the waiting thread looks at the clock again.
+        gate.attach { generation ->
+            clock.now.addAndGet(Duration.ofSeconds(11).toNanos())
+            gate.onRequestResult(generation, true)
+        }
+        foreground()
+        assertFalse(check().answer())
+    }
 }
