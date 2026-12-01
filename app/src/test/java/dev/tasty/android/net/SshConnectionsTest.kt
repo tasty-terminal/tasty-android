@@ -1965,4 +1965,24 @@ class SshConnectionsTest {
         assertEquals(listOf<ExecEnd?>(ExecEnd.Exit(ExitRecord.Code(0u))), seen.poll(5, TimeUnit.SECONDS))
         reading.join(5000)
     }
+
+    @Test
+    fun outputOrNoEventReadWhileTheOwnerClosedIsNotGiven() {
+        val reads = listOf(ExecEventRecord.Stdout(byteArrayOf(1)), ExecEventRecord.Stderr(byteArrayOf(2)), null)
+        for (event in reads) {
+            val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
+            val inRead = CountDownLatch(1)
+            val go = CountDownLatch(1)
+            backend.execs.last().onNext = {
+                inRead.countDown()
+                check(go.await(5, TimeUnit.SECONDS))
+                event
+            }
+            val read = threads.submit<ExecRead> { exec.next(null) }
+            assertTrue(inRead.await(5, TimeUnit.SECONDS))
+            exec.close()
+            go.countDown()
+            assertEquals(ExecRead.Closed(CloseReason.Owner), read.get(5, TimeUnit.SECONDS))
+        }
+    }
 }
