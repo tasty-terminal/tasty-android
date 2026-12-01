@@ -1,5 +1,6 @@
 package dev.tasty.android.net
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -19,6 +20,7 @@ import uniffi.tasty_net.SshSessionHandlesRecord
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.SshSessionStateKind
 import java.time.Duration
+import kotlin.coroutines.CoroutineContext
 
 /** The event pump with a fake stream and fake snapshots, one batch at a time on the test thread. */
 class NetEventsTest {
@@ -33,9 +35,12 @@ class NetEventsTest {
 
         @Volatile var connectionList: List<ConnectionRecord> = emptyList()
 
+        /** Called at the start of each wait for an event. */
+        var onNext: () -> Unit = {}
+
         /** With nothing queued it waits a little, as the real stream waits for its timeout. */
         override fun next(timeout: Duration): NetEvent? =
-            synchronized(queued) { queued.removeFirstOrNull() } ?: run {
+            onNext().let { synchronized(queued) { queued.removeFirstOrNull() } } ?: run {
                 Thread.sleep(timeout.toMillis().coerceAtMost(10))
                 null
             }
@@ -147,6 +152,45 @@ class NetEventsTest {
             assertTrue(job === pumping.start())
         } finally {
             job.cancel()
+        }
+    }
+
+    @Test
+    fun aPumpThatEndsAfterItRanClosesItsStream() {
+        val held = HeldDispatcher()
+        val job = NetEvents(source, CoroutineScope(held)).start()
+        // The loop's first wait ends the job: the body ran, then left its loop.
+        source.onNext = { job.cancel() }
+        held.runAll()
+        assertEquals(1, source.sessionReads)
+        assertTrue(job.isCompleted)
+        assertEquals(1, source.closes)
+    }
+
+    @Test
+    fun aPumpCancelledBeforeItsBodyRanClosesItsStream() {
+        val held = HeldDispatcher()
+        val job = NetEvents(source, CoroutineScope(held)).start()
+        job.cancel()
+        held.runAll()
+        assertTrue(job.isCompleted)
+        assertEquals(0, source.sessionReads)
+        assertEquals(1, source.closes)
+    }
+
+    /** Runs what was dispatched only when the test asks, on the test thread. */
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val tasks = ArrayDeque<Runnable>()
+
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            tasks.addLast(block)
+        }
+
+        fun runAll() {
+            while (true) (tasks.removeFirstOrNull() ?: return).run()
         }
     }
 }

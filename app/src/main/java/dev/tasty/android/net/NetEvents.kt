@@ -80,14 +80,20 @@ class NetEvents internal constructor(
 
     private var job: Job? = null
 
-    /** Starts the pump once; later calls return the same job. */
+    /**
+     * Starts the pump once; later calls return the same job. The stream is closed when the job
+     * ends, also when it was cancelled before its body ran.
+     */
     @Synchronized
     fun start(): Job =
         job ?: scope
             .launch {
                 refresh(sessions = true, connections = true)
                 while (isActive) pumpOnce(WAIT)
-            }.also { job = it }
+            }.also {
+                it.invokeOnCompletion { source.close() }
+                job = it
+            }
 
     /**
      * Waits up to [timeout] for an event, then takes the events that are already there (at most
