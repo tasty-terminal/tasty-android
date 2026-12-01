@@ -63,10 +63,9 @@ fun interface LocalNetworkRequester {
  * process: one object, made by the app at start and given to every [NetworkEntry] of the app. It
  * holds no [uniffi.tasty_net.TastyNet] and no entry.
  *
- * [allow] answers yes without asking when the permission does not apply here or is held, no
- * without asking when nobody can ask (the background, no requester attached, no attempt holding
- * the turn), and otherwise asks the requester and waits; any throwable is no. `decide` holds the
- * order and `LocalNetworkGateTest` a test for each case.
+ * [allow] answers yes when the permission does not apply here or is held, no when nobody can ask,
+ * and otherwise asks the requester and waits; any throwable is no. `decide` holds the cases and
+ * their order, and `LocalNetworkGateTest` has a test for each.
  *
  * Requests and generations: each request the gate starts takes the next generation number. A
  * check that comes while a request is open joins it, so checks that come together are answered
@@ -78,13 +77,13 @@ fun interface LocalNetworkRequester {
  * mattering, and a check holds one of its four places until it returns. So the gate ends the open
  * request with no at whichever comes first: the end of the connection attempt that holds the turn
  * ([endTurn], called by [SshConnections] before the next turn starts), the background ([follow]),
- * the requester going away ([detach]), or the app's own limit ([timeout], the library's
- * `embedded.local_network_check_timeout`, [useSettings]). The check carries no attempt number, so a
- * late check of an earlier attempt can join the request of a later one; its answer depends only on
- * the permission, so it is the same. A late check that comes when no attempt holds the turn is no.
- * The limit counts from the start of the request and is the same for every check that joined it;
- * when it passes, or a waiting thread is interrupted, the request ends with no for all of them, so
- * a later check starts a new request and a late answer of the ended one is dropped.
+ * the requester going away or replaced ([detach], [attach]), or the app's own limit ([timeout],
+ * the library's `embedded.local_network_check_timeout`, [useSettings]).
+ * The check carries no attempt number, so a late check of an earlier attempt can join the request
+ * of a later one; its answer depends only on the permission, so it is the same. A check that would
+ * ask while no attempt holds the turn is no; one whose permission is held or does not apply is
+ * still yes. The limit counts from the start of the request and is shared by every check that
+ * joined it; a yes that comes after it is no. `LocalNetworkGateTest` has the cases.
  *
  * Whether the app can close the system's request window when it ends a wait is not known; the
  * window may stay and its answer then comes as a late answer.

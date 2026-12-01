@@ -314,17 +314,13 @@ data class ProfileRemoval(
  * wait for the line. A question callback the library made for an earlier attempt can still come
  * late while the next one runs; the question screen shows only what the question carries.
  *
- * An attempt ([openSftp], [openExec], [prepareTarget]) is taken unless the app is in the background,
- * the signals are missing or its profile is being changed, and is kept while a background cleanup
- * runs, until [admit]. Then it waits for its turn, makes the entry ready, reads the stored profile,
- * registers it ([SshTargets.ensure]; a locked key's passphrase is asked on [PassphraseScreen]),
- * checks in the lock that it is still valid, opens it inside [SshPromptBroker.attempt] and checks
- * again in the lock before the handle goes to the table. `run` holds the steps and their checks in
- * order, and `SshConnectionsTest` a test for each. A cancelled attempt ends with its reason
- * ([OpenResult.Stopped]); a failure is shown only while the attempt is still valid, and a failure
- * whose registration changed meanwhile ends with [StopReason.RegistrationChanged]. The local
- * network checks belong to the turn ([AttemptTurns]), so the end of one turn never ends a check of
- * the next.
+ * An attempt ([openSftp], [openExec], [prepareTarget]) is taken in the foreground, kept while a
+ * background cleanup runs (then taken by [admit], or stopped with [StopReason.Background] when the
+ * cleanup ends in the background), and refused otherwise. In its turn it registers the profile
+ * ([SshTargets.ensure]), opens inside [SshPromptBroker.attempt] and checks in the lock before and
+ * after the library's open that it is still valid. `run` and `steps` hold the steps, their checks
+ * and their order, and `SshConnectionsTest` has a test for each; a stopped attempt ends with its
+ * reason ([OpenResult.Stopped]) and a failure is shown only while the attempt is still valid.
  *
  * Cancels: the user, the owner going away ([release]), the background, a network change or loss,
  * and a profile change cancel the attempts concerned. A waiting attempt only stops waiting; the
