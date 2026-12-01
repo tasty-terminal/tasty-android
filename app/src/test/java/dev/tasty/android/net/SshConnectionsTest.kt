@@ -1680,4 +1680,10 @@ class SshConnectionsTest {
         assertEquals(emptyList<SshHandle>(), refusing.openHandles)
         assertEquals(listOf("exec1 forceClose", "exec1 close"), log.takeLast(2))
     }
+
+    @Test
+    fun aLimitLongerThanNanosecondsCanHoldIsScheduled() {
+        val cancel = SshTimer.SYSTEM.schedule(Duration.ofSeconds(Long.MAX_VALUE)) {}
+        cancel()
+    }
 }

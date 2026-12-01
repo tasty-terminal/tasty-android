@@ -1139,13 +1139,21 @@ internal fun interface SshTimer {
                     Thread(runnable, "tasty-ssh-limits").apply { isDaemon = true }
                 }
             SshTimer { delay, task ->
-                val future = executor.schedule(Runnable { task() }, delay.toNanos(), TimeUnit.NANOSECONDS)
+                val future = executor.schedule(Runnable { task() }, saturatedNanos(delay), TimeUnit.NANOSECONDS)
                 val cancel: () -> Unit = { future.cancel(false) }
                 cancel
             }
         }
     }
 }
+
+/** [delay] in nanoseconds, [Long.MAX_VALUE] for a delay longer than that can hold. */
+private fun saturatedNanos(delay: Duration): Long =
+    try {
+        delay.toNanos()
+    } catch (_: ArithmeticException) {
+        if (delay.isNegative) Long.MIN_VALUE else Long.MAX_VALUE
+    }
 
 /** A set of owners by identity, holding each of [parts]: two owners that are equal are still two. */
 internal fun ownerSet(vararg parts: Set<SshOwner>): MutableSet<SshOwner> =
