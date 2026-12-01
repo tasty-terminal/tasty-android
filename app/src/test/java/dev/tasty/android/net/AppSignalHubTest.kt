@@ -563,6 +563,28 @@ class AppSignalHubTest {
     }
 
     @Test
+    fun theAppliedNetworkBackRightAfterTheSettleSawNoneStillSettles() {
+        started()
+        source.network(2)
+        scheduler.runReady()
+        scheduler.advance(AppSignalHub.SETTLE.minusMillis(1))
+        // When the settle ends the source has no network for a moment; right after that query it is
+        // back on the applied one, and the events of the loss and the return come after the settle.
+        source.network(null, send = false)
+        source.afterQuery = {
+            source.network(2, send = false)
+            source.flow.tryEmit(AppEvent.NetworkLost)
+            source.flow.tryEmit(AppEvent.NetworkChanged(2, NetworkKind.Wifi))
+        }
+        scheduler.advance(Duration.ofMillis(1))
+        assertTrue(log.none { it.contains("NetworkSettled") })
+        assertTrue(log.none { it.contains("NetworkMissing") })
+        scheduler.advance(AppSignalHub.SETTLE)
+        assertEquals(1, log.count { it == "closeAll NetworkChanged" })
+        assertEquals(1, log.count { it.contains("NetworkSettled") })
+    }
+
+    @Test
     fun aForegroundAppliedInsideARestartFindsTheAttemptsTaken() {
         failStarts = 1
         assertFalse(hub.start())

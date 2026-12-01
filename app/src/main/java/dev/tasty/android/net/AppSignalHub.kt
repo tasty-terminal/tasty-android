@@ -257,10 +257,10 @@ class AppSignalHub internal constructor(
         settleEnd = null
         // A loss under way tells its own end: the same network back, or the close after the grace.
         if (graceEnd != null) return
-        val now = signals.currentNetwork() ?: return
-        if (now.handle != appliedNetwork) {
-            // Another change came, and its event may still be on its way: that apply settles anew,
-            // also when the applied network is back by then.
+        val now = signals.currentNetwork()
+        if (now == null || now.handle != appliedNetwork) {
+            // Another change or a loss came, and its event may still be on its way: that apply
+            // decides, and settles anew also when the applied network is back by then.
             settleOwed = true
             post()
             return
