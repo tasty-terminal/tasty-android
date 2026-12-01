@@ -24,7 +24,10 @@ import kotlin.concurrent.withLock
 
 /** A screen that opens SSH handles through [SshConnections] and hears what happens to them. */
 fun interface SshOwner {
-    /** A notice for this owner. Called on any thread, never under a lock of the connections; returns soon. */
+    /**
+     * A notice for this owner. Called on any thread, never under a lock of the connections; returns
+     * soon. It may release an owner or open again; [SshConnections.release] has the rule for both.
+     */
     fun onNotice(notice: SshNotice)
 }
 
@@ -850,8 +853,12 @@ class SshConnections internal constructor(
 
     /**
      * The owner [owner] is done: its attempts stop, its handles close, and it hears nothing more.
-     * A notice that another thread is telling it meanwhile ends before this returns; a notice must
-     * not wait for the release of another owner.
+     * The rule of notices and releases:
+     * - A release inside a notice waits for no other notice, so it cannot deadlock. Outside a
+     *   notice it returns once the notices other threads are telling [owner] have ended.
+     * - A released owner is never registered again: a later open of it stops with
+     *   [StopReason.OwnerGone], and it hears no notice.
+     * - Owners are told apart by identity, also in the marks of the notices under way.
      */
     @WorkerThread
     fun release(owner: SshOwner) {
