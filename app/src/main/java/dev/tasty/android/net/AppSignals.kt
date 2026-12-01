@@ -105,6 +105,11 @@ internal fun networkEvent(
 internal interface DefaultNetworkSource {
     fun register(callback: ConnectivityManager.NetworkCallback)
 
+    /**
+     * Releases [callback]. It throws [IllegalArgumentException] only when the system does not have
+     * [callback] registered, as `ConnectivityManager.unregisterNetworkCallback` does; a release that
+     * fails for another cause throws another exception. [AppSignals.start] relies on this.
+     */
     fun unregister(callback: ConnectivityManager.NetworkCallback)
 
     /** The default network the system reports now, or null when there is none. */

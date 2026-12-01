@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -644,6 +645,15 @@ class AppSignalsTest {
         assertEquals(OTHER_NETWORK, (events.next() as? AppEvent.NetworkChanged)?.handle)
         stop(signals)
         assertEquals(source.attempts, source.released)
+    }
+
+    @Test
+    fun aReleaseOfACallbackNeverRegisteredIsAnIllegalArgument() {
+        // The port's contract the next start relies on: only a callback the system does not have
+        // gives IllegalArgumentException.
+        val source = ConnectivityDefaultNetworkSource(connectivity)
+        val never = object : ConnectivityManager.NetworkCallback() {}
+        assertThrows(IllegalArgumentException::class.java) { source.unregister(never) }
     }
 
     @Test
