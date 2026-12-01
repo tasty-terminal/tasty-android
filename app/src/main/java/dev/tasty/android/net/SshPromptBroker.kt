@@ -403,7 +403,9 @@ class SshPromptBroker(
 
     /**
      * Shows [entry] on [target] unless it got its answer, its time is up or the screen changed
-     * since it was put in line. A question whose time ran out meanwhile ends with no answer.
+     * since it was put in line. A question whose time ran out meanwhile ends with no answer. A
+     * show that throws, with any throwable, ends the question with no answer, also one given
+     * inside the show, and its hide still comes, since the screen may have shown it in part.
      */
     private fun showIfWaiting(
         target: SshQuestionScreen,
@@ -431,11 +433,10 @@ class SshPromptBroker(
         if (!waiting) return
         try {
             target.show(handle)
-        } catch (_: Exception) {
-            // A question the screen cannot show gets no answer now, not at its time.
+        } catch (_: Throwable) {
             lock.withLock {
-                entry.onScreen = false
-                finishLocked(entry, Answer.None)
+                if (entry.answer == null) finishLocked(entry, Answer.None) else entry.answer = Answer.None
+                changed.signalAll()
             }
         }
     }

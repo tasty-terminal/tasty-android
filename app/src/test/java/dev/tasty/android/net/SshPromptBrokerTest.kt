@@ -492,6 +492,64 @@ class SshPromptBrokerTest {
         release.countDown()
     }
 
+    /** A screen whose first show does [first] and then throws [thrown]; later shows record. */
+    private class BreakingScreen(
+        val thrown: Throwable,
+        val first: (SshQuestionHandle) -> Unit,
+    ) : SshQuestionScreen {
+        val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val shown = LinkedBlockingQueue<SshQuestionHandle>()
+
+        override fun show(question: SshQuestionHandle) {
+            events += "show ${question.question}"
+            if (events.size == 1) {
+                first(question)
+                throw thrown
+            }
+            shown.add(question)
+        }
+
+        override fun hide(question: SshQuestionHandle) {
+            events += "hide ${question.question}"
+        }
+    }
+
+    @Test
+    fun aShowThatThrowsAfterItStartedStillGetsItsHide() {
+        val screen = BreakingScreen(IllegalStateException("posted, then failed")) {}
+        broker.attach(screen)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(1, broker.runningAttempts)
+        val question = SshQuestion.Password("me", "edge")
+        assertEquals(listOf("show $question", "hide $question"), screen.events.toList())
+        release.countDown()
+    }
+
+    @Test
+    fun anAnswerGivenInsideAShowThatThrowsIsNoAnswer() {
+        // Not an Exception: the question still ends and its place is free for the next one.
+        val screen = BreakingScreen(AssertionError("answered, then failed")) { it.confirm(true) }
+        broker.attach(screen)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val key = HostKeyQuestionRecord("h", "t", "f")
+        assertFalse(later { broker.confirmHostKey(key) }.get(WAIT_S, TimeUnit.SECONDS))
+        val next = later { broker.password("me", "edge") }
+        screen.shown.poll(WAIT_S, TimeUnit.SECONDS)!!.answer("x".toCharArray())
+        assertEquals("x", next.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(1, broker.runningAttempts)
+        val hostKey = SshQuestion.HostKey("h", "t", "f")
+        val password = SshQuestion.Password("me", "edge")
+        assertEquals(
+            listOf("show $hostKey", "hide $hostKey", "show $password", "hide $password"),
+            screen.events.toList(),
+        )
+        release.countDown()
+    }
+
     @Test
     fun theQuestionModelHasOnlyWhatTheCallbackGaveAndNoAnswer() {
         val screen = Screen()
