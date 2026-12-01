@@ -315,8 +315,10 @@ data class ProfileRemoval(
  *    the attempt out of the table and the handle into the handle table. Otherwise the handle is
  *    closed at once.
  * A failure is shown only for an attempt still valid in the lock; a cancelled one ends with its
- * reason ([OpenResult.Stopped]). At the end the attempt leaves the table, gives up the turn, ends
- * the local network waits it held ([LocalNetworkGate.endWaits]) and closes its cancel handle once.
+ * reason ([OpenResult.Stopped]). At the end the attempt leaves the table and gives up the turn, and
+ * closes its cancel handle once. The local network checks belong to the turn ([AttemptTurns]): the
+ * turn's start and end are told in the same lock that hands the turn on, so the end of one turn
+ * never ends a check of the next.
  *
  * Cancels: the user, the owner going away ([release]), the background, a network change or loss,
  * and a profile change cancel the attempts concerned. A waiting attempt only stops waiting; the
@@ -333,11 +335,11 @@ data class ProfileRemoval(
 class SshConnections internal constructor(
     private val backend: SshOpenBackend,
     private val prompts: SshPromptBroker,
-    private val turnEnded: () -> Unit,
+    private val turns: AttemptTurns,
     private val clock: SshPromptBroker.Clock,
 ) {
     constructor(backend: SshOpenBackend, prompts: SshPromptBroker, gate: LocalNetworkGate) :
-        this(backend, prompts, gate::endWaits, SshPromptBroker.Clock.SYSTEM)
+        this(backend, prompts, AttemptTurns.of(gate), SshPromptBroker.Clock.SYSTEM)
 
     internal enum class Purpose { Sftp, Exec, Prepare }
 
@@ -479,7 +481,6 @@ class SshConnections internal constructor(
             check(!entry.started) { "an attempt runs once" }
             entry.started = true
         }
-        var holdsTurn = false
         try {
             // Step 1.
             lock.withLock {
@@ -489,7 +490,7 @@ class SshConnections internal constructor(
                     changed.await()
                 }
                 turn = entry
-                holdsTurn = true
+                turns.begin()
                 entry.status.value = AttemptStatus.Running
                 for (other in attempts) {
                     if (other !== entry &&
@@ -511,13 +512,16 @@ class SshConnections internal constructor(
         } finally {
             lock.withLock {
                 attempts.remove(entry)
-                if (turn === entry) turn = null
+                if (turn === entry) {
+                    // Before the turn is free: the next attempt's checks come after this end.
+                    turns.end()
+                    turn = null
+                }
                 entry.done = true
                 entry.status.value = AttemptStatus.Done
                 for (other in attempts) if (!other.held) other.status.value = AttemptStatus.Waiting(turn?.info)
                 changed.signalAll()
             }
-            if (holdsTurn) turnEnded()
             closeQuietly(entry.cancel)
         }
     }
@@ -904,6 +908,27 @@ class SshConnections internal constructor(
     private companion object {
         /** A waiting thread looks at the clock at least this often. */
         val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
+    }
+}
+
+/**
+ * The start and end of each attempt's turn, told under the lock of [SshConnections] in the order
+ * the turns pass: the local network gate takes checks only during a turn and ends the open request
+ * at its end ([LocalNetworkGate.beginTurn], [LocalNetworkGate.endTurn]). The calls return soon and
+ * call nothing of [SshConnections].
+ */
+internal interface AttemptTurns {
+    fun begin()
+
+    fun end()
+
+    companion object {
+        fun of(gate: LocalNetworkGate): AttemptTurns =
+            object : AttemptTurns {
+                override fun begin() = gate.beginTurn()
+
+                override fun end() = gate.endTurn()
+            }
     }
 }
 

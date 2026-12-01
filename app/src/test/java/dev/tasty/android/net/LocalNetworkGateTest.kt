@@ -66,7 +66,11 @@ class LocalNetworkGateTest {
 
     private fun check(): Future<Boolean> = threads.submit<Boolean> { gate.allow("box", "192.168.0.2") }
 
-    private fun foreground() = gate.follow(AppEvent.Foreground(1))
+    /** The foreground, and an attempt that holds the turn. */
+    private fun foreground() {
+        gate.follow(AppEvent.Foreground(1))
+        gate.beginTurn()
+    }
 
     private fun Future<Boolean>.answer(): Boolean = get(5, TimeUnit.SECONDS)
 
@@ -141,8 +145,9 @@ class LocalNetworkGateTest {
         val first = check()
         val old = requester.next()
         // The attempt that held the turn ended: its wait ends with no.
-        gate.endWaits()
+        gate.endTurn()
         assertFalse(first.answer())
+        gate.beginTurn()
         val second = check()
         val new = requester.next()
         assertEquals(old + 1, new)
@@ -160,7 +165,7 @@ class LocalNetworkGateTest {
         val waits = listOf(check(), check())
         requester.next()
         assertTrue(waits.all { it.stillWaits() })
-        gate.endWaits()
+        gate.endTurn()
         assertEquals(listOf(false, false), waits.map { it.answer() })
     }
 
@@ -185,7 +190,7 @@ class LocalNetworkGateTest {
         requester.next()
         gate.detach(FakeRequester())
         assertTrue(third.stillWaits())
-        gate.endWaits()
+        gate.endTurn()
         assertFalse(third.answer())
     }
 
@@ -199,6 +204,17 @@ class LocalNetworkGateTest {
         assertTrue(first.stillWaits())
         clock.now.addAndGet(Duration.ofSeconds(11).toNanos())
         assertFalse(first.answer())
+    }
+
+    @Test
+    fun aCheckOutsideATurnIsNoWithoutAsking() {
+        gate.attach(requester)
+        foreground()
+        gate.endTurn()
+        // A late check of the attempt that ended asks nobody.
+        assertFalse(check().answer())
+        assertTrue(requester.asked.isEmpty())
+        assertEquals(0, gate.latestGeneration)
     }
 
     @Test
@@ -223,6 +239,7 @@ class LocalNetworkGateTest {
         val refusing = LocalNetworkGate(permission, { throw IllegalStateException("no main thread") }, clock)
         refusing.attach(requester)
         refusing.follow(AppEvent.Foreground(1))
+        refusing.beginTurn()
         assertFalse(refusing.allow("box", null))
     }
 
@@ -246,6 +263,7 @@ class LocalNetworkGateTest {
         val queued = LocalNetworkGate(permission, { posted += it }, clock)
         queued.attach(requester)
         queued.follow(AppEvent.Foreground(1))
+        queued.beginTurn()
         val waiting = threads.submit<Boolean> { queued.allow("box", null) }
         assertTrue(waiting.stillWaits())
         // Nothing reached the requester until the main thread runs the posted call.

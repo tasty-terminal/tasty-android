@@ -66,7 +66,8 @@ fun interface LocalNetworkRequester {
  * - Any throwable is caught and taken as no.
  * - When the permission does not apply ([LocalNetworkPermission.required]) or is held, yes,
  *   without asking.
- * - When the app is in the background ([follow]) or no requester is attached, no, without asking.
+ * - When the app is in the background ([follow]), no requester is attached, or no connection
+ *   attempt holds the turn ([beginTurn], [endTurn]), no, without asking.
  * - Otherwise it asks the requester and waits for the answer.
  *
  * Requests and generations: each request the gate starts takes the next generation number. A
@@ -78,10 +79,11 @@ fun interface LocalNetworkRequester {
  * A finite wait on the app's side: the library does not tell the app that a check stopped
  * mattering, and a check holds one of its four places until it returns. So the gate ends the open
  * request with no at whichever comes first: the end of the connection attempt that holds the turn
- * ([endWaits], called by [SshConnections]), the background ([follow]), the requester going away
- * ([detach]), or the app's own limit ([timeout], the library's `embedded.local_network_check_timeout`,
- * [useSettings]). The check carries no attempt number, so a late check of an earlier attempt can
- * join the request of a later one; its answer depends only on the permission, so it is the same.
+ * ([endTurn], called by [SshConnections] before the next turn starts), the background ([follow]),
+ * the requester going away ([detach]), or the app's own limit ([timeout], the library's
+ * `embedded.local_network_check_timeout`, [useSettings]). The check carries no attempt number, so a
+ * late check of an earlier attempt can join the request of a later one; its answer depends only on
+ * the permission, so it is the same. A late check that comes when no attempt holds the turn is no.
  *
  * Whether the app can close the system's request window when it ends a wait is not known; the
  * window may stay and its answer then comes as a late answer.
@@ -110,6 +112,7 @@ class LocalNetworkGate internal constructor(
     private var background = true
     private var open: Request? = null
     private var generation = 0L
+    private var inTurn = false
 
     /** How long one check waits for an answer. */
     @Volatile var timeout: Duration = DEFAULT_TIMEOUT
@@ -141,7 +144,7 @@ class LocalNetworkGate internal constructor(
         var started: Request? = null
         val request =
             lock.withLock {
-                if (background || requester == null) return false
+                if (background || requester == null || !inTurn) return false
                 open ?: Request(++generation).also {
                     open = it
                     started = it
@@ -197,9 +200,17 @@ class LocalNetworkGate internal constructor(
         }
     }
 
-    /** Ends the open request with no; the connection attempt that holds the turn ended. */
-    fun endWaits() {
-        lock.withLock { open?.let { finish(it, false) } }
+    /** A connection attempt took the turn: checks may ask until [endTurn]. */
+    internal fun beginTurn() {
+        lock.withLock { inTurn = true }
+    }
+
+    /** The attempt that held the turn ended: the open request ends with no, and later checks are no. */
+    internal fun endTurn() {
+        lock.withLock {
+            inTurn = false
+            open?.let { finish(it, false) }
+        }
     }
 
     /** Takes requests from [requester], in place of the one attached before; the open request ends with no. */

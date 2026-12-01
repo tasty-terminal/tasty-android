@@ -255,9 +255,23 @@ class SshConnectionsTest {
     private val screenThread = Executors.newSingleThreadExecutor()
     private val prompts = SshPromptBroker(SshPromptBroker.Clock.SYSTEM, { false }, screenThread)
     private val backend = Backend()
+    private val turnBegins = AtomicInteger()
     private val turnEnds = AtomicInteger()
-    private val connections =
-        SshConnections(backend, prompts, { turnEnds.incrementAndGet() }, SshPromptBroker.Clock.SYSTEM)
+
+    @Volatile private var onTurnEnd: () -> Unit = {}
+
+    private val turns =
+        object : AttemptTurns {
+            override fun begin() {
+                turnBegins.incrementAndGet()
+            }
+
+            override fun end() {
+                onTurnEnd()
+                turnEnds.incrementAndGet()
+            }
+        }
+    private val connections = SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM)
 
     init {
         backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), SshProfiles.NO_DISCOVERY)
@@ -813,6 +827,32 @@ class SshConnectionsTest {
         // A refused attempt never held the turn.
         connections.signalsMissing(true)
         connections.openSftp(owner, "p1").await()
+        assertEquals(2, turnBegins.get())
+        assertEquals(2, turnEnds.get())
+    }
+
+    @Test
+    fun theTurnEndsBeforeTheNextAttemptTakesIt() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val first = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val second = run(connections.openSftp(other, "p2"))
+        // The end of the first turn takes a while: the second attempt must not start meanwhile.
+        val prepared = LinkedBlockingQueue<Int>()
+        onTurnEnd = {
+            if (turnEnds.get() == 0) {
+                Thread.sleep(200)
+                prepared.put(log.count { it == "prepare" })
+            }
+        }
+        backend.onOpen = { _, _ -> }
+        release.countDown()
+        first.result().opened()
+        second.result().opened()
+        assertEquals(1, prepared.poll(5, TimeUnit.SECONDS))
+        assertEquals(2, turnBegins.get())
         assertEquals(2, turnEnds.get())
     }
 }
