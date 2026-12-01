@@ -54,6 +54,15 @@ class SshOpenBackendNet internal constructor(
 
     private fun net() = ready().entry.net
 
+    /**
+     * Closes the registrations it made and stops following the key vault ([SshTargets.close]);
+     * the entry stays its opener's. The app keeps its backend for the process; a test that makes
+     * one over a folder of its own closes it.
+     */
+    internal fun close() {
+        synchronized(this) { ready }?.targets?.close()
+    }
+
     @WorkerThread
     override fun prepare() = SshReady.prepare(ready().entry)
 
