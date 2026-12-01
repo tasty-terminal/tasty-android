@@ -1328,7 +1328,8 @@ class SshConnectionsTest {
     fun aCommandIsStoppedAtItsLimit() {
         val exec = connections.openExec(owner, "p1", "git log", Duration.ofSeconds(30)).await().opened()
         val task = timer.tasks.single()
-        assertEquals(Duration.ofSeconds(30), task.delay)
+        // The limit counts from the open, so a little of it passed before the hand-over.
+        assertTrue(task.delay <= Duration.ofSeconds(30) && task.delay > Duration.ofSeconds(25))
         task.run()
         assertEquals(AppStopReason.AppTimeout, exec.appStop)
         assertEquals("exec1 forceClose", log.last())
@@ -1653,5 +1654,30 @@ class SshConnectionsTest {
         failing.afterRead = { failing.close() }
         assertEquals(ExecRead.Closed(CloseReason.Owner), failing.next(null))
         assertNull(failing.end)
+    }
+
+    @Test
+    fun theLimitCountsFromTheOpen() {
+        val clock = FakeClock()
+        val timed = SshConnections(backend, prompts, turns, clock, timer)
+        timed.admit()
+        // Ten seconds pass between the library's open and the hand-over.
+        backend.onCurrentStamp = { if (backend.execs.isNotEmpty()) clock.now.set(Duration.ofSeconds(10).toNanos()) }
+        timed.openExec(owner, "p1", "git log", Duration.ofSeconds(30)).await().opened()
+        assertEquals(Duration.ofSeconds(20), timer.tasks.single().delay)
+    }
+
+    @Test
+    fun aCommandWhoseLimitCannotStartIsNotHandedOver() {
+        val refusing =
+            SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM) { _, _ ->
+                throw IllegalStateException("no timer for the test")
+            }
+        refusing.admit()
+        assertThrows(IllegalStateException::class.java) {
+            refusing.openExec(owner, "p1", "git log", LIMIT).await()
+        }
+        assertEquals(emptyList<SshHandle>(), refusing.openHandles)
+        assertEquals(listOf("exec1 forceClose", "exec1 close"), log.takeLast(2))
     }
 }

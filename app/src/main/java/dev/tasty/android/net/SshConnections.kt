@@ -610,12 +610,15 @@ class SshConnections internal constructor(
             if (entry.purpose == Purpose.Prepare) return OpenResult.Opened(registered)
         }
         // The library opens.
+        var openedAt = 0L
         val handle: SshHandle =
             try {
                 prompts.attempt {
                     when (entry.purpose) {
                         Purpose.Exec -> {
                             val port = backend.openExec(registered.alias, entry.command, entry.closeStdin, entry.cancel)
+                            // The command runs from here: its limit counts from now.
+                            openedAt = clock.nanoTime()
                             ExecHandle(entry.owner, entry.profileId, port, table)
                         }
 
@@ -635,6 +638,7 @@ class SshConnections internal constructor(
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
         // The check before the hand-over.
+        var limitFailure: Throwable? = null
         val late =
             lock.withLock {
                 val reason =
@@ -644,7 +648,18 @@ class SshConnections internal constructor(
                         ?: StopReason.RegistrationChanged.takeIf {
                             backend.currentStamp(entry.profileId) !== registered.stamp
                         }
-                if (reason == null) {
+                if (reason == null && handle is ExecHandle) {
+                    // Before the hand-over: a command whose limit could not start is not handed over.
+                    try {
+                        handle.startLimit(timer, left(checkNotNull(entry.limit), openedAt))
+                    } catch (e: Throwable) {
+                        limitFailure = e
+                    }
+                }
+                if (limitFailure != null) {
+                    handle.markClosing(CloseReason.Late)
+                    null
+                } else if (reason == null) {
                     attempts.remove(entry)
                     handles += handle
                     // Handed over: a cancel from now on must not reach the cancel handle, which an
@@ -656,8 +671,11 @@ class SshConnections internal constructor(
                     reason
                 }
             }
+        limitFailure?.let {
+            handle.releaseOnce()
+            throw it
+        }
         if (late == null) {
-            if (handle is ExecHandle) handle.startLimit(timer, checkNotNull(entry.limit))
             onHandOver()
             return OpenResult.Opened(handle)
         }
@@ -670,6 +688,12 @@ class SshConnections internal constructor(
      * the cleanup comes later, after the broker and the gate); null when it goes on. In [lock].
      */
     private fun stopLocked(entry: Entry): StopReason? = entry.stop ?: StopReason.Background.takeIf { !foreground }
+
+    /** What is left of [limit] for a command that opened at [openedAt] ([clock] time); never below zero. */
+    private fun left(
+        limit: Duration,
+        openedAt: Long,
+    ): Duration = limit.minusNanos(clock.nanoTime() - openedAt).takeUnless { it.isNegative } ?: Duration.ZERO
 
     /** The failure to show, or the attempt's stop reason when it was stopped. */
     private fun failed(
