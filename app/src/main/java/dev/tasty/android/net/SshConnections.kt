@@ -506,6 +506,8 @@ class SshConnections internal constructor(
             lock.withLock {
                 while (true) {
                     entry.stop?.let { return OpenResult.Stopped(it) }
+                    // A cleanup began while it waited: it does not start.
+                    if (!entry.held && !foreground) return OpenResult.Stopped(StopReason.Background)
                     if (!entry.held && turn == null && attempts.firstOrNull { !it.held } === entry) break
                     changed.await()
                 }
@@ -525,7 +527,8 @@ class SshConnections internal constructor(
             } catch (e: CancellationException) {
                 lock.withLock {
                     OpenResult.Stopped(
-                        entry.stop ?: if (entry.timedOut) StopReason.PassphraseTimedOut else StopReason.UserCancel,
+                        stopLocked(entry)
+                            ?: if (entry.timedOut) StopReason.PassphraseTimedOut else StopReason.UserCancel,
                     )
                 }
             }
@@ -550,6 +553,7 @@ class SshConnections internal constructor(
 
     /** Steps 2 to 7, on the thread of the attempt that holds the turn. */
     private fun steps(entry: Entry): OpenResult<Any> {
+        stopped(entry)?.let { return it }
         try {
             backend.prepare()
         } catch (e: SetupFailure) {
@@ -638,11 +642,18 @@ class SshConnections internal constructor(
         return OpenResult.Stopped(late)
     }
 
-    /** The failure to show, or the attempt's stop reason when it was cancelled. */
+    /**
+     * Why [entry] stops now: its own stop, or the background once a cleanup began (the cancel of
+     * the cleanup comes later, after the broker and the gate); null when it goes on. In [lock].
+     */
+    private fun stopLocked(entry: Entry): StopReason? = entry.stop ?: StopReason.Background.takeIf { !foreground }
+
+    /** The failure to show, or the attempt's stop reason when it was stopped. */
     private fun failed(
         entry: Entry,
         failure: OpenFailure,
-    ): OpenResult<Any> = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } ?: OpenResult.Failed(failure) }
+    ): OpenResult<Any> =
+        lock.withLock { stopLocked(entry)?.let { OpenResult.Stopped(it) } ?: OpenResult.Failed(failure) }
 
     /**
      * The failure of the library's open, with the registration it used, unless the attempt was
@@ -654,7 +665,7 @@ class SshConnections internal constructor(
         failure: OpenFailure,
     ): OpenResult<Any> {
         lock.withLock {
-            entry.stop?.let { return OpenResult.Stopped(it) }
+            stopLocked(entry)?.let { return OpenResult.Stopped(it) }
             if (backend.currentStamp(entry.profileId) !== registered.stamp) {
                 return OpenResult.Stopped(StopReason.RegistrationChanged)
             }
@@ -671,7 +682,10 @@ class SshConnections internal constructor(
         registered: Registered,
     ): Boolean = backend.currentStamp(profileId) === registered.stamp
 
-    private fun stopped(entry: Entry): OpenResult<Any>? = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } }
+    private fun stopped(entry: Entry): OpenResult<Any>? =
+        lock.withLock {
+            stopLocked(entry)?.let { OpenResult.Stopped(it) }
+        }
 
     /** Cancels [entry] for [reason] (the first reason counts); in [lock]. */
     private fun cancelLocked(
@@ -706,7 +720,7 @@ class SshConnections internal constructor(
         val screen = passphraseScreen ?: return null
         val request = PassphraseRequest(keyName, this)
         val deadline = clock.nanoTime() + prompts.timeout.toNanos()
-        lock.withLock { entry.stop?.let { throw CancellationException("attempt stopped: $it") } }
+        lock.withLock { stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") } }
         try {
             try {
                 screen.show(request)
@@ -718,7 +732,7 @@ class SshConnections internal constructor(
                 // The stop and the time are looked at before the answer, also an answer that came
                 // before this thread looked: a cancel or the end of the time wins over it.
                 while (true) {
-                    entry.stop?.let { throw CancellationException("attempt stopped: $it") }
+                    stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") }
                     val left = deadline - clock.nanoTime()
                     if (left <= 0) {
                         entry.timedOut = true
@@ -797,6 +811,8 @@ class SshConnections internal constructor(
             cleaning = true
             foreground = false
             for (handle in handles) handle.markClosing(CloseReason.Background)
+            // A passphrase wait looks again.
+            changed.signalAll()
         }
 
     /** Stops every attempt for [reason]; returns the owners of the attempts it stopped. */

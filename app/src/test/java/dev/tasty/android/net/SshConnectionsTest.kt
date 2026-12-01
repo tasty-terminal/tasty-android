@@ -192,8 +192,12 @@ class SshConnectionsTest {
 
         @Volatile var forgetFailure: Exception? = null
 
+        /** Runs inside prepare, after it logged. */
+        @Volatile var onPrepare: () -> Unit = {}
+
         override fun prepare() {
             log += "prepare"
+            onPrepare()
         }
 
         override fun profile(id: String): SshProfile? {
@@ -1415,5 +1419,69 @@ class SshConnectionsTest {
     private companion object {
         /** The limit of the commands in these tests; only the fake timer sees it. */
         val LIMIT: Duration = Duration.ofMinutes(1)
+    }
+
+    @Test
+    fun aFailureAfterTheCleanupBeganIsTheBackground() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        backend.onOpen = { _, _ ->
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            throw SftpFailure.SubsystemUnavailable()
+        }
+        val opening = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        // The cleanup began; its cancel has not come yet when the library's open fails.
+        connections.beginCleanup()
+        release.countDown()
+        assertEquals(StopReason.Background, opening.result().stop())
+    }
+
+    @Test
+    fun anAttemptThatMeetsTheCleanupBeforeItsProfileStopsThere() {
+        backend.profileFailure = SshProfileException.Io("for the test")
+        backend.onPrepare = { connections.beginCleanup() }
+        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        assertTrue(log.none { it.startsWith("profile") })
+    }
+
+    @Test
+    fun aWaitingAttemptThatGetsTheTurnDuringTheCleanupDoesNotStart() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val first = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val second = connections.openSftp(other, "p2")
+        val secondResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
+        val awaiting = CountDownLatch(1)
+        val waiter =
+            Thread {
+                awaiting.countDown()
+                secondResult.put(second.await())
+            }.apply { start() }
+        assertTrue(awaiting.await(5, TimeUnit.SECONDS))
+        assertTrue(waiter.parks())
+        connections.beginCleanup()
+        release.countDown()
+        assertEquals(StopReason.Background, first.result().stop())
+        assertEquals(StopReason.Background, checkNotNull(secondResult.poll(5, TimeUnit.SECONDS)).stop())
+        assertEquals(1, log.count { it == "prepare" })
+    }
+
+    @Test
+    fun aPassphraseWaitEndsWhenTheCleanupBegins() {
+        val screen = Passphrases()
+        connections.passphraseScreen = screen
+        backend.onEnsure = { profile, passphrase ->
+            passphrase("k")
+            profile.alias
+        }
+        val opening = run(connections.openSftp(owner, "p1"))
+        assertNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        connections.beginCleanup()
+        assertEquals(StopReason.Background, opening.result().stop())
+        assertNotNull(screen.hidden.poll(5, TimeUnit.SECONDS))
     }
 }
