@@ -903,19 +903,27 @@ class SshConnectionsTest {
         blockOpens(entered, release)
         val first = run(connections.openSftp(owner, "p1"))
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        val second = run(connections.openSftp(other, "p2"))
-        // The end of the first turn takes a while: the second attempt must not start meanwhile.
+        val secondAttempt = connections.openSftp(other, "p2")
+        val secondResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
+        val awaiting = CountDownLatch(1)
+        val second =
+            Thread {
+                awaiting.countDown()
+                secondResult.put(secondAttempt.await())
+            }.apply { start() }
+        assertTrue(awaiting.await(5, TimeUnit.SECONDS))
+        // While the first turn ends, the second attempt is parked inside its await: it has not started.
         val prepared = LinkedBlockingQueue<Int>()
         onTurnEnd = {
             if (turnEnds.get() == 0) {
-                Thread.sleep(200)
+                check(second.parks()) { "the second attempt ended" }
                 prepared.put(log.count { it == "prepare" })
             }
         }
         backend.onOpen = { _, _ -> }
         release.countDown()
         first.result().opened()
-        second.result().opened()
+        checkNotNull(secondResult.poll(5, TimeUnit.SECONDS)).opened()
         assertEquals(1, prepared.poll(5, TimeUnit.SECONDS))
         assertEquals(2, turnBegins.get())
         assertEquals(2, turnEnds.get())
@@ -1025,12 +1033,14 @@ class SshConnectionsTest {
         }
         val closing = threads.submit { sftp.close() }
         assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
-        val all = threads.submit<Set<SshOwner>> { connections.closeAll(CloseReason.Background) }
-        Thread.sleep(100)
-        assertFalse(all.isDone)
+        val all = LinkedBlockingQueue<Set<SshOwner>>()
+        val closer = Thread { all.put(connections.closeAll(CloseReason.Background)) }.apply { start() }
+        // closeAll reached the wait for the owner's close: it is parked, not done.
+        assertTrue(closer.parks())
+        assertTrue(all.isEmpty())
         go.countDown()
         // The owner closed it: closeAll waited for that close and names no owner of its own.
-        assertEquals(emptySet<SshOwner>(), all.get(5, TimeUnit.SECONDS))
+        assertEquals(emptySet<SshOwner>(), all.poll(5, TimeUnit.SECONDS))
         assertTrue(log.contains("sftp1 close"))
         closing.get(5, TimeUnit.SECONDS)
         assertEquals(1, log.count { it == "sftp1 close" })
