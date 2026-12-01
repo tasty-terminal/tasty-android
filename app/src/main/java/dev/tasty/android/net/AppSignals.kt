@@ -175,6 +175,9 @@ class AppSignals internal constructor(
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var network: AppEvent.NetworkChanged? = null
 
+    // Guarded by lock: a callback whose release threw, so it may still be registered.
+    private var leftover: ConnectivityManager.NetworkCallback? = null
+
     // Written under lock, before the event of its switch is sent; read without it.
     @Volatile
     private var side = AppSide.NotStarted
@@ -203,12 +206,22 @@ class AppSignals internal constructor(
      * the lifecycle refuses the observer, the exception reaches the caller and the signals stay
      * stopped, so a later call can try again. In the second case the registered callback is
      * released first; when that release throws too, its exception is added to the one thrown as
-     * suppressed.
+     * suppressed, and the next call releases that callback again before it registers a new one
+     * (a callback the system no longer has counts as released). When that release fails again,
+     * its exception reaches the caller and the signals stay stopped.
      */
     @MainThread
     fun start() {
         synchronized(lock) {
             if (callback != null) return
+            leftover?.let { old ->
+                try {
+                    networks.unregister(old)
+                } catch (_: IllegalArgumentException) {
+                    // Not registered: the failed release had released it after all.
+                }
+                leftover = null
+            }
             val cb = DefaultCallback()
             // Set before registering so that a first call that comes on the system thread while
             // register runs is kept: it waits for the lock and then sees cb as the current callback.
@@ -228,6 +241,7 @@ class AppSignals internal constructor(
                     networks.unregister(cb)
                 } catch (release: Throwable) {
                     e.addSuppressed(release)
+                    leftover = cb
                 } finally {
                     callback = null
                     network = null

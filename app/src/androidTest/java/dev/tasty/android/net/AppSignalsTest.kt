@@ -543,12 +543,103 @@ class AppSignalsTest {
         override fun removeObserver(observer: LifecycleObserver) = Unit
     }
 
-    /** Releases on the real ConnectivityManager, then throws. */
+    /** Refuses the first release before it releases anything, then passes the calls on. */
+    private class FailingFirstReleaseSource(
+        private val real: DefaultNetworkSource,
+        private var refusals: Int = 1,
+    ) : DefaultNetworkSource {
+        val attempts = mutableListOf<ConnectivityManager.NetworkCallback>()
+        val released = mutableListOf<ConnectivityManager.NetworkCallback>()
+
+        override fun register(callback: ConnectivityManager.NetworkCallback) {
+            real.register(callback)
+            attempts += callback
+        }
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) {
+            if (refusals > 0) {
+                refusals--
+                throw IllegalStateException("release refused for the test")
+            }
+            real.unregister(callback)
+            released += callback
+        }
+
+        override fun current(): AppEvent.NetworkChanged? = real.current()
+    }
+
+    /** Refuses the first observer, then passes the calls on to [real]. */
+    private class RefusingOnceLifecycle(
+        private val real: Lifecycle,
+    ) : Lifecycle() {
+        private var refused = false
+
+        override val currentState: State get() = real.currentState
+
+        override fun addObserver(observer: LifecycleObserver) {
+            if (!refused) {
+                refused = true
+                throw IllegalStateException("refused for the test")
+            }
+            real.addObserver(observer)
+        }
+
+        override fun removeObserver(observer: LifecycleObserver) = real.removeObserver(observer)
+    }
+
+    @Test
+    fun aReleaseThatFailedBeforeReleasingIsDoneOnTheNextStart() {
+        val source = FailingFirstReleaseSource(ConnectivityDefaultNetworkSource(connectivity))
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(RefusingOnceLifecycle(owner.lifecycle), source)
+        val events = collect(signals)
+        started += signals
+        var thrown: Throwable? = null
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertEquals("refused for the test", thrown?.message)
+        assertEquals(listOf("release refused for the test"), thrown!!.suppressed.map { it.message })
+        assertTrue(source.released.isEmpty())
+
+        // The next start first releases the callback that is still registered.
+        start(signals)
+        assertEquals(listOf(source.attempts[0]), source.released)
+        assertEquals(2, source.attempts.size)
+        val first = events.next()
+        assertTrue("first event $first", first is AppEvent.NetworkChanged)
+        assertEquals(systemDefaultNetwork(), (first as AppEvent.NetworkChanged).handle)
+        stop(signals)
+        assertEquals(source.attempts, source.released)
+    }
+
+    @Test
+    fun aLeftoverWhoseReleaseFailsAgainIsKeptForTheStartAfter() {
+        val source = FailingFirstReleaseSource(ConnectivityDefaultNetworkSource(connectivity), refusals = 2)
+        val owner = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val signals = AppSignals(RefusingOnceLifecycle(owner.lifecycle), source)
+        started += signals
+        var thrown: Throwable? = null
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertEquals("refused for the test", thrown?.message)
+        // The release of the leftover fails again: the start fails and registers nothing new.
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertEquals("release refused for the test", thrown?.message)
+        assertEquals(1, source.attempts.size)
+        assertTrue(source.released.isEmpty())
+        // The start after that releases it, then starts.
+        start(signals)
+        assertEquals(listOf(source.attempts[0]), source.released)
+        assertEquals(2, source.attempts.size)
+        stop(signals)
+        assertEquals(source.attempts, source.released)
+    }
+
+    /** Releases on the real ConnectivityManager, then throws the first time. */
     private class FailingReleaseSource(
         private val real: DefaultNetworkSource,
     ) : DefaultNetworkSource {
         val attempts = mutableListOf<ConnectivityManager.NetworkCallback>()
         val unregistered = mutableListOf<ConnectivityManager.NetworkCallback>()
+        private var refused = false
 
         override fun register(callback: ConnectivityManager.NetworkCallback) {
             real.register(callback)
@@ -558,7 +649,10 @@ class AppSignalsTest {
         override fun unregister(callback: ConnectivityManager.NetworkCallback) {
             unregistered += callback
             real.unregister(callback)
-            throw IllegalStateException("release refused for the test")
+            if (!refused) {
+                refused = true
+                throw IllegalStateException("release refused for the test")
+            }
         }
 
         override fun current(): AppEvent.NetworkChanged? = real.current()
@@ -576,13 +670,15 @@ class AppSignalsTest {
         assertEquals(source.attempts, source.unregistered)
         assertNull(signals.currentNetwork())
 
-        // Stopped: stop releases nothing, and the next start registers again.
+        // Stopped: stop releases nothing, and the next start registers again. It first tries the
+        // release that threw again; the system no longer has that callback, and that try passes
+        // (on API 37 it returns; an IllegalArgumentException would count as released too).
         stop(signals)
         assertEquals(1, source.unregistered.size)
         instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
         assertEquals("refused for the test", thrown?.message)
         assertEquals(2, source.attempts.size)
-        assertEquals(source.attempts, source.unregistered)
+        assertEquals(listOf(source.attempts[0], source.attempts[0], source.attempts[1]), source.unregistered)
     }
 
     @Test
