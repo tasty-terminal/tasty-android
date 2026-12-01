@@ -5,6 +5,7 @@ import dev.tasty.android.core.SshProfileException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -27,6 +28,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The rules of the one SSH open boundary, with the real question broker and a fake backend that
@@ -262,6 +264,12 @@ class SshConnectionsTest {
         override fun show(request: PassphraseRequest) = shown.put(request)
 
         override fun hide(request: PassphraseRequest) = hidden.put(request)
+    }
+
+    private class FakeClock : SshPromptBroker.Clock {
+        val now = AtomicLong(0)
+
+        override fun nanoTime(): Long = now.get()
     }
 
     private class Store(
@@ -1129,5 +1137,81 @@ class SshConnectionsTest {
         assertFalse(connections.isCurrent("p1", registered))
         // A failure before the registration has none.
         assertNull((connections.openSftp(owner, "none").await() as OpenResult.Failed).registered)
+    }
+
+    @Test
+    fun aCancelWinsOverAnAnswerThatCameFirst() {
+        lateinit var attempt: SshConnections.Attempt<SftpHandle>
+        val given = "secret".toCharArray()
+        connections.passphraseScreen =
+            object : PassphraseScreen {
+                override fun show(request: PassphraseRequest) {
+                    attempt.cancel()
+                    request.answer(given)
+                }
+
+                override fun hide(request: PassphraseRequest) = Unit
+            }
+        val thrown = LinkedBlockingQueue<Throwable>()
+        backend.onEnsure = { profile, passphrase ->
+            try {
+                passphrase("k")
+            } catch (e: Throwable) {
+                thrown.put(e)
+                throw e
+            }
+            profile.alias
+        }
+        attempt = connections.openSftp(owner, "p1")
+        assertEquals(StopReason.UserCancel, run(attempt).result().stop())
+        assertTrue(thrown.poll(5, TimeUnit.SECONDS) is java.util.concurrent.CancellationException)
+        assertTrue(given.all { it == '\u0000' })
+    }
+
+    @Test
+    fun theDeadlineWinsOverAnAnswerThatCameFirst() {
+        val clock = FakeClock()
+        val timed = SshConnections(backend, prompts, turns, clock)
+        timed.admit()
+        val given = "secret".toCharArray()
+        timed.passphraseScreen =
+            object : PassphraseScreen {
+                override fun show(request: PassphraseRequest) {
+                    clock.now.addAndGet(prompts.timeout.toNanos() + 1)
+                    request.answer(given)
+                }
+
+                override fun hide(request: PassphraseRequest) = Unit
+            }
+        backend.onEnsure = { profile, passphrase ->
+            passphrase("k")
+            profile.alias
+        }
+        assertEquals(StopReason.PassphraseTimedOut, timed.openSftp(owner, "p1").await().stop())
+        assertTrue(given.all { it == '\u0000' })
+    }
+
+    @Test
+    fun aScreenThatThrowsInShowGetsItsRequestEnded() {
+        val given = "secret".toCharArray()
+        val hidden = LinkedBlockingQueue<PassphraseRequest>()
+        connections.passphraseScreen =
+            object : PassphraseScreen {
+                override fun show(request: PassphraseRequest) {
+                    request.answer(given)
+                    throw IllegalStateException("no window for the test")
+                }
+
+                override fun hide(request: PassphraseRequest) = hidden.put(request)
+            }
+        val got = LinkedBlockingQueue<String>()
+        backend.onEnsure = { profile, passphrase ->
+            got.put(passphrase("k")?.let { String(it) } ?: "null")
+            profile.alias
+        }
+        connections.openSftp(owner, "p1").await().opened()
+        assertEquals("null", got.poll())
+        assertTrue(given.all { it == '\u0000' })
+        assertNotNull(hidden.poll(5, TimeUnit.SECONDS))
     }
 }

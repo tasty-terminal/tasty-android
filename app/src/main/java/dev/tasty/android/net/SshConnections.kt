@@ -250,7 +250,7 @@ interface PassphraseScreen {
     /** Shows [request]; returns soon, the answer comes later. Called on the attempt's thread. */
     fun show(request: PassphraseRequest)
 
-    /** Takes [request] away; called once for each [show], after it returned. */
+    /** Takes [request] away; called once for each [show], after it returned or threw. */
     fun hide(request: PassphraseRequest)
 }
 
@@ -707,16 +707,24 @@ class SshConnections internal constructor(
         val request = PassphraseRequest(keyName, this)
         val deadline = clock.nanoTime() + prompts.timeout.toNanos()
         lock.withLock { entry.stop?.let { throw CancellationException("attempt stopped: $it") } }
-        screen.show(request)
         try {
+            try {
+                screen.show(request)
+            } catch (_: Exception) {
+                // A screen that cannot show the request gives no passphrase.
+                return null
+            }
             lock.withLock {
-                while (!request.answered) {
+                // The stop and the time are looked at before the answer, also an answer that came
+                // before this thread looked: a cancel or the end of the time wins over it.
+                while (true) {
                     entry.stop?.let { throw CancellationException("attempt stopped: $it") }
                     val left = deadline - clock.nanoTime()
                     if (left <= 0) {
                         entry.timedOut = true
                         throw CancellationException("no passphrase in time")
                     }
+                    if (request.answered) break
                     changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
                 }
                 val text = request.text
