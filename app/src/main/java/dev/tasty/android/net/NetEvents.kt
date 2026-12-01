@@ -15,6 +15,7 @@ import uniffi.tasty_net.NetEvent
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.TastyNet
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The one reader of the library's event stream ([TastyNet.events]); no other app code reads it, as
@@ -123,7 +124,13 @@ class NetEvents internal constructor(
     ) {
         if (sessions) sessionList.value = source.sessions()
         if (connections) connectionList.value = source.connections()
+        snapshotCount.incrementAndGet()
     }
+
+    private val snapshotCount = AtomicLong()
+
+    /** How many times the pump read the lists, the start's first read included; tests see that it runs. */
+    internal val snapshots: Long get() = snapshotCount.get()
 
     companion object {
         /** How long one read waits; the pump checks for its end between reads. */
