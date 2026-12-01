@@ -413,6 +413,9 @@ class SshTargetsTest {
 
         assertEquals(SshTargetException.Kind.Closed, failure { targets.ensure(profile) }.kind)
         assertEquals(emptyMap<String, Any>(), registered())
+        // Closed comes first, also for an alias that is refused on its own.
+        val wrong = profiles.add("me@box")
+        assertEquals(SshTargetException.Kind.Closed, failure { targets.ensure(wrong) }.kind)
     }
 
     @Test
