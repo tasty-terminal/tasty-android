@@ -128,9 +128,12 @@ class SshTargets internal constructor(
 
     /**
      * Stops following the key store and removes the registrations this object made. An [ensure]
-     * that runs meanwhile or comes after registers nothing and fails with [Kind.Closed]. Its own
-     * state is cleared first, so a library that fails to remove a target (one already closed, for
-     * one) leaves no registration in this object.
+     * called after it fails with [Kind.Closed] whatever its profile. An [ensure] that runs
+     * meanwhile looks again just before it registers, in the same lock: when [close] came first it
+     * registers nothing and fails with [Kind.Closed], and when it registered first [close] removes
+     * that registration. Until that look it can still end with another failure of its own (a
+     * passphrase not given, for one). Its own state is cleared first, so a library that fails to
+     * remove a target (one already closed, for one) leaves no registration in this object.
      */
     fun close() =
         vault.withChangeLock {
@@ -153,8 +156,9 @@ class SshTargets internal constructor(
      * registered; when it was removed, nothing is. [passphrase] is asked for a key that is locked with one; it
      * returns the typed characters, which are cleared once used, or null to give up.
      *
-     * @throws SshTargetException for the alias, a key, a profile that was removed or keeps
-     *   changing, or the library's refusal. A failure leaves the profile's old registration as it is.
+     * @throws SshTargetException for this object closed (first, see [close]), the alias, a key, a
+     *   profile that was removed or keeps changing, or the library's refusal. A failure leaves the
+     *   profile's old registration as it is.
      */
     @WorkerThread
     fun ensure(
@@ -163,12 +167,13 @@ class SshTargets internal constructor(
     ): List<KeyFingerprintRecord> {
         var current = profile
         repeat(MAX_TRIES) {
-            sshAliasDestinationProblem(current.alias)?.let { problem ->
-                throw SshTargetException(Kind.AliasNotDestination, current.alias, aliasProblem = problem)
-            }
             val stamp =
                 vault.withChangeLock {
+                    // Closed comes before any other failure.
                     if (closed) throw SshTargetException(Kind.Closed, current.alias)
+                    sshAliasDestinationProblem(current.alias)?.let { problem ->
+                        throw SshTargetException(Kind.AliasNotDestination, current.alias, aliasProblem = problem)
+                    }
                     stampOf(current).takeUnless { registered[current.id] == it && isInLibrary(current.alias) }
                 } ?: return emptyList()
             // The keys are made from the stamp's own copy of the names: the caller's list can
