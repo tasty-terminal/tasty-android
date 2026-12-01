@@ -145,7 +145,12 @@ class SshLiveTest {
         val profiles = SshProfiles(File(dir, "profiles"))
         val profile = setUp(entry.sshFolder, vault, profiles)
         val backend = closer.add(SshOpenBackendNet({ entry }, vault, profiles)) { it.close() }
-        val connections = SshConnections(backend, prompts, gate)
+
+        // Closed before the backend: a handle a failed test left open is closed too.
+        val connections =
+            closer.add(SshConnections(backend, prompts, gate)) { connections ->
+                connections.openHandles.forEach { it.close() }
+            }
         val events = NetEvents(entry.net)
         private val pump = closer.add(events.start()) { runBlocking { it.cancelAndJoin() } }
 
@@ -188,8 +193,8 @@ class SshLiveTest {
 
     /**
      * Runs [test] with a rig, then ends every part of it. It checks that the rig left nothing: its
-     * folder, its Keystore key and its key vault listener are gone, and the app's own Keystore key
-     * is there exactly when it was before.
+     * folder, its Keystore key, its key vault listener and its open handles are gone, and the
+     * app's own Keystore key is there exactly when it was before.
      */
     private fun <T> rig(
         check: (LocalNetworkGate) -> LocalNetworkCheck = { it },
@@ -209,6 +214,7 @@ class SshLiveTest {
                 assertFalse(keyStore().containsAlias(rig.vaultAlias))
                 assertEquals(0, rig.vault.changeListenerCount)
                 assertTrue(rig.executor.isTerminated)
+                assertEquals(emptyList<SshHandle>(), rig.connections.openHandles)
             }
             assertEquals(appKeyBefore, keyStore().containsAlias(KeyVault.APP_ALIAS))
         }
