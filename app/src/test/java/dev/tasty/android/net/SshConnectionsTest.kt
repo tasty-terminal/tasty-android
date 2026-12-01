@@ -1942,6 +1942,23 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun aHandOverCheckThatThrowsFreesTheOpenedHandle() {
+        // The read of the stamp before the library's open works; the one before the hand-over throws.
+        backend.onCurrentStamp = {
+            if (backend.sftps.isNotEmpty() || backend.execs.isNotEmpty()) throw IllegalStateException("stamp")
+        }
+        val sftp = runCatching { connections.openSftp(owner, "p1").await() }.exceptionOrNull()
+        assertTrue(sftp is IllegalStateException)
+        assertEquals(1, log.count { it == "sftp1 close" })
+        backend.sftps.clear()
+        val exec = runCatching { connections.openExec(owner, "p1", "git log", LIMIT).await() }.exceptionOrNull()
+        assertTrue(exec is IllegalStateException)
+        assertEquals(1, log.count { it == "exec1 close" })
+        assertTrue(timer.tasks.single().cancelled)
+        assertTrue(connections.openHandles.isEmpty())
+    }
+
+    @Test
     fun theLimitRunsWhileTheHandOverWaits() {
         val inCheck = CountDownLatch(1)
         val go = CountDownLatch(1)

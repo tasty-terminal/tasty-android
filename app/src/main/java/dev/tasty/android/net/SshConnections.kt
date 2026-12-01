@@ -669,8 +669,16 @@ class SshConnections internal constructor(
             } catch (e: ExecFailure) {
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
-        // The check before the hand-over.
-        val late = handOver(entry, registered, handle)
+        // The check before the hand-over. Until the hand-over the handle is this attempt's: a check
+        // that throws frees it, its port and its limit, before the failure goes on.
+        val late =
+            try {
+                handOver(entry, registered, handle)
+            } catch (e: Throwable) {
+                handle.markClosing(CloseReason.Late)
+                handle.releaseOnce()
+                throw e
+            }
         if (late == null) {
             onHandOver()
             return OpenResult.Opened(handle)
