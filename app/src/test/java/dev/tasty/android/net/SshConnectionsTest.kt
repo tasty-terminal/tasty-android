@@ -1904,4 +1904,22 @@ class SshConnectionsTest {
         val answer = checkNotNull(asked.poll(5, TimeUnit.SECONDS)).exceptionOrNull()
         assertTrue(answer is java.util.concurrent.CancellationException)
     }
+
+    @Test
+    fun aCancelAheadAfterTheCleanupBeganCancelsNothing() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val ahead = connections.openSftp(owner, "p1")
+        val running = run(ahead)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val behind = connections.openSftp(other, "p2")
+        assertEquals(AttemptStatus.Waiting(ahead.info), behind.status.value)
+        connections.beginCleanup()
+        // The screen behind acts on the attempt it showed, after the cleanup began.
+        behind.cancelAhead(ahead.info)
+        connections.cancelAll(StopReason.Background)
+        release.countDown()
+        assertEquals(StopReason.Background, running.result().stop())
+    }
 }
