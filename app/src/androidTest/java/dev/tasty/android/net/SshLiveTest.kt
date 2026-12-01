@@ -451,6 +451,27 @@ class SshLiveTest {
         assertTrue(runCatching { entry.net.settings() }.exceptionOrNull() is IllegalStateException)
     }
 
+    @Test
+    fun aTestThatFailsWithAHandleOpenLeavesItClosed() {
+        needsAServer()
+        grantLocalNetwork()
+        var opened: SftpHandle? = null
+        val thrown =
+            runCatching {
+                rig { rig ->
+                    // No signals and no screen: only the rig would close the handle.
+                    rig.connections.admit()
+                    val result = rig.connections.openSftp(SshOwner { }, rig.profile.id).await()
+                    opened = (result as? OpenResult.Opened)?.value
+                    checkNotNull(opened) { "open ended with ${describe(result)}" }
+                    throw IllegalStateException("the test fails here with its handle open")
+                }
+            }.exceptionOrNull()
+        // The test's own failure came out, not a check of the rig: the handle was closed for it.
+        assertEquals("the test fails here with its handle open", thrown?.message)
+        assertEquals(CloseReason.Owner, checkNotNull(opened).closedFor)
+    }
+
     private class Opened(
         val value: SftpHandle,
         val ensureNanos: Long,
