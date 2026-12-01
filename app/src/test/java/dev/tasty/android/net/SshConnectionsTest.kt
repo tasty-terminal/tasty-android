@@ -1941,4 +1941,28 @@ class SshConnectionsTest {
         go.countDown()
         assertEquals(AppStopReason.AppTimeout, opening.result().opened().appStop)
     }
+
+    @Test
+    fun theEndReadAfterACloseIsTheEndTheReadMarked() {
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
+        backend.execs.single().onNext = { ExecEventRecord.Exit(ExitRecord.Code(0u)) }
+        val marked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        exec.onEndMarked = {
+            marked.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        val reading = daemon { exec.next(null) }
+        assertTrue(marked.await(5, TimeUnit.SECONDS))
+        // The owner's close returns while the read has marked the end and not kept it yet.
+        exec.close()
+        assertEquals(CloseReason.Ended, exec.closedFor)
+        val seen = LinkedBlockingQueue<List<ExecEnd?>>()
+        val looking = daemon { seen.put(listOf(exec.end)) }
+        // The reader of the end either returned or waits to enter the monitor the read holds.
+        waitFor { looking.state == Thread.State.BLOCKED || !looking.isAlive }
+        go.countDown()
+        assertEquals(listOf<ExecEnd?>(ExecEnd.Exit(ExitRecord.Code(0u))), seen.poll(5, TimeUnit.SECONDS))
+        reading.join(5000)
+    }
 }

@@ -424,8 +424,11 @@ class ExecHandle internal constructor(
     /** Why the app stopped the command, or null. */
     val appStop: AppStopReason? get() = stop.get()
 
-    /** How the library said the command ended, once it was read; null before. */
-    val end: ExecEnd? get() = ended.get()
+    /**
+     * How the library said the command ended, once it was read; null before. Read in the monitor
+     * the read keeps it in, so a handle marked ended already shows its end.
+     */
+    val end: ExecEnd? get() = synchronized(ended) { ended.get() }
 
     /** Runs after a read came back and was found open, before its end is kept; tests close in between. */
     @Volatile internal var afterRead: () -> Unit = {}
