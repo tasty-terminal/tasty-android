@@ -384,6 +384,9 @@ class SshConnections internal constructor(
     private var signalsMissing = false
     private val changing = HashMap<String, Int>()
     private val owners = LinkedHashSet<SshOwner>()
+
+    // The owners a notice is being told to, with the thread that tells it; release waits for them.
+    private val telling = ArrayList<Pair<SshOwner, Thread>>()
     private val handles = ArrayList<SshHandle>()
 
     /** The screen for passphrases; with none, a locked key is not opened. */
@@ -788,6 +791,8 @@ class SshConnections internal constructor(
 
     /**
      * The owner [owner] is done: its attempts stop, its handles close, and it hears nothing more.
+     * A notice that another thread is telling it meanwhile ends before this returns; a notice must
+     * not wait for the release of another owner.
      */
     @WorkerThread
     fun release(owner: SshOwner) {
@@ -795,6 +800,8 @@ class SshConnections internal constructor(
             lock.withLock {
                 owners.remove(owner)
                 for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
+                val me = Thread.currentThread()
+                while (telling.any { it.first === owner && it.second !== me }) changed.awaitUninterruptibly()
                 takeHandlesLocked(CloseReason.Owner) { it.owner === owner }
             }
         releaseAll(closing)
@@ -881,16 +888,10 @@ class SshConnections internal constructor(
     /** Whether the app signals could not start; then no attempt is taken. */
     internal fun signalsMissing(missing: Boolean) = lock.withLock { signalsMissing = missing }
 
-    /** Tells every owner [notice], outside the lock. */
+    /** Tells [notice] to every owner that is still an owner when its turn comes, outside the lock. */
     internal fun notifyOwners(notice: SshNotice) {
         val all = lock.withLock { owners.toList() }
-        for (owner in all) {
-            try {
-                owner.onNotice(notice)
-            } catch (_: Exception) {
-                // The other owners still hear it.
-            }
-        }
+        for (owner in all) tell(owner, notice)
     }
 
     /** The handles open now; for tests and the session summary. */
@@ -1013,12 +1014,30 @@ class SshConnections internal constructor(
         owners: Set<SshOwner>,
         notice: SshNotice,
     ) {
-        for (owner in owners) {
-            if (lock.withLock { owner !in this.owners }) continue
-            try {
-                owner.onNotice(notice)
-            } catch (_: Exception) {
-                // The other owners still hear it.
+        for (owner in owners) tell(owner, notice)
+    }
+
+    /**
+     * Tells [notice] to [owner] outside the lock when it is still an owner; [release] waits for it,
+     * so an owner released by then hears nothing more.
+     */
+    private fun tell(
+        owner: SshOwner,
+        notice: SshNotice,
+    ) {
+        val mark = owner to Thread.currentThread()
+        lock.withLock {
+            if (owner !in owners) return
+            telling += mark
+        }
+        try {
+            owner.onNotice(notice)
+        } catch (_: Exception) {
+            // The other owners still hear it.
+        } finally {
+            lock.withLock {
+                telling.remove(mark)
+                changed.signalAll()
             }
         }
     }

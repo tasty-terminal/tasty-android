@@ -1504,4 +1504,41 @@ class SshConnectionsTest {
         assertEquals(emptySet<SshOwner>(), stopped + closed)
         assertEquals(setOf(owner, handleOwner), concerned)
     }
+
+    @Test
+    fun anOwnerReleasedByAnEarlierNoticeHearsNothing() {
+        val heard = CopyOnWriteArrayList<SshNotice>()
+        val second = SshOwner { heard += it }
+        val first = SshOwner { connections.release(second) }
+        connections.openSftp(first, "p1").await().opened()
+        connections.openSftp(second, "p2").await().opened()
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertEquals(emptyList<SshNotice>(), heard)
+    }
+
+    @Test
+    fun aReleaseWaitsForTheNoticeBeingTold() {
+        val inNotice = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val events = CopyOnWriteArrayList<String>()
+        val slow =
+            SshOwner {
+                inNotice.countDown()
+                check(go.await(5, TimeUnit.SECONDS))
+                events += "notice returned"
+            }
+        connections.openSftp(slow, "p1").await().opened()
+        val telling = threads.submit { connections.notifyOwners(SshNotice.NetworkMissing) }
+        assertTrue(inNotice.await(5, TimeUnit.SECONDS))
+        val releasing =
+            Thread {
+                connections.release(slow)
+                events += "release returned"
+            }.apply { start() }
+        assertTrue(releasing.parks())
+        go.countDown()
+        telling.get(5, TimeUnit.SECONDS)
+        releasing.join(5000)
+        assertEquals(listOf("notice returned", "release returned"), events)
+    }
 }
