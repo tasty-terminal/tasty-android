@@ -538,8 +538,7 @@ class SshPromptBrokerTest {
 
     @Test
     fun anAnswerGivenInsideAShowThatThrowsIsNoAnswer() {
-        // Not an Exception: the question still ends and its place is free for the next one.
-        val screen = BreakingScreen(AssertionError("answered, then failed")) { it.confirm(true) }
+        val screen = BreakingScreen(IllegalStateException("answered, then failed")) { it.confirm(true) }
         broker.attach(screen)
         val release = CountDownLatch(1)
         holdAttempt(release)
@@ -554,6 +553,46 @@ class SshPromptBrokerTest {
         assertEquals(
             listOf("show $hostKey", "hide $hostKey", "show $password", "hide $password"),
             screen.events.toList(),
+        )
+        release.countDown()
+    }
+
+    @Test
+    fun anErrorFromAShowOnAnotherThreadEndsTheQuestionAndFreesItsPlace() {
+        // The second show runs on the thread that answers the first; it throws an error, not an
+        // Exception, which must neither reach that thread nor keep the second in place.
+        val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val shown = LinkedBlockingQueue<SshQuestionHandle>()
+        broker.attach(
+            object : SshQuestionScreen {
+                override fun show(question: SshQuestionHandle) {
+                    events += "show ${question.question}"
+                    if (question.question == SshQuestion.Password("b", "h")) throw AssertionError("screen broke")
+                    shown.add(question)
+                }
+
+                override fun hide(question: SshQuestionHandle) {
+                    events += "hide ${question.question}"
+                }
+            },
+        )
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val first = later { broker.password("a", "h") }
+        val firstShown = shown.poll(WAIT_S, TimeUnit.SECONDS)!!
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.questionsInLine == 1 }
+        firstShown.answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        val third = later { broker.password("c", "h") }
+        shown.poll(WAIT_S, TimeUnit.SECONDS)!!.answer("3".toCharArray())
+        assertEquals("3", third.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(1, broker.runningAttempts)
+        val (a, b, c) = listOf("a", "b", "c").map { SshQuestion.Password(it, "h") }
+        assertEquals(
+            listOf("show $a", "hide $a", "show $b", "hide $b", "show $c", "hide $c"),
+            events.toList(),
         )
         release.countDown()
     }
