@@ -385,6 +385,9 @@ class SshConnections internal constructor(
     /** The screen for passphrases; with none, a locked key is not opened. */
     @Volatile var passphraseScreen: PassphraseScreen? = null
 
+    /** Runs right after a hand-over, before the attempt ends; tests use it to cancel in between. */
+    @Volatile internal var onHandOver: () -> Unit = {}
+
     /** An attempt in the table. */
     inner class Attempt<T> internal constructor(
         private val entry: Entry,
@@ -400,10 +403,16 @@ class SshConnections internal constructor(
         /** Cancels it as the user. */
         fun cancel() = lock.withLock { cancelLocked(entry, StopReason.UserCancel) }
 
-        /** Cancels the attempt that holds the turn, when it is another one. */
-        fun cancelAhead() =
+        /**
+         * Cancels the attempt that holds the turn, when it is still [ahead] (the one this attempt's
+         * status showed) and this attempt has not ended. A stale [ahead] cancels nothing.
+         */
+        fun cancelAhead(ahead: AttemptInfo) =
             lock.withLock {
-                turn?.takeIf { it !== entry }?.let { cancelLocked(it, StopReason.UserCancel) }
+                val running = turn
+                if (!entry.done && running != null && running !== entry && running.number == ahead.number) {
+                    cancelLocked(running, StopReason.UserCancel)
+                }
             }
 
         /** Runs the attempt on the calling thread and returns how it ended. Call it once. */
@@ -521,7 +530,9 @@ class SshConnections internal constructor(
                 }
                 entry.done = true
                 entry.status.value = AttemptStatus.Done
-                for (other in attempts) if (!other.held) other.status.value = AttemptStatus.Waiting(turn?.info)
+                for (other in attempts) {
+                    if (!other.held && other !== turn) other.status.value = AttemptStatus.Waiting(turn?.info)
+                }
                 changed.signalAll()
             }
             closeQuietly(entry.cancel)
@@ -597,11 +608,19 @@ class SshConnections internal constructor(
                 if (reason == null) {
                     attempts.remove(entry)
                     handles += handle
-                    return OpenResult.Opened(handle)
+                    // Handed over: a cancel from now on must not reach the cancel handle, which an
+                    // open command still follows.
+                    entry.done = true
+                    null
+                } else {
+                    handle.markClosing(CloseReason.Late)
+                    reason
                 }
-                handle.markClosing(CloseReason.Late)
-                reason
             }
+        if (late == null) {
+            onHandOver()
+            return OpenResult.Opened(handle)
+        }
         handle.release()
         return OpenResult.Stopped(late)
     }

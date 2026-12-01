@@ -493,7 +493,7 @@ class SshConnectionsTest {
         waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
         // The screen behind cancels the attempt ahead.
         backend.onOpen = { _, _ -> }
-        second.cancelAhead()
+        second.cancelAhead(first.info)
         assertEquals("none", answered.poll(5, TimeUnit.SECONDS))
         assertNull(prompts.shownQuestion)
         assertEquals(StopReason.UserCancel, opening.result().stop())
@@ -872,5 +872,59 @@ class SshConnectionsTest {
         assertEquals(StopReason.OwnerGone, gone.await().stop())
         assertEquals(listOf(1, 1, 1, 1), backend.tokens.map { it.closes.get() })
         assertEquals(2, log.count { it == "prepare" })
+    }
+
+    @Test
+    fun aQueuedCancelKeepsTheStatusOfTheTurnHolder() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val first = connections.openSftp(owner, "p1")
+        val opening = run(first)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val second = connections.openSftp(other, "p2")
+        val behind = run(second)
+        waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
+        second.cancel()
+        assertEquals(StopReason.UserCancel, behind.result().stop())
+        assertSame(AttemptStatus.Running, first.status.value)
+        backend.onOpen = { _, _ -> }
+        release.countDown()
+        opening.result().opened()
+    }
+
+    @Test
+    fun cancelAheadCancelsOnlyTheAttemptItShowed() {
+        val finished = connections.openSftp(owner, "p1")
+        finished.await().opened()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val held = connections.openSftp(owner, "p1")
+        val running = run(held)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val behind = connections.openSftp(other, "p2")
+        val token = backend.tokens[1]
+        // The screen behind still shows the attempt that ended: the one running now stays.
+        behind.cancelAhead(finished.info)
+        // An attempt that ended cancels nothing.
+        finished.cancelAhead(held.info)
+        assertEquals(0, token.cancels.get())
+        behind.cancelAhead(held.info)
+        assertEquals(1, token.cancels.get())
+        release.countDown()
+        assertEquals(StopReason.UserCancel, running.result().stop())
+        backend.onOpen = { _, _ -> }
+        run(behind).result().opened()
+    }
+
+    @Test
+    fun aCancelAfterTheHandOverLeavesTheCommandAlone() {
+        val attempt = connections.openExec(owner, "p1", "git log")
+        connections.onHandOver = { attempt.cancel() }
+        val exec = attempt.await().opened()
+        val token = backend.tokens.single()
+        assertEquals(0, token.cancels.get())
+        assertNull(exec.closedFor)
     }
 }
