@@ -295,10 +295,10 @@ class SshPromptBrokerTest {
         holdAttempt(open)
         val answer = later { broker.password("me", "edge") }
         screen.nextStarted()
-        val withdrawn = later { broker.withdraw() }
-        awaitState { broker.shownQuestion == null }
+        // The withdrawal returns without waiting for the running show; its hide runs after the show.
+        broker.withdraw()
+        assertEquals(emptyList<String>(), screen.events.toList())
         release.countDown()
-        withdrawn.get(WAIT_S, TimeUnit.SECONDS)
         assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
         val question = SshQuestion.Password("me", "edge")
         assertEquals(listOf("show $question", "hide $question"), screen.events.toList())
