@@ -312,30 +312,17 @@ data class ProfileRemoval(
  * wait for the line. A question callback the library made for an earlier attempt can still come
  * late while the next one runs; the question screen shows only what the question carries.
  *
- * An attempt ([openSftp], [openExec], [prepareTarget]) runs these steps, in this order:
- * 0. It is put in the table with a new cancel handle, unless the app is in the background, the
- *    signals are missing, or its profile is being changed. From the start of the cleanup after a
- *    switch to the background until the app is in the foreground again ([admit]) it is kept; it
- *    ends when the cleanup ends with the app still in the background.
- * 1. It waits for its turn; a cancel meanwhile ends only its own wait. An attempt cancelled before
- *    its [Attempt.await] ran leaves the line at once and closes its cancel handle; the await
- *    returns the stop.
- * 2. The entry and the SSH folders are made ready.
- * 3. The stored profile is read.
- * 4. It is registered ([SshTargets.ensure]); a locked key's passphrase is asked on [PassphraseScreen].
- * 5. In the lock: still valid (not cancelled, the app not in the background, the profile not
- *    being changed), and the registration is still the one returned.
- * 6. The library opens it inside [SshPromptBroker.attempt], with the alias registered and the
- *    attempt's cancel handle.
- * 7. In the lock, at once: still valid, the profile not being changed, the registration the same,
- *    the attempt out of the table and the handle into the handle table. Otherwise the handle is
- *    closed at once.
- * A failure is shown only for an attempt still valid in the lock; a cancelled one ends with its
- * reason ([OpenResult.Stopped]), and a failed open whose registration changed meanwhile ends with
- * [StopReason.RegistrationChanged]. At the end the attempt leaves the table and gives up the turn, and
- * closes its cancel handle once. The local network checks belong to the turn ([AttemptTurns]): the
- * turn's start and end are told in the same lock that hands the turn on, so the end of one turn
- * never ends a check of the next.
+ * An attempt ([openSftp], [openExec], [prepareTarget]) is taken unless the app is in the background,
+ * the signals are missing or its profile is being changed, and is kept while a background cleanup
+ * runs, until [admit]. Then it waits for its turn, makes the entry ready, reads the stored profile,
+ * registers it ([SshTargets.ensure]; a locked key's passphrase is asked on [PassphraseScreen]),
+ * checks in the lock that it is still valid, opens it inside [SshPromptBroker.attempt] and checks
+ * again in the lock before the handle goes to the table. `run` holds the steps and their checks in
+ * order, and `SshConnectionsTest` a test for each. A cancelled attempt ends with its reason
+ * ([OpenResult.Stopped]); a failure is shown only while the attempt is still valid, and a failure
+ * whose registration changed meanwhile ends with [StopReason.RegistrationChanged]. The local
+ * network checks belong to the turn ([AttemptTurns]), so the end of one turn never ends a check of
+ * the next.
  *
  * Cancels: the user, the owner going away ([release]), the background, a network change or loss,
  * and a profile change cancel the attempts concerned. A waiting attempt only stops waiting; the
@@ -460,7 +447,7 @@ class SshConnections internal constructor(
         closeStdin: Boolean = true,
     ): Attempt<ExecHandle> = Attempt(admit(owner, profileId, Purpose.Exec, command, limit, closeStdin))
 
-    /** Starts an attempt that registers the profile [profileId] and opens nothing (steps 0 to 5). */
+    /** Starts an attempt that registers the profile [profileId] and stops before the library opens. */
     fun prepareTarget(
         owner: SshOwner,
         profileId: String,
@@ -473,7 +460,7 @@ class SshConnections internal constructor(
         purpose: SshPurposeInput,
     ): SshInspectionRecord = backend.inspect(alias, purpose)
 
-    /** Step 0. */
+    /** Takes the attempt into the table, held during a cleanup, or refuses it. */
     private fun admit(
         owner: SshOwner,
         profileId: String,
@@ -515,7 +502,7 @@ class SshConnections internal constructor(
             entry.started = true
         }
         try {
-            // Step 1.
+            // The turn.
             lock.withLock {
                 while (true) {
                     entry.stop?.let { return OpenResult.Stopped(it) }
@@ -585,7 +572,7 @@ class SshConnections internal constructor(
                 return failed(entry, OpenFailure.Target(e))
             }
         entry.ensureNanos = clock.nanoTime() - started
-        // Step 5.
+        // The check before the library opens.
         lock.withLock {
             entry.stop?.let { return OpenResult.Stopped(it) }
             if (!foreground) return OpenResult.Stopped(StopReason.Background)
@@ -595,7 +582,7 @@ class SshConnections internal constructor(
             }
             if (entry.purpose == Purpose.Prepare) return OpenResult.Opened(registered)
         }
-        // Step 6.
+        // The library opens.
         val handle: SshHandle =
             try {
                 prompts.attempt {
@@ -620,7 +607,7 @@ class SshConnections internal constructor(
             } catch (e: ExecFailure) {
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
-        // Step 7.
+        // The check before the hand-over.
         val late =
             lock.withLock {
                 val reason =

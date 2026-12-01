@@ -23,20 +23,15 @@ import java.util.concurrent.TimeUnit
  * thread of the hub's, one signal after another.
  *
  * The side: when the latest switch to the background is newer than the one applied, the whole
- * background stage runs, even when the app is already back in the foreground:
- * 1. the connections keep the attempts that come from now on until the cleanup ends,
- * 2. the broker takes back its questions,
- * 3. the gate ends its open request with no,
- * 4. every attempt stops,
- * 5. every handle closes,
- * 6. the owners whose attempt stopped or whose handle closed hear [SshNotice.Closed] with
- *    [CloseReason.Background] (an owner released meanwhile hears nothing),
- * 7. the cleanup ends; the kept attempts wait for the foreground, or end when the app is still in
- *    the background.
- * Then, when the app is in the foreground and that is not applied yet, the foreground stage: the
- * broker, the gate, the connections take attempts again, and every owner hears
- * [SshNotice.CanReopen] with [ReopenReason.Foreground]. So the first question of an attempt opened
- * again does not meet a broker that still counts the app as in the background.
+ * background stage runs, even when the app is already back in the foreground: the attempts that
+ * come from now on are kept, the broker and the gate end their questions and requests, every
+ * attempt stops and every handle closes, and the owners concerned hear [SshNotice.Closed] with
+ * [CloseReason.Background]; the kept attempts then wait for the foreground. Then, when the app is
+ * in the foreground and that is not applied yet, the foreground stage: the broker and the gate
+ * first, then the connections take attempts again and every owner hears [SshNotice.CanReopen] with
+ * [ReopenReason.Foreground], so an attempt opened again does not meet a broker that still counts
+ * the app as in the background. `background` and `foreground` hold the order, and
+ * `AppSignalHubTest` checks it.
  *
  * The network (the times come from measurements on the API 29 and 37 emulators):
  * - At the start the first network the source reports is the one the app starts on. With none, the

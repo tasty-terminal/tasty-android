@@ -71,9 +71,9 @@ sealed interface SshCause {
     ) : SshCause
 
     /**
-     * A channel or session request on the SSH connection failed, for one a server that does not
-     * answer the request of an exec channel in time. It does not tell that the whole shared SSH
-     * session is lost.
+     * A channel or session request on the SSH connection failed, for example when a server does
+     * not answer the request of an exec channel in time. It does not tell that the whole shared
+     * SSH session is lost.
      */
     data class SessionRequestFailed(
         val failure: SshFailure.Session,

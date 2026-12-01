@@ -37,7 +37,8 @@ class TastyApp : Application() {
  * [NetworkEntry] ([NetworkEntry.forApp]) is made with this broker and gate, whoever asks for it
  * first; once it is open, [events] reads its event stream.
  *
- * Making them opens no file and no connection; [TastyApp] makes them at the start of the process.
+ * Making them opens no connection and no file (it may read where the app's folders are); [TastyApp]
+ * makes them at the start of the process.
  */
 class AppNet private constructor(
     context: Context,

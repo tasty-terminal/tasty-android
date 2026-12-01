@@ -22,7 +22,7 @@ interface LocalNetworkPermission {
 }
 
 /**
- * The local network permission `ACCESS_LOCAL_NETWORK` of Android 17 (API 37): it applies on a
+ * The local network permission `ACCESS_LOCAL_NETWORK` of API 37: it applies on a
  * device of API 37 or later to an app whose target SDK is 37 or later (the SDK's own words, in the
  * documentation of `NsdManager`). It came in API 37, so on an older device nothing is asked.
  */
@@ -62,13 +62,10 @@ fun interface LocalNetworkRequester {
  * process: one object, made by the app at start and given to every [NetworkEntry] of the app. It
  * holds no [uniffi.tasty_net.TastyNet] and no entry.
  *
- * [allow]:
- * - Any throwable is caught and taken as no.
- * - When the permission does not apply ([LocalNetworkPermission.required]) or is held, yes,
- *   without asking.
- * - When the app is in the background ([follow]), no requester is attached, or no connection
- *   attempt holds the turn ([beginTurn], [endTurn]), no, without asking.
- * - Otherwise it asks the requester and waits for the answer.
+ * [allow] answers yes without asking when the permission does not apply here or is held, no
+ * without asking when nobody can ask (the background, no requester attached, no attempt holding
+ * the turn), and otherwise asks the requester and waits; any throwable is no. `decide` holds the
+ * order and `LocalNetworkGateTest` a test for each case.
  *
  * Requests and generations: each request the gate starts takes the next generation number. A
  * check that comes while a request is open joins it, so checks that come together are answered
@@ -239,8 +236,9 @@ class LocalNetworkGate internal constructor(
     }
 
     /**
-     * Follows the app's side: in the background every check is no and the open request ends with
-     * no, until the foreground.
+     * Follows the app's side: in the background no request is started, so a check that would ask
+     * is no, and the open request ends with no, until the foreground. A check that needs no
+     * request still passes.
      */
     fun follow(event: AppEvent) {
         when (event) {
