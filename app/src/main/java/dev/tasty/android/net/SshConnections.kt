@@ -805,14 +805,20 @@ class SshConnections internal constructor(
     /**
      * Step ① of the background: attempts that come now are kept, attempts under way are not handed
      * over, and the open handles take no new call (they are marked closing; [closeAll] releases them).
+     * Returns the owners it concerns: those of the attempts under way or waiting, and of the handles
+     * it marked. An attempt may end on its own before [cancelAll], and an owner may close a marked
+     * handle before [closeAll], so neither of those names them all.
      */
-    internal fun beginCleanup() =
+    internal fun beginCleanup(): Set<SshOwner> =
         lock.withLock {
             cleaning = true
             foreground = false
-            for (handle in handles) handle.markClosing(CloseReason.Background)
+            val concerned = LinkedHashSet<SshOwner>()
+            for (entry in attempts) if (!entry.held && !entry.done && entry.stop == null) concerned += entry.owner
+            for (handle in handles) if (handle.markClosing(CloseReason.Background)) concerned += handle.owner
             // A passphrase wait looks again.
             changed.signalAll()
+            concerned
         }
 
     /** Stops every attempt for [reason]; returns the owners of the attempts it stopped. */

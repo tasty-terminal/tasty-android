@@ -1484,4 +1484,24 @@ class SshConnectionsTest {
         assertEquals(StopReason.Background, opening.result().stop())
         assertNotNull(screen.hidden.poll(5, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun theCleanupStartNamesTheOwnersThatLaterStepsMiss() {
+        val handleOwner = SshOwner { }
+        val sftp = connections.openSftp(handleOwner, "p2").await().opened()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val opening = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val concerned = connections.beginCleanup()
+        // The attempt ends on its own, and the owner closes its marked handle, before the cleanup goes on.
+        release.countDown()
+        assertEquals(StopReason.Background, opening.result().stop())
+        sftp.close()
+        val stopped = connections.cancelAll(StopReason.Background)
+        val closed = connections.closeAll(CloseReason.Background)
+        assertEquals(emptySet<SshOwner>(), stopped + closed)
+        assertEquals(setOf(owner, handleOwner), concerned)
+    }
 }

@@ -149,11 +149,11 @@ class AppSignalHub internal constructor(
     }
 
     private fun background(event: AppEvent.Background) {
-        connections.beginCleanup()
+        val concerned = connections.beginCleanup()
         followers.forEach { it(event) }
         val stopped = connections.cancelAll(StopReason.Background)
         val closed = connections.closeAll(CloseReason.Background)
-        connections.notifyEach(stopped + closed, SshNotice.Closed(CloseReason.Background))
+        connections.notifyEach(concerned + stopped + closed, SshNotice.Closed(CloseReason.Background))
         connections.endCleanup(signals.current().foreground)
     }
 
@@ -260,7 +260,7 @@ class AppSignalHub internal constructor(
 
 /** The part of [SshConnections] the hub drives; tests give a fake. */
 internal interface HubConnections {
-    fun beginCleanup()
+    fun beginCleanup(): Set<SshOwner>
 
     fun cancelAll(reason: StopReason): Set<SshOwner>
 

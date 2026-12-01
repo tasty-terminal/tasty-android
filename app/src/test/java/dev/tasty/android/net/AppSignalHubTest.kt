@@ -66,8 +66,12 @@ class AppSignalHubTest {
         /** The owners whose attempts [cancelAll] stops. */
         var stopped: Set<SshOwner> = emptySet()
 
-        override fun beginCleanup() {
+        /** The owners [beginCleanup] names. */
+        var concerned: Set<SshOwner> = emptySet()
+
+        override fun beginCleanup(): Set<SshOwner> {
             log += "beginCleanup"
+            return concerned
         }
 
         override fun cancelAll(reason: StopReason): Set<SshOwner> {
@@ -486,5 +490,16 @@ class AppSignalHubTest {
         assertEquals(2, log.count { it == "closeAll NetworkChanged" })
         scheduler.advance(AppSignalHub.SETTLE)
         assertEquals(1, log.count { it.contains("NetworkSettled") })
+    }
+
+    @Test
+    fun theOwnersTheCleanupStartNamedHearTheClose() {
+        started()
+        val heard = mutableListOf<SshNotice>()
+        // Its attempt ended on its own before cancelAll, and it has no handle left for closeAll.
+        connections.concerned = setOf(SshOwner { heard += it })
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
     }
 }
