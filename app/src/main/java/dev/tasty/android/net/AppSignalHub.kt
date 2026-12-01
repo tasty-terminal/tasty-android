@@ -119,6 +119,9 @@ class AppSignalHub internal constructor(
             scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { post() } }
         }
         return try {
+            // After a failure the attempts are taken again first: the start may replay the
+            // foreground, which the hub can apply, and tell the owners, before start returns.
+            if (startFailure != null) connections.signalsMissing(false)
             val first = startSignals()
             started = true
             startFailure = null

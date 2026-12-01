@@ -551,4 +551,19 @@ class AppSignalHubTest {
         scheduler.advance(AppSignalHub.SETTLE)
         assertEquals(1, log.count { it.contains("NetworkSettled") })
     }
+
+    @Test
+    fun aForegroundAppliedInsideARestartFindsTheAttemptsTaken() {
+        failStarts = 1
+        assertFalse(hub.start())
+        // The restart's start replays the foreground, and the hub applies it before start returns.
+        onStart = {
+            source.switchTo(foreground = true)
+            scheduler.runReady()
+        }
+        assertTrue(hub.restart())
+        val taken = log.indexOf("signalsMissing false")
+        val told = log.indexOf("notify CanReopen(reason=Foreground)")
+        assertTrue(log.toString(), taken in 0 until told)
+    }
 }
