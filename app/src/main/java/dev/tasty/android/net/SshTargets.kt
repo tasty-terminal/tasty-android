@@ -169,12 +169,15 @@ class SshTargets internal constructor(
         repeat(MAX_TRIES) {
             val stamp =
                 vault.withChangeLock {
+                    // The alias is read once, like the key names: the caller's profile can change
+                    // meanwhile, so the alias checked is the one stamped and looked up.
+                    val alias = current.alias
                     // Closed comes before any other failure.
-                    if (closed) throw SshTargetException(Kind.Closed, current.alias)
-                    sshAliasDestinationProblem(current.alias)?.let { problem ->
-                        throw SshTargetException(Kind.AliasNotDestination, current.alias, aliasProblem = problem)
+                    if (closed) throw SshTargetException(Kind.Closed, alias)
+                    sshAliasDestinationProblem(alias)?.let { problem ->
+                        throw SshTargetException(Kind.AliasNotDestination, alias, aliasProblem = problem)
                     }
-                    stampOf(current).takeUnless { registered[current.id] == it && isInLibrary(current.alias) }
+                    stampOf(current, alias).takeUnless { registered[current.id] == it && isInLibrary(alias) }
                 } ?: return emptyList()
             // The keys are made from the stamp's own copy of the names: the caller's list can
             // change meanwhile.
@@ -257,11 +260,17 @@ class SshTargets internal constructor(
     private fun removeUnused(alias: String): Boolean =
         registered.values.none { it.alias == alias } && net.removeSshTarget(alias)
 
-    /** The stamp of [profile]; the names are read once, and their change counts come from that copy. */
-    private fun stampOf(profile: SshProfile): Stamp {
+    /**
+     * The stamp of [profile] under [alias], which the caller read before; the names are read once,
+     * and their change counts come from that copy.
+     */
+    private fun stampOf(
+        profile: SshProfile,
+        alias: String = profile.alias,
+    ): Stamp {
         val names = profile.keyNames.toList()
         return Stamp(
-            profile.alias,
+            alias,
             names,
             profile.discovery.copy(remoteArgs = profile.discovery.remoteArgs?.toList()),
             names.map(vault::generation),
