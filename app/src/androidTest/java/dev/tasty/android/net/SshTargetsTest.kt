@@ -41,22 +41,28 @@ class SshTargetsTest {
     private lateinit var maker: CountingMaker
     private lateinit var targets: SshTargets
 
-    /** Makes keys with the library and records each handle made and closed. */
+    /** Makes keys with the library and records each call, each handle made and each closed. */
     private class CountingMaker : SshTargets.KeyMaker {
+        var calls = 0
         val made = mutableListOf<SshKey>()
         val closed = mutableListOf<SshKey>()
 
-        override fun make(text: String) =
-            SshTargets.KeyMaker.LIBRARY
+        override fun make(text: String): SshKey {
+            calls++
+            return SshTargets.KeyMaker.LIBRARY
                 .make(text)
                 .also { made += it }
+        }
 
         override fun makeEncrypted(
             text: String,
             passphrase: String,
-        ) = SshTargets.KeyMaker.LIBRARY
-            .makeEncrypted(text, passphrase)
-            .also { made += it }
+        ): SshKey {
+            calls++
+            return SshTargets.KeyMaker.LIBRARY
+                .makeEncrypted(text, passphrase)
+                .also { made += it }
+        }
 
         override fun close(key: SshKey) {
             closed += key
@@ -210,13 +216,20 @@ class SshTargetsTest {
 
         check(vault.store("bad", byteArrayOf(-1, -2, 'a'.code.toByte())) == KeyVault.StoreResult.Inserted)
         val bad = profiles.add("bad", listOf("bad"))
-        assertEquals(SshTargetException.Kind.KeyUnreadable, failure { targets.ensure(bad) }.kind)
+        val notText = failure { targets.ensure(bad) }
+        assertEquals(SshTargetException.Kind.KeyUnreadable, notText.kind)
+        // Refused by the UTF-8 check before the library is asked to read it.
+        assertNull(notText.cause)
+        assertEquals(0, maker.calls)
 
         check(vault.store("text", "not a key".toByteArray()) == KeyVault.StoreResult.Inserted)
         val text = profiles.add("text", listOf("text"))
         val unreadable = failure { targets.ensure(text) }
         Log.i(TAG, "not a key: ${unreadable.kind} ${unreadable.cause}")
         assertEquals(SshTargetException.Kind.KeyUnreadable, unreadable.kind)
+        // The same kind for text the library refused, with its failure as the cause.
+        assertEquals(1, maker.calls)
+        assertTrue(unreadable.cause != null)
 
         assertEquals(emptyMap<String, Any>(), registered())
         maker.checkClosed()
