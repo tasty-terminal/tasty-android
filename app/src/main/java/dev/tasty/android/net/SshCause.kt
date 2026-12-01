@@ -52,6 +52,24 @@ sealed interface SshCause {
         val failure: SshFailure,
     ) : SshCause
 
+    /**
+     * The app did not allow the connection to a host on the local network: its local network
+     * check said no, gave no answer in time, threw, or was not asked because too many waited. The
+     * reason is not told apart; a screen reads the permission state again when it shows this.
+     */
+    data class LocalNetworkDenied(
+        val failure: SshFailure.LocalNetworkDenied,
+    ) : SshCause
+
+    /**
+     * Android blocked the connection to [SshFailure.LocalNetworkBlocked.addr] for the local
+     * network permission, as the failed socket reported it. It can come for an address the app
+     * was not asked about.
+     */
+    data class LocalNetworkBlocked(
+        val failure: SshFailure.LocalNetworkBlocked,
+    ) : SshCause
+
     /** The connection failed; [failure] is the detail. */
     data class ConnectFailed(
         val failure: Any,
@@ -248,11 +266,17 @@ fun sshCause(failure: SshFailure): SshCause =
             SshCause.SshConfigProblem(failure)
         }
 
+        is SshFailure.LocalNetworkDenied -> {
+            SshCause.LocalNetworkDenied(failure)
+        }
+
+        is SshFailure.LocalNetworkBlocked -> {
+            SshCause.LocalNetworkBlocked(failure)
+        }
+
         is SshFailure.Connect,
         is SshFailure.TimedOut,
         is SshFailure.Session,
-        is SshFailure.LocalNetworkDenied,
-        is SshFailure.LocalNetworkBlocked,
         is SshFailure.Other,
         -> {
             SshCause.ConnectFailed(failure)

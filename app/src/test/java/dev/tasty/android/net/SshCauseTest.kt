@@ -49,8 +49,8 @@ class SshCauseTest {
             hostKeyUnknown to SshCause.HostKeyUnknown::class,
             authFailed to SshCause.AuthFailed::class,
             SshFailure.Session("lost") to SshCause.ConnectFailed::class,
-            SshFailure.LocalNetworkDenied("box") to SshCause.ConnectFailed::class,
-            SshFailure.LocalNetworkBlocked("box", "192.168.0.2") to SshCause.ConnectFailed::class,
+            SshFailure.LocalNetworkDenied("box") to SshCause.LocalNetworkDenied::class,
+            SshFailure.LocalNetworkBlocked("box", "192.168.0.2") to SshCause.LocalNetworkBlocked::class,
             SshFailure.Other("other") to SshCause.ConnectFailed::class,
         )
 
@@ -235,6 +235,18 @@ class SshCauseTest {
         assertTrue(hostKey is SshCause.HostKeyUnknown && hostKey.failure === hostKeyUnknown)
         val user = sshCause(ssh)
         assertTrue(user is SshCause.UserRequired && user.failure === userRequired)
+    }
+
+    @Test
+    fun theLocalNetworkFailuresKeepTheirOwnCauses() {
+        val denied = SshFailure.LocalNetworkDenied("box.local")
+        val blocked = SshFailure.LocalNetworkBlocked("box", "192.168.0.2")
+        val viaSftp = sshCause(SftpFailure.Ssh(denied))
+        assertTrue(viaSftp is SshCause.LocalNetworkDenied && viaSftp.failure === denied)
+        val viaExec = sshCause(ExecFailure.Ssh(blocked))
+        assertTrue(viaExec is SshCause.LocalNetworkBlocked && viaExec.failure === blocked)
+        val viaTunnel = sshCause(HandshakeFailure.Tunnel(TunnelFailure.Ssh(denied)))
+        assertTrue(viaTunnel is SshCause.LocalNetworkDenied)
     }
 
     @Test
