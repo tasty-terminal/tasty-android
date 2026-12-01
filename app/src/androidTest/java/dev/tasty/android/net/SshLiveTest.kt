@@ -22,8 +22,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshSessionCauseKind
@@ -54,6 +56,7 @@ import java.util.concurrent.TimeUnit
  * the server sent (messages, paths).
  */
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class SshLiveTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -352,12 +355,13 @@ class SshLiveTest {
 
     /**
      * The app's own entry asks the process's gate, in the device's real state where the
-     * permission applies and is not held: API 37 before any grant, which a run of this test alone
-     * on a fresh install gives. Elsewhere it is skipped. The open uses a target in the library's
-     * memory with no key, and the gate answers no, so no socket is opened and no file is written.
+     * permission applies and is not held: API 37 on a fresh install, before any grant. Its name
+     * sorts first ([FixMethodOrder]), so it runs before the tests here that grant the permission;
+     * elsewhere it is skipped. The open uses a target in the library's memory with no key, and the
+     * gate answers no, so no socket is opened and no file is written.
      */
     @Test
-    fun theAppEntryAsksTheProcessGate() {
+    fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
         Log.i(TAG, "app entry gate: permission required=${permission.required()} granted=${permission.granted()}")
         assumeTrue("the permission is held or does not apply", permission.required() && !permission.granted())
         val app = AppNet.of(context)
