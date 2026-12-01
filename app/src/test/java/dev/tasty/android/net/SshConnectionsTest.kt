@@ -2013,15 +2013,21 @@ class SshConnectionsTest {
         }
         val reading = daemon { exec.next(null) }
         assertTrue(marked.await(5, TimeUnit.SECONDS))
-        // The owner's close returns while the read has marked the end and not kept it yet.
-        exec.close()
-        assertEquals(CloseReason.Ended, exec.closedFor)
-        val seen = LinkedBlockingQueue<List<ExecEnd?>>()
-        val looking = daemon { seen.put(listOf(exec.end)) }
-        // The reader of the end either returned or waits to enter the monitor the read holds.
-        waitFor { looking.state == Thread.State.BLOCKED || !looking.isAlive }
+        // The owner closes while the read has marked the end and not kept it yet, then reads the
+        // end, on a thread of its own: the close may return at once or wait for the end to be kept.
+        val seen = LinkedBlockingQueue<List<Any?>>()
+        val closing =
+            daemon {
+                exec.close()
+                seen.put(listOf(exec.closedFor, exec.end))
+            }
+        // The closer either ended or waits for the read, which holds the end's monitor until go.
+        waitFor { !closing.isAlive || closing.state == Thread.State.BLOCKED || closing.state == Thread.State.WAITING }
         go.countDown()
-        assertEquals(listOf<ExecEnd?>(ExecEnd.Exit(ExitRecord.Code(0u))), seen.poll(5, TimeUnit.SECONDS))
+        assertEquals(
+            listOf<Any?>(CloseReason.Ended, ExecEnd.Exit(ExitRecord.Code(0u))),
+            seen.poll(5, TimeUnit.SECONDS),
+        )
         reading.join(5000)
     }
 
