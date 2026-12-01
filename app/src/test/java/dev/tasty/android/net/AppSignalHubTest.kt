@@ -1,0 +1,354 @@
+package dev.tasty.android.net
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Duration
+
+/** The signal hub with a fake source, fake connections and a scheduler on a fake clock, all on the test thread. */
+class AppSignalHubTest {
+    private class Source : NetworkSignalSource {
+        val flow = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
+        override val events = flow
+
+        @Volatile var side = AppSide.NotStarted
+
+        @Volatile var network: AppEvent.NetworkChanged? = null
+
+        override fun current(): AppSide = side
+
+        override fun currentNetwork(): AppEvent.NetworkChanged? = network
+
+        /** A switch as the real source makes it: the side first, then its event. */
+        fun switchTo(
+            foreground: Boolean,
+            send: Boolean = true,
+        ) {
+            val number = side.transition + 1
+            side = AppSide(foreground, number, if (foreground) side.backgroundTransition else number)
+            if (send) flow.tryEmit(if (foreground) AppEvent.Foreground(number) else AppEvent.Background(number))
+        }
+
+        /** The default network becomes [handle] (null: none). */
+        fun network(
+            handle: Long?,
+            send: Boolean = true,
+        ) {
+            network = handle?.let { AppEvent.NetworkChanged(it, NetworkKind.Wifi) }
+            if (send) flow.tryEmit(network ?: AppEvent.NetworkLost)
+        }
+    }
+
+    private class Connections(
+        val log: MutableList<String>,
+    ) : HubConnections {
+        var owners: Set<SshOwner> = emptySet()
+
+        override fun beginCleanup() {
+            log += "beginCleanup"
+        }
+
+        override fun cancelAll(reason: StopReason) {
+            log += "cancelAll $reason"
+        }
+
+        override fun closeAll(reason: CloseReason): Set<SshOwner> {
+            log += "closeAll $reason"
+            return owners
+        }
+
+        override fun endCleanup(nextForeground: Boolean) {
+            log += "endCleanup $nextForeground"
+        }
+
+        override fun admit() {
+            log += "admit"
+        }
+
+        override fun signalsMissing(missing: Boolean) {
+            log += "signalsMissing $missing"
+        }
+
+        override fun notifyOwners(notice: SshNotice) {
+            log += "notify $notice"
+        }
+    }
+
+    /** Runs the posted work when asked, and the timers when the fake clock passes them. */
+    private class Scheduler : HubScheduler {
+        private class Timer(
+            val at: Long,
+            val task: () -> Unit,
+        )
+
+        var now = 0L
+        val ready = ArrayDeque<() -> Unit>()
+        private val timers = mutableListOf<Timer>()
+
+        override fun execute(task: () -> Unit) = ready.addLast(task)
+
+        override fun schedule(
+            delay: Duration,
+            task: () -> Unit,
+        ): () -> Unit {
+            val timer = Timer(now + delay.toNanos(), task)
+            timers += timer
+            return { timers.remove(timer) }
+        }
+
+        fun runReady() {
+            while (ready.isNotEmpty()) ready.removeFirst()()
+        }
+
+        fun advance(by: Duration) {
+            val end = now + by.toNanos()
+            while (true) {
+                runReady()
+                val next = timers.filter { it.at <= end }.minByOrNull { it.at } ?: break
+                timers.remove(next)
+                now = next.at
+                next.task()
+            }
+            now = end
+            runReady()
+        }
+    }
+
+    private val log = mutableListOf<String>()
+    private val source = Source()
+    private val connections = Connections(log)
+    private val scheduler = Scheduler()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private var startCalls = 0
+    private var failStarts = 0
+    private var onStart: () -> Unit = { source.switchTo(foreground = true) }
+
+    private val hub =
+        AppSignalHub(
+            source,
+            {
+                startCalls++
+                if (failStarts > 0) {
+                    failStarts--
+                    throw IllegalStateException("over the limit of network requests")
+                }
+                onStart()
+            },
+            listOf({ event -> log += "broker $event" }, { event -> log += "gate $event" }),
+            connections,
+            scheduler,
+            scope,
+            AppSignalHub.GRACE,
+            AppSignalHub.SETTLE,
+        )
+
+    @After
+    fun stopScope() {
+        scope.cancel()
+    }
+
+    /** Starts on the network [handle] in the foreground and forgets what that logged. */
+    private fun started(handle: Long? = 1) {
+        source.network(handle, send = false)
+        assertTrue(hub.start())
+        scheduler.runReady()
+        log.clear()
+    }
+
+    private val backgroundStage =
+        listOf(
+            "beginCleanup",
+            "broker Background(transition=2)",
+            "gate Background(transition=2)",
+            "cancelAll Background",
+            "closeAll Background",
+        )
+
+    @Test
+    fun theHubCollectsBeforeStart() {
+        // The source sends the replayed foreground inside start; a collector that came later loses it.
+        source.network(1, send = false)
+        hub.start()
+        assertEquals(1, source.flow.subscriptionCount.value)
+        // One apply for the event sent inside start, one after start.
+        assertEquals(2, scheduler.ready.size)
+        scheduler.runReady()
+        assertEquals(
+            listOf(
+                "signalsMissing false",
+                "broker Foreground(transition=1)",
+                "gate Foreground(transition=1)",
+                "admit",
+                "notify CanReopen(reason=Foreground)",
+            ),
+            log,
+        )
+    }
+
+    @Test
+    fun aFailedStartIsRetriedOnTheNextStart() {
+        failStarts = 1
+        assertFalse(hub.start())
+        assertEquals(IllegalStateException::class.java.name, hub.startFailure)
+        assertEquals(listOf("signalsMissing true"), log)
+        scheduler.runReady()
+        // Nothing applied: the side is still the one before any switch.
+        assertEquals(listOf("signalsMissing true"), log)
+        assertTrue(hub.restart())
+        assertNull(hub.startFailure)
+        assertEquals(2, startCalls)
+        // Still one collector.
+        assertEquals(1, source.flow.subscriptionCount.value)
+        scheduler.runReady()
+        assertEquals("signalsMissing false", log[1])
+        assertTrue(log.contains("admit"))
+        // A restart while the signals run does nothing.
+        assertTrue(hub.restart())
+        assertEquals(2, startCalls)
+    }
+
+    @Test
+    fun currentNetworkIsQueriedNotReplayed() {
+        started()
+        // Two switches whose events were dropped: only the network now counts.
+        source.network(2, send = false)
+        source.network(3, send = false)
+        source.flow.tryEmit(AppEvent.NetworkChanged(2, NetworkKind.Wifi))
+        scheduler.runReady()
+        assertEquals(listOf("cancelAll NetworkChanged", "closeAll NetworkChanged"), log)
+        // A late event of a network already applied changes nothing.
+        source.flow.tryEmit(AppEvent.NetworkChanged(3, NetworkKind.Wifi))
+        scheduler.runReady()
+        assertEquals(2, log.size)
+    }
+
+    @Test
+    fun theStartNetworkIsNoChange() {
+        source.network(7, send = false)
+        hub.start()
+        scheduler.runReady()
+        assertTrue(log.none { it.startsWith("closeAll") || it.contains("Network") })
+    }
+
+    @Test
+    fun aFirstNetworkAfterNoneIsANewNetwork() {
+        started(handle = null)
+        source.network(5)
+        scheduler.runReady()
+        assertEquals(listOf("notify CanReopen(reason=NetworkAppeared)"), log)
+        // From then on another network is a change.
+        source.network(6)
+        scheduler.runReady()
+        assertEquals("closeAll NetworkChanged", log.last())
+    }
+
+    @Test
+    fun backgroundThenForegroundAppliesInOrder() {
+        started()
+        // The app went to the background and came back before the hub applied either.
+        source.switchTo(foreground = false)
+        source.switchTo(foreground = true)
+        scheduler.runReady()
+        assertEquals(
+            backgroundStage +
+                listOf(
+                    "endCleanup true",
+                    "broker Foreground(transition=3)",
+                    "gate Foreground(transition=3)",
+                    "admit",
+                    "notify CanReopen(reason=Foreground)",
+                ),
+            log,
+        )
+    }
+
+    @Test
+    fun aBackgroundStillInTheBackgroundEndsTheKeptAttempts() {
+        started()
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(backgroundStage + "endCleanup false", log)
+        // A repeated event of the same switch applies nothing more.
+        source.flow.tryEmit(AppEvent.Background(2))
+        scheduler.runReady()
+        assertEquals(backgroundStage.size + 1, log.size)
+    }
+
+    @Test
+    fun theOwnersThatHadAHandleHearTheClose() {
+        started()
+        val heard = mutableListOf<SshNotice>()
+        connections.owners = setOf(SshOwner { throw IllegalStateException("a broken owner") }, SshOwner { heard += it })
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
+    }
+
+    @Test
+    fun aLossFollowedSoonByAChangeIsOneChange() {
+        started()
+        source.network(null)
+        scheduler.runReady()
+        assertEquals(listOf("notify NetworkMissing"), log)
+        // Cellular came 58 ms after the loss (API 29).
+        scheduler.advance(Duration.ofMillis(58))
+        source.network(2)
+        scheduler.runReady()
+        assertEquals(listOf("notify NetworkMissing", "cancelAll NetworkChanged", "closeAll NetworkChanged"), log)
+        // The grace ended with the change: nothing more is closed.
+        scheduler.advance(Duration.ofSeconds(2))
+        assertEquals(3, log.size)
+        scheduler.advance(Duration.ofSeconds(3))
+        assertEquals("notify CanReopen(reason=NetworkSettled)", log.last())
+    }
+
+    @Test
+    fun aLossAloneClosesAfterTheGrace() {
+        started()
+        source.network(null)
+        scheduler.runReady()
+        scheduler.advance(AppSignalHub.GRACE.minusMillis(1))
+        assertEquals(listOf("notify NetworkMissing"), log)
+        scheduler.advance(Duration.ofMillis(1))
+        assertEquals(listOf("notify NetworkMissing", "cancelAll NetworkLost", "closeAll NetworkLost"), log)
+        // The next network is new.
+        source.network(4)
+        scheduler.runReady()
+        assertEquals("notify CanReopen(reason=NetworkAppeared)", log.last())
+    }
+
+    @Test
+    fun theSameNetworkBackWithinTheGraceClosesNothing() {
+        started()
+        source.network(null)
+        scheduler.runReady()
+        source.network(1)
+        scheduler.runReady()
+        scheduler.advance(Duration.ofSeconds(10))
+        assertEquals(listOf("notify NetworkMissing"), log)
+    }
+
+    @Test
+    fun twoChangesSettleOnceAfterTheLast() {
+        started()
+        source.network(2)
+        scheduler.runReady()
+        // Wi-Fi came 2.968 s after cellular.
+        scheduler.advance(Duration.ofMillis(2968))
+        source.network(3)
+        scheduler.runReady()
+        assertEquals(2, log.count { it == "closeAll NetworkChanged" })
+        scheduler.advance(AppSignalHub.SETTLE.minusMillis(1))
+        assertTrue(log.none { it.contains("NetworkSettled") })
+        scheduler.advance(Duration.ofMillis(1))
+        assertEquals(1, log.count { it.contains("NetworkSettled") })
+    }
+}

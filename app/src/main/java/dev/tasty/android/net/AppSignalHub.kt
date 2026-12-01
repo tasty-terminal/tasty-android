@@ -1,0 +1,319 @@
+package dev.tasty.android.net
+
+import androidx.annotation.MainThread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/**
+ * The one place that applies the app signals to the question broker, the local network gate and
+ * the SSH connections, in one order. Those three do not collect the signals themselves.
+ *
+ * The hub collects [AppSignalSource.events] before it starts the signals, since the signals keep no
+ * events for later collectors. An event only says that something changed: on each one the hub asks
+ * the source for the side ([AppSignalSource.current]) and the network
+ * ([NetworkSignalSource.currentNetwork]) and applies the difference to what it applied before. So a
+ * collector that fell behind and lost events still applies the latest state. All of it runs on one
+ * thread of the hub's, one signal after another.
+ *
+ * The side: when the latest switch to the background is newer than the one applied, the whole
+ * background stage runs, even when the app is already back in the foreground:
+ * 1. the connections keep the attempts that come from now on until the cleanup ends,
+ * 2. the broker takes back its questions,
+ * 3. the gate ends its open request with no,
+ * 4. every attempt stops,
+ * 5. every handle closes,
+ * 6. the owners that had a handle hear [SshNotice.Closed] with [CloseReason.Background],
+ * 7. the cleanup ends; the kept attempts wait for the foreground, or end when the app is still in
+ *    the background.
+ * Then, when the app is in the foreground and that is not applied yet, the foreground stage: the
+ * broker, the gate, the connections take attempts again, and every owner hears
+ * [SshNotice.CanReopen] with [ReopenReason.Foreground]. So the first question of an attempt opened
+ * again does not meet a broker that still counts the app as in the background.
+ *
+ * The network (the times come from measurements on the API 29 and 37 emulators):
+ * - At the start the first network the source reports is the one the app starts on. With none, the
+ *   first network that appears later is new: nothing is closed, and every owner hears
+ *   [SshNotice.CanReopen] with [ReopenReason.NetworkAppeared].
+ * - When the network is lost, every owner hears [SshNotice.NetworkMissing] and the handles stay for
+ *   [grace]. Turning Wi-Fi off reported the loss and the next network (cellular) 39 ms (API 37) and
+ *   58 ms (API 29) apart, so a grace of [GRACE] lets such a switch count as one change. When the
+ *   grace ends with no network, every attempt stops and every handle closes for
+ *   [CloseReason.NetworkLost]; when another network comes within it, that is a change; when the
+ *   same network comes back, nothing is closed.
+ * - When the network changes to another one, every attempt stops and every handle closes at once
+ *   for [CloseReason.NetworkChanged]: an open socket may or may not survive the change, and the
+ *   library is not told about it. The owners hear [SshNotice.CanReopen] with
+ *   [ReopenReason.NetworkSettled] once no other change followed for [settle]. Turning flight mode
+ *   off reported cellular, then Wi-Fi 2.968 s and 4.396 s later, so [SETTLE] waits longer than both.
+ *
+ * Starting: [start] runs in `Application.onCreate`. When the signals cannot start, the hub keeps the
+ * cause's name ([startFailure]) and tells the connections that the signals are missing, so no
+ * attempt is taken (and the side stays the background, before any switch); [restart], called in
+ * each activity start, tries again.
+ */
+class AppSignalHub internal constructor(
+    private val signals: NetworkSignalSource,
+    private val startSignals: () -> Unit,
+    private val followers: List<(AppEvent) -> Unit>,
+    private val connections: HubConnections,
+    private val scheduler: HubScheduler,
+    private val scope: CoroutineScope,
+    private val grace: Duration,
+    private val settle: Duration,
+) {
+    constructor(
+        signals: AppSignals,
+        prompts: SshPromptBroker,
+        gate: LocalNetworkGate,
+        connections: SshConnections,
+    ) : this(
+        signals,
+        signals::start,
+        listOf(prompts::follow, gate::follow),
+        HubConnections.of(connections),
+        HubScheduler.thread(),
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        GRACE,
+        SETTLE,
+    )
+
+    // Touched on the main thread only.
+    private var collecting = false
+    private var started = false
+
+    /** The class name of the latest failure of [start] or [restart]; null when the signals run. */
+    @Volatile var startFailure: String? = null
+        private set
+
+    // Touched on the scheduler's thread only.
+    private var appliedBackground = 0L
+    private var appliedForeground = false
+    private var networkKnown = false
+    private var appliedNetwork: Long? = null
+    private var graceEnd: (() -> Unit)? = null
+    private var settleEnd: (() -> Unit)? = null
+
+    /** Starts the signals once; true when they run. */
+    @MainThread
+    fun start(): Boolean {
+        if (started) return true
+        if (!collecting) {
+            collecting = true
+            // Undispatched: the collector is subscribed when launch returns, before the signals start.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { post() } }
+        }
+        return try {
+            startSignals()
+            started = true
+            startFailure = null
+            connections.signalsMissing(false)
+            post()
+            true
+        } catch (e: Throwable) {
+            startFailure = e.javaClass.name
+            connections.signalsMissing(true)
+            false
+        }
+    }
+
+    /** Tries [start] again after a failure; does nothing while the signals run. */
+    @MainThread
+    fun restart(): Boolean = start()
+
+    private fun post() = scheduler.execute(::applyNow)
+
+    /** Applies the side, then the network, as the source reports them now. */
+    private fun applyNow() {
+        val side = signals.current()
+        if (side.backgroundTransition > appliedBackground) {
+            appliedBackground = side.backgroundTransition
+            appliedForeground = false
+            background(AppEvent.Background(side.backgroundTransition))
+        }
+        // Asked again: the stage above takes time, and the foreground may have come meanwhile.
+        val now = signals.current()
+        if (now.foreground && !appliedForeground && now.backgroundTransition == appliedBackground) {
+            appliedForeground = true
+            foreground(AppEvent.Foreground(now.transition))
+        }
+        network(signals.currentNetwork()?.handle)
+    }
+
+    private fun background(event: AppEvent.Background) {
+        connections.beginCleanup()
+        followers.forEach { it(event) }
+        connections.cancelAll(StopReason.Background)
+        val owners = connections.closeAll(CloseReason.Background)
+        tell(owners, SshNotice.Closed(CloseReason.Background))
+        connections.endCleanup(signals.current().foreground)
+    }
+
+    private fun foreground(event: AppEvent.Foreground) {
+        followers.forEach { it(event) }
+        connections.admit()
+        connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
+    }
+
+    private fun network(handle: Long?) {
+        if (!networkKnown) {
+            networkKnown = true
+            appliedNetwork = handle
+            return
+        }
+        when {
+            handle == null && appliedNetwork != null -> {
+                if (graceEnd == null) {
+                    connections.notifyOwners(SshNotice.NetworkMissing)
+                    graceEnd = scheduler.schedule(grace) { graceEnded() }
+                }
+            }
+
+            handle == null -> {}
+
+            handle == appliedNetwork -> {
+                // The same network came back within the grace: nothing was closed.
+                endGrace()
+            }
+
+            appliedNetwork == null -> {
+                endGrace()
+                appliedNetwork = handle
+                connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkAppeared))
+            }
+
+            else -> {
+                endGrace()
+                appliedNetwork = handle
+                closeEverything(StopReason.NetworkChanged, CloseReason.NetworkChanged)
+                settleEnd?.invoke()
+                settleEnd = scheduler.schedule(settle) { settled() }
+            }
+        }
+    }
+
+    private fun endGrace() {
+        graceEnd?.invoke()
+        graceEnd = null
+    }
+
+    private fun graceEnded() {
+        graceEnd = null
+        if (signals.currentNetwork() != null) {
+            // A network came, and its event is on its way; that apply decides.
+            post()
+            return
+        }
+        appliedNetwork = null
+        settleEnd?.invoke()
+        settleEnd = null
+        closeEverything(StopReason.NetworkLost, CloseReason.NetworkLost)
+    }
+
+    private fun settled() {
+        settleEnd = null
+        connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkSettled))
+    }
+
+    private fun closeEverything(
+        stop: StopReason,
+        close: CloseReason,
+    ) {
+        connections.cancelAll(stop)
+        tell(connections.closeAll(close), SshNotice.Closed(close))
+    }
+
+    private fun tell(
+        owners: Set<SshOwner>,
+        notice: SshNotice,
+    ) {
+        for (owner in owners) {
+            try {
+                owner.onNotice(notice)
+            } catch (_: Exception) {
+                // The other owners still hear it.
+            }
+        }
+    }
+
+    companion object {
+        /** How long a lost network keeps the handles; see the class documentation. */
+        val GRACE: Duration = Duration.ofSeconds(1)
+
+        /** How long the network stays the same before the owners hear that it settled. */
+        val SETTLE: Duration = Duration.ofSeconds(5)
+    }
+}
+
+/** The part of [SshConnections] the hub drives; tests give a fake. */
+internal interface HubConnections {
+    fun beginCleanup()
+
+    fun cancelAll(reason: StopReason)
+
+    fun closeAll(reason: CloseReason): Set<SshOwner>
+
+    fun endCleanup(nextForeground: Boolean)
+
+    fun admit()
+
+    fun signalsMissing(missing: Boolean)
+
+    fun notifyOwners(notice: SshNotice)
+
+    companion object {
+        fun of(connections: SshConnections): HubConnections =
+            object : HubConnections {
+                override fun beginCleanup() = connections.beginCleanup()
+
+                override fun cancelAll(reason: StopReason) = connections.cancelAll(reason)
+
+                override fun closeAll(reason: CloseReason) = connections.closeAll(reason)
+
+                override fun endCleanup(nextForeground: Boolean) = connections.endCleanup(nextForeground)
+
+                override fun admit() = connections.admit()
+
+                override fun signalsMissing(missing: Boolean) = connections.signalsMissing(missing)
+
+                override fun notifyOwners(notice: SshNotice) = connections.notifyOwners(notice)
+            }
+    }
+}
+
+/** The hub's one thread and its timers; tests give one that runs on a fake clock. */
+internal interface HubScheduler {
+    fun execute(task: () -> Unit)
+
+    /** Runs [task] after [delay] on the same thread; the returned function cancels it. */
+    fun schedule(
+        delay: Duration,
+        task: () -> Unit,
+    ): () -> Unit
+
+    companion object {
+        fun thread(): HubScheduler {
+            val executor: ScheduledExecutorService =
+                Executors.newSingleThreadScheduledExecutor { runnable ->
+                    Thread(runnable, "tasty-app-signals").apply { isDaemon = true }
+                }
+            return object : HubScheduler {
+                override fun execute(task: () -> Unit) = executor.execute(Runnable { task() })
+
+                override fun schedule(
+                    delay: Duration,
+                    task: () -> Unit,
+                ): () -> Unit {
+                    val future = executor.schedule(Runnable { task() }, delay.toNanos(), TimeUnit.NANOSECONDS)
+                    return { future.cancel(false) }
+                }
+            }
+        }
+    }
+}
