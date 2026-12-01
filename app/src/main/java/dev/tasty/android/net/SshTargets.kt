@@ -122,14 +122,23 @@ class SshTargets internal constructor(
 
     /**
      * Stops following the key store and removes the registrations this object made. An [ensure]
-     * that runs meanwhile or comes after registers nothing and fails with [Kind.Closed].
+     * that runs meanwhile or comes after registers nothing and fails with [Kind.Closed]. Its own
+     * state is cleared first, so a library that fails to remove a target (one already closed, for
+     * one) leaves no registration in this object.
      */
     fun close() =
         vault.withChangeLock {
             closed = true
             vault.removeChangeListener(onKeyChange)
-            for (stamp in registered.values) net.removeSshTarget(stamp.alias)
+            val aliases = registered.values.map { it.alias }
             registered.clear()
+            for (alias in aliases) {
+                try {
+                    net.removeSshTarget(alias)
+                } catch (_: Exception) {
+                    // The library object is gone with its targets; the other aliases are still tried.
+                }
+            }
         }
 
     /**

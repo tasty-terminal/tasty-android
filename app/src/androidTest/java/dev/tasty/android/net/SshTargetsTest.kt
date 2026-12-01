@@ -377,6 +377,21 @@ class SshTargetsTest {
     }
 
     @Test
+    fun closingAfterTheLibraryObjectIsClosedStillClearsTheTargetsObject() {
+        keys.make("k", "c")
+        val profile = profiles.add("box", listOf("k"))
+        targets.ensure(profile)
+        entry.close()
+        targets.close()
+        val field = SshTargets::class.java.getDeclaredField("registered").apply { isAccessible = true }
+        assertEquals(emptyMap<String, Any>(), field.get(targets))
+        assertEquals(SshTargetException.Kind.Closed, failure { targets.ensure(profile) }.kind)
+        // The listener is gone: a key change does not reach the closed library object.
+        assertTrue(vault.delete("k"))
+        maker.checkClosed()
+    }
+
+    @Test
     fun aKeyStoredWhenItsPublicKeyFileCannotBeWrittenStillDropsTheRegistration() {
         val old = keys.make("k", "old").publicLine!!
         val profile = profiles.add("box", listOf("k"))
