@@ -1890,4 +1890,18 @@ class SshConnectionsTest {
         assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
         assertTrue(log.none { it.startsWith("ensure") })
     }
+
+    @Test
+    fun aPassphraseAskedWithNoScreenAfterTheCleanupBeganStops() {
+        connections.passphraseScreen = null
+        val asked = LinkedBlockingQueue<Result<CharArray?>>()
+        backend.onEnsure = { profile, passphrase ->
+            connections.beginCleanup()
+            asked.put(runCatching { passphrase("k") })
+            profile.alias
+        }
+        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        val answer = checkNotNull(asked.poll(5, TimeUnit.SECONDS)).exceptionOrNull()
+        assertTrue(answer is java.util.concurrent.CancellationException)
+    }
 }

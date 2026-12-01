@@ -778,10 +778,11 @@ class SshConnections internal constructor(
         entry: Entry,
         keyName: String,
     ): CharArray? {
+        // Before the screen is looked at: with no screen the key is not opened, unless it stopped.
+        lock.withLock { stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") } }
         val screen = passphraseScreen ?: return null
         val request = PassphraseRequest(keyName, this)
         val deadline = clock.nanoTime() + prompts.timeout.toNanos()
-        lock.withLock { stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") } }
         try {
             val shown =
                 try {
