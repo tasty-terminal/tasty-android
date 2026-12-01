@@ -423,6 +423,8 @@ class SshPromptBrokerTest {
         // The second's show is handed over and not run yet when the questions are withdrawn.
         broker.withdraw()
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        // The withdrawal ended it, not the end of the attempt.
+        assertEquals(1, broker.runningAttempts)
         runner.runAll()
         assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
         assertTrue(screen.started.isEmpty())
