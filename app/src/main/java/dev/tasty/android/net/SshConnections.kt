@@ -302,15 +302,17 @@ data class ProfileRemoval(
  *
  * An attempt ([openSftp], [openExec], [prepareTarget]) runs these steps, in this order:
  * 0. It is put in the table with a new cancel handle, unless the app is in the background, the
- *    signals are missing, or its profile is being changed. While the app cleans up after a switch
- *    to the background it is kept and decided after the cleanup.
+ *    signals are missing, or its profile is being changed. From the start of the cleanup after a
+ *    switch to the background until the app is in the foreground again ([admit]) it is kept; it
+ *    ends when the cleanup ends with the app still in the background.
  * 1. It waits for its turn; a cancel meanwhile ends only its own wait. An attempt cancelled before
  *    its [Attempt.await] ran leaves the line at once and closes its cancel handle; the await
  *    returns the stop.
  * 2. The entry and the SSH folders are made ready.
  * 3. The stored profile is read.
  * 4. It is registered ([SshTargets.ensure]); a locked key's passphrase is asked on [PassphraseScreen].
- * 5. In the lock: still valid, and the registration is still the one returned.
+ * 5. In the lock: still valid (not cancelled, the app not in the background), and the
+ *    registration is still the one returned.
  * 6. The library opens it inside [SshPromptBroker.attempt], with the alias registered and the
  *    attempt's cancel handle.
  * 7. In the lock, at once: still valid, the profile not being changed, the registration the same,
@@ -566,6 +568,7 @@ class SshConnections internal constructor(
         // Step 5.
         lock.withLock {
             entry.stop?.let { return OpenResult.Stopped(it) }
+            if (!foreground) return OpenResult.Stopped(StopReason.Background)
             if (backend.currentStamp(entry.profileId) !== registered.stamp) {
                 return OpenResult.Stopped(StopReason.RegistrationChanged)
             }
@@ -601,6 +604,7 @@ class SshConnections internal constructor(
             lock.withLock {
                 val reason =
                     entry.stop
+                        ?: StopReason.Background.takeIf { !foreground }
                         ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
                         ?: StopReason.RegistrationChanged.takeIf {
                             backend.currentStamp(entry.profileId) !== registered.stamp
@@ -740,11 +744,15 @@ class SshConnections internal constructor(
 
     // The app's side, the network and the profile changes; the hub and the change boundary call these.
 
-    /** Step ① of the background: attempts that come now are kept until [endCleanup]. */
+    /**
+     * Step ① of the background: attempts that come now are kept, attempts under way are not handed
+     * over, and the open handles take no new call (they are marked closing; [closeAll] releases them).
+     */
     internal fun beginCleanup() =
         lock.withLock {
             cleaning = true
             foreground = false
+            for (handle in handles) handle.markClosing(CloseReason.Background)
         }
 
     /** Stops every attempt for [reason]. */
@@ -765,13 +773,13 @@ class SshConnections internal constructor(
     }
 
     /**
-     * The end of a cleanup: when the app will be in the foreground next ([nextForeground]) the
-     * kept attempts wait for [admit]; otherwise they end in the background.
+     * The end of a cleanup: when the app will be in the foreground next ([nextForeground]) attempts
+     * are still kept until [admit]; otherwise the kept ones end in the background.
      */
     internal fun endCleanup(nextForeground: Boolean) =
         lock.withLock {
-            cleaning = false
             if (!nextForeground) {
+                cleaning = false
                 for (entry in attempts.toList()) {
                     if (!entry.held) continue
                     entry.held = false
@@ -785,6 +793,7 @@ class SshConnections internal constructor(
     internal fun admit() =
         lock.withLock {
             foreground = true
+            cleaning = false
             for (entry in attempts) {
                 if (!entry.held) continue
                 entry.held = false

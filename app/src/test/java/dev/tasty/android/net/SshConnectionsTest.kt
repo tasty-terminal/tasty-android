@@ -1031,4 +1031,38 @@ class SshConnectionsTest {
         go.countDown()
         assertEquals(setOf(owner), closing.get(5, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun anOpenBetweenTheCleanupAndTheForegroundIsKept() {
+        connections.beginCleanup()
+        connections.endCleanup(nextForeground = true)
+        val kept = connections.openSftp(owner, "p1")
+        assertSame(AttemptStatus.Held, kept.status.value)
+        val opening = run(kept)
+        Thread.sleep(100)
+        assertFalse(opening.isDone)
+        connections.admit()
+        opening.result().opened()
+    }
+
+    @Test
+    fun theCleanupStartRefusesCallsAndHandOvers() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val port = backend.sftps[0]
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val opening = run(connections.openSftp(owner, "p2"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        connections.beginCleanup()
+        val calls = port.calls.get()
+        assertEquals(SftpResult.Closed(CloseReason.Background), sftp.canonicalize("."))
+        assertEquals(calls, port.calls.get())
+        // The attempt that was opening is not handed over.
+        release.countDown()
+        assertEquals(StopReason.Background, opening.result().stop())
+        assertEquals(listOf(sftp), connections.openHandles)
+        assertEquals(setOf(owner), connections.closeAll(CloseReason.Background))
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+    }
 }
