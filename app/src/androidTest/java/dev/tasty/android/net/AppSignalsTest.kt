@@ -262,9 +262,11 @@ class AppSignalsTest {
         assertTrue("event $changed", changed is AppEvent.NetworkChanged)
         assertEquals(network.networkHandle, (changed as AppEvent.NetworkChanged).handle)
         assertEquals(side, signals.current())
+        assertEquals(changed, signals.currentNetwork())
         callback.onLost(network)
         assertEquals(AppEvent.NetworkLost, events.next())
         assertEquals(side, signals.current())
+        assertNull(signals.currentNetwork())
         assertNull(events.none())
     }
 
@@ -558,6 +560,7 @@ class AppSignalsTest {
         assertEquals("refused for the test", thrown?.message)
         assertEquals(listOf("release refused for the test"), thrown!!.suppressed.map { it.message })
         assertEquals(source.attempts, source.unregistered)
+        assertNull(signals.currentNetwork())
 
         // Stopped: stop releases nothing, and the next start registers again.
         stop(signals)
@@ -580,7 +583,10 @@ class AppSignalsTest {
         Log.i(TAG, "forApp events=$seen")
         val network = seen.filterIsInstance<AppEvent.NetworkChanged>().singleOrNull()
         assertEquals(systemDefaultNetwork(), network?.handle)
+        // The query gives the network of the latest event; stop forgets it.
+        assertEquals(network, signals.currentNetwork())
         stop(signals)
+        assertNull(signals.currentNetwork())
     }
 
     private companion object {

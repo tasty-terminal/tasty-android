@@ -74,6 +74,19 @@ interface AppSignalSource {
 }
 
 /**
+ * App signals that also answer which default network they last reported. Events are dropped
+ * when a collector falls behind, so a collector that must know the network asks [currentNetwork]
+ * on each event instead of keeping the last [AppEvent.NetworkChanged] it saw.
+ */
+interface NetworkSignalSource : AppSignalSource {
+    /**
+     * The default network as of the latest network event sent, or null when there is none (no
+     * default network, or not started). Any thread.
+     */
+    fun currentNetwork(): AppEvent.NetworkChanged?
+}
+
+/**
  * The event to send when the default network goes from [previous] to [next] (null: no default
  * network), or null when there is nothing to send. Only a different network counts: the same
  * handle with new capabilities or link properties sends nothing.
@@ -139,7 +152,7 @@ internal class ConnectivityDefaultNetworkSource(
 class AppSignals internal constructor(
     private val lifecycle: Lifecycle,
     private val networks: DefaultNetworkSource,
-) : AppSignalSource {
+) : NetworkSignalSource {
     private val lock = Any()
     private val flow =
         MutableSharedFlow<AppEvent>(extraBufferCapacity = BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -166,6 +179,12 @@ class AppSignals internal constructor(
 
     /** The side as of the latest switch. It takes no lock, so it can be asked under any other lock. */
     override fun current(): AppSide = side
+
+    /**
+     * The network as of the latest network event, read in the lock the network callbacks take, so
+     * it is never older than the latest network event sent. [stop] forgets it.
+     */
+    override fun currentNetwork(): AppEvent.NetworkChanged? = synchronized(lock) { network }
 
     /**
      * Starts reporting. Calling it again while started does nothing. When the network callback
