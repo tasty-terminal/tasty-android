@@ -545,8 +545,12 @@ class SshPromptBrokerTest {
         assertEquals(0L, now.get())
         // The answers came while the attempt still ran, not because it ended by itself.
         assertEquals(1, broker.runningAttempts)
-        // The show of each was called, so each gets its hide.
-        assertEquals(2, hidden.size)
+        // The show of each was called, so each gets its hide, once.
+        awaitState { hidden.size == 2 }
+        assertEquals(
+            listOf(SshQuestion.Password("me", "edge"), SshQuestion.HostKey("h", "t", "f")).sortedBy { it.toString() },
+            hidden.map { it.question }.sortedBy { it.toString() },
+        )
         release.countDown()
     }
 
