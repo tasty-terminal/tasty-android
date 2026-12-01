@@ -22,7 +22,10 @@ import java.util.concurrent.atomic.AtomicLong
 /** The contract of [SshPromptBroker], with a clock the test moves and a screen that records. */
 class SshPromptBrokerTest {
     private val now = AtomicLong(0)
-    private val broker = SshPromptBroker(clock = { now.get() }, isMainThread = { false })
+
+    /** Time added to the clock for the calling thread only, so a waiting thread does not see it. */
+    private val ahead = ThreadLocal.withInitial { 0L }
+    private val broker = SshPromptBroker(clock = { now.get() + ahead.get() }, isMainThread = { false })
     private val pool = Executors.newCachedThreadPool()
 
     /** A screen that records what it is told, in order. */
@@ -181,9 +184,11 @@ class SshPromptBrokerTest {
         holdAttempt(release)
         val answer = later { broker.password("me", "edge") }
         val question = screen.nextShown()
-        // The screen answers first, with the clock already past the question's time.
-        now.addAndGet(Duration.ofSeconds(31).toNanos())
+        // The clock is past the question's time only for the answering thread: the waiting thread
+        // cannot end the question first.
+        ahead.set(Duration.ofSeconds(31).toNanos())
         question.answer("late".toCharArray())
+        ahead.remove()
         assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(question, screen.nextHidden())
         release.countDown()
@@ -200,15 +205,16 @@ class SshPromptBrokerTest {
         val firstShown = screen.nextShown()
         broker.timeout = Duration.ofSeconds(10)
         val second = later { broker.password("b", "h") }
-        Thread.sleep(SETTLE_MS)
-        // Past the second's time and not the first's: the answer to the first makes the second
-        // next, before its own wait looks at the clock again.
-        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        awaitState { broker.questionsInLine == 1 }
+        // Past the second's time and not the first's, for the answering thread only: the answer to
+        // the first makes the second next while the second's own wait has not seen its time run out.
+        ahead.set(Duration.ofSeconds(11).toNanos())
         firstShown.answer("1".toCharArray())
+        ahead.remove()
         assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(firstShown, screen.nextHidden())
-        Thread.sleep(SETTLE_MS)
+        assertNull(broker.shownQuestion)
         assertTrue(screen.shown.isEmpty())
         release.countDown()
     }
@@ -244,7 +250,7 @@ class SshPromptBrokerTest {
         val shown = screen.nextShown()
         val second = later { broker.passphrase("/k") }
         // The second waits in line behind the first.
-        Thread.sleep(SETTLE_MS)
+        awaitState { broker.questionsInLine == 1 }
         assertTrue(screen.shown.isEmpty())
         release.countDown()
         attempt.get(WAIT_S, TimeUnit.SECONDS)
@@ -271,7 +277,7 @@ class SshPromptBrokerTest {
         first.get(WAIT_S, TimeUnit.SECONDS)
         assertEquals(1, broker.runningAttempts)
         assertEquals(generation, broker.currentGeneration)
-        Thread.sleep(SETTLE_MS)
+        assertEquals(SshQuestion.Password("me", "edge"), broker.shownQuestion)
         assertTrue(screen.hidden.isEmpty())
         shown.answer("kept".toCharArray())
         assertEquals("kept", answer.get(WAIT_S, TimeUnit.SECONDS))
@@ -288,7 +294,7 @@ class SshPromptBrokerTest {
         val answer = later { broker.password("me", "edge") }
         screen.nextStarted()
         val withdrawn = later { broker.withdraw() }
-        Thread.sleep(SETTLE_MS)
+        awaitState { broker.shownQuestion == null }
         release.countDown()
         withdrawn.get(WAIT_S, TimeUnit.SECONDS)
         assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
@@ -359,17 +365,16 @@ class SshPromptBrokerTest {
         val first = later { broker.password("a", "h") }
         val firstHandle = screen.nextStarted()
         val second = later { broker.password("b", "h") }
-        Thread.sleep(SETTLE_MS)
+        awaitState { broker.questionsInLine == 1 }
         // Answering the first makes the second next while the first show still runs.
         val answered = later { firstHandle.answer("1".toCharArray()) }
-        Thread.sleep(SETTLE_MS)
+        awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
         val withdrawn = later { broker.withdraw() }
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
         release.countDown()
         withdrawn.get(WAIT_S, TimeUnit.SECONDS)
         answered.get(WAIT_S, TimeUnit.SECONDS)
         first.get(WAIT_S, TimeUnit.SECONDS)
-        Thread.sleep(SETTLE_MS)
         val a = SshQuestion.Password("a", "h")
         assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
         assertTrue(screen.started.isEmpty())
@@ -420,7 +425,8 @@ class SshPromptBrokerTest {
 
         val next = Screen()
         broker.attach(next)
-        Thread.sleep(SETTLE_MS)
+        assertNull(broker.shownQuestion)
+        assertEquals(0, broker.questionsInLine)
         assertTrue(next.shown.isEmpty())
         // A new question of the running attempt goes to the new screen.
         val again = later { broker.password("me", "edge") }
@@ -456,7 +462,7 @@ class SshPromptBrokerTest {
         val first = later { broker.password("a", "h") }
         val firstShown = screen.nextShown()
         val second = later { broker.password("b", "h") }
-        Thread.sleep(SETTLE_MS)
+        awaitState { broker.questionsInLine == 1 }
         assertTrue(screen.shown.isEmpty())
         firstShown.answer("1".toCharArray())
         assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
@@ -487,6 +493,8 @@ class SshPromptBrokerTest {
         assertNull(first.get(WAIT_S, TimeUnit.SECONDS))
         assertFalse(second.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(0L, now.get())
+        // The answers came while the attempt still ran, not because it ended by itself.
+        assertEquals(1, broker.runningAttempts)
         // The show of each was called, so each gets its hide.
         assertEquals(2, hidden.size)
         release.countDown()
@@ -589,7 +597,6 @@ class SshPromptBrokerTest {
 
     private companion object {
         const val WAIT_S = 10L
-        const val SETTLE_MS = 100L
         const val POLL_MS = 5L
     }
 }
