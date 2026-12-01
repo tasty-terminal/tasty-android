@@ -75,10 +75,16 @@ class LocalNetworkGateTest {
 
     private fun Future<Boolean>.answer(): Boolean = get(5, TimeUnit.SECONDS)
 
-    /** Waits until [future] waits for an answer, that is, is not done for a while. */
-    private fun Future<Boolean>.stillWaits(): Boolean {
-        Thread.sleep(100)
-        return !isDone
+    /** Waits until [gate] counted [count] checks that began to wait for an answer, by the count, not by time. */
+    private fun joined(
+        count: Long,
+        gate: LocalNetworkGate = this.gate,
+    ) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (gate.joins < count) {
+            check(System.nanoTime() < end) { "no check joined" }
+            Thread.sleep(1)
+        }
     }
 
     @Test
@@ -115,10 +121,11 @@ class LocalNetworkGateTest {
         val first = check()
         val generation = requester.next()
         assertEquals(1, generation)
-        assertTrue(first.stillWaits())
+        joined(1)
         // An answer of another generation ends nothing.
         gate.onRequestResult(generation + 1, true)
-        assertTrue(first.stillWaits())
+        assertEquals(generation, gate.openGeneration)
+        assertFalse(first.isDone)
         gate.onRequestResult(generation, true)
         assertTrue(first.answer())
     }
@@ -129,9 +136,10 @@ class LocalNetworkGateTest {
         foreground()
         val one = check()
         val generation = requester.next()
-        assertTrue(one.stillWaits())
         val two = check()
-        assertTrue(two.stillWaits())
+        // Both wait for the one open request.
+        joined(2)
+        assertEquals(generation, gate.openGeneration)
         assertTrue(requester.asked.isEmpty())
         gate.onRequestResult(generation, false)
         assertFalse(one.answer())
@@ -148,13 +156,17 @@ class LocalNetworkGateTest {
         // The attempt that held the turn ended: its wait ends with no.
         gate.endTurn()
         assertFalse(first.answer())
+        // The first check may have ended before it began to wait: counted from here.
+        val before = gate.joins
         gate.beginTurn()
         val second = check()
         val new = requester.next()
         assertEquals(old + 1, new)
-        // The answer of the first request comes late: the second request still waits.
+        // The answer of the first request comes late: the second request stays open.
+        joined(before + 1)
         gate.onRequestResult(old, true)
-        assertTrue(second.stillWaits())
+        assertEquals(new, gate.openGeneration)
+        assertFalse(second.isDone)
         gate.onRequestResult(new, true)
         assertTrue(second.answer())
     }
@@ -165,7 +177,8 @@ class LocalNetworkGateTest {
         foreground()
         val waits = listOf(check(), check())
         requester.next()
-        assertTrue(waits.all { it.stillWaits() })
+        // Both joined the request before the turn ends.
+        joined(2)
         gate.endTurn()
         assertEquals(listOf(false, false), waits.map { it.answer() })
     }
@@ -187,10 +200,14 @@ class LocalNetworkGateTest {
         assertFalse(second.answer())
         // A detach of another requester ends nothing.
         gate.attach(requester)
+        // The earlier checks may have ended before they began to wait: counted from here.
+        val before = gate.joins
         val third = check()
-        requester.next()
+        val generation = requester.next()
+        joined(before + 1)
         gate.detach(FakeRequester())
-        assertTrue(third.stillWaits())
+        assertEquals(generation, gate.openGeneration)
+        assertFalse(third.isDone)
         gate.endTurn()
         assertFalse(third.answer())
     }
@@ -202,7 +219,7 @@ class LocalNetworkGateTest {
         foreground()
         val first = check()
         requester.next()
-        assertTrue(first.stillWaits())
+        joined(1)
         clock.now.addAndGet(Duration.ofSeconds(11).toNanos())
         assertFalse(first.answer())
     }
@@ -230,8 +247,10 @@ class LocalNetworkGateTest {
         // The next check starts a new request; the late answer of the old one ends nothing.
         val second = check()
         assertEquals(old + 1, requester.next())
+        joined(2)
         gate.onRequestResult(old, true)
-        assertTrue(second.stillWaits())
+        assertEquals(old + 1, gate.openGeneration)
+        assertFalse(second.isDone)
         gate.endTurn()
         assertFalse(second.answer())
     }
@@ -245,7 +264,7 @@ class LocalNetworkGateTest {
         requester.next()
         clock.now.addAndGet(Duration.ofSeconds(8).toNanos())
         val second = check()
-        assertTrue(second.stillWaits())
+        joined(2)
         clock.now.addAndGet(Duration.ofSeconds(3).toNanos())
         assertFalse(first.answer())
         assertFalse(second.answer())
@@ -299,7 +318,7 @@ class LocalNetworkGateTest {
         queued.follow(AppEvent.Foreground(1))
         queued.beginTurn()
         val waiting = threads.submit<Boolean> { queued.allow("box", null) }
-        assertTrue(waiting.stillWaits())
+        joined(1, queued)
         // Nothing reached the requester until the main thread runs the posted call.
         assertTrue(requester.asked.isEmpty())
         assertEquals(1, posted.size)
@@ -362,8 +381,9 @@ class LocalNetworkGateTest {
                 queued.endTurn()
                 events += "endTurn returned"
             }.apply { start() }
-        // The end reached the gate's lock and waits there, while the requester still runs.
-        assertTrue(ending.parks())
+        // The end waits to take the gate's lock, while the requester still runs.
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!queued.waitsForLock(ending)) check(System.nanoTime() < end) { "the end did not reach the lock" }
         leave.countDown()
         main.join(5000)
         ending.join(5000)
