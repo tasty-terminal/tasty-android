@@ -72,8 +72,12 @@ class SshConnectionsTest {
             throw SftpFailure.NotFound()
         }
 
+        /** Runs inside the force close, before it returns. */
+        @Volatile var onForceClose: () -> Unit = {}
+
         override fun forceClose() {
             log += "$name forceClose"
+            onForceClose()
         }
 
         override fun close() {
@@ -1019,6 +1023,30 @@ class SshConnectionsTest {
         closing.get(5, TimeUnit.SECONDS)
         assertEquals(1, log.count { it == "sftp1.reader close" })
         assertEquals(0, log.count { it == "sftp1.reader forceClose" })
+        assertTrue(log.indexOf("sftp1.reader close") < log.indexOf("sftp1 close"))
+    }
+
+    @Test
+    fun aSessionCloseWaitsForAReaderItsOwnerStartedClosing() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val reader = (sftp.openRead("/f") as SftpResult.Ok).value
+        val inForceClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val readerPort = backend.sftps[0].readers.single()
+        readerPort.onForceClose = {
+            inForceClose.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        // The owner closes the reader first; its force close waits for a read under way.
+        val readerClose = threads.submit { reader.close() }
+        assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
+        val sessionClose = Thread { sftp.close() }.apply { start() }
+        // The session's close waits for that reader: it is parked, not done.
+        assertTrue(sessionClose.parks())
+        go.countDown()
+        readerClose.get(5, TimeUnit.SECONDS)
+        sessionClose.join(5000)
+        assertEquals(1, log.count { it == "sftp1.reader close" })
         assertTrue(log.indexOf("sftp1.reader close") < log.indexOf("sftp1 close"))
     }
 

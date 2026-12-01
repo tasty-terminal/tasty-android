@@ -315,11 +315,14 @@ class SftpReaderHandle internal constructor(
     /** Why this reader or its session was closed, or null while both are open. */
     private fun closed(): CloseReason? = closedFor ?: session.closedFor
 
-    /** Closes the file, waiting for a read under way; the session stays. */
+    /**
+     * Closes the file, waiting for a read under way; the session stays. The session forgets it only
+     * after its release, so a session close that starts meanwhile still waits for it.
+     */
     override fun close() {
         markClosing(CloseReason.Owner)
-        session.forget(this)
         releaseOrAwait()
+        session.forget(this)
     }
 
     /**
