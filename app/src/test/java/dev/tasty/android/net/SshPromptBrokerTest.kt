@@ -74,6 +74,7 @@ class SshPromptBrokerTest {
     /** A screen whose [show] waits for [release] before it records; every call is in [events]. */
     private class SlowScreen(
         val release: CountDownLatch,
+        val afterRelease: () -> Unit = {},
     ) : SshQuestionScreen {
         val started = LinkedBlockingQueue<SshQuestionHandle>()
         val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -81,6 +82,7 @@ class SshPromptBrokerTest {
         override fun show(question: SshQuestionHandle) {
             started.add(question)
             release.await(WAIT_S, TimeUnit.SECONDS)
+            afterRelease()
             events += "show ${question.question}"
         }
 
@@ -331,12 +333,21 @@ class SshPromptBrokerTest {
     @Test
     fun aQuestionWhoseTimeRanOutBeforeItsShowRunsIsNotShown() {
         val release = CountDownLatch(1)
-        val screen = SlowScreen(release)
+        // The thread that runs the first show, and then the next screen calls, sees the clock past
+        // the second's time; the second's own thread does not, so it cannot end the second first.
+        val screen = SlowScreen(release) { ahead.set(Duration.ofSeconds(11).toNanos()) }
         broker.attach(screen)
         val open = CountDownLatch(1)
         holdAttempt(open)
         broker.timeout = Duration.ofSeconds(30)
-        val first = later { broker.password("a", "h") }
+        val first =
+            later {
+                try {
+                    broker.password("a", "h")
+                } finally {
+                    ahead.remove()
+                }
+            }
         val firstHandle = screen.nextStarted()
         val answered = later { firstHandle.answer("1".toCharArray()) }
         awaitState { broker.shownQuestion == null }
@@ -344,7 +355,6 @@ class SshPromptBrokerTest {
         val second = later { broker.password("b", "h") }
         awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
         // The second is picked to be shown and waits behind the first show; its time runs out there.
-        now.addAndGet(Duration.ofSeconds(11).toNanos())
         release.countDown()
         assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
