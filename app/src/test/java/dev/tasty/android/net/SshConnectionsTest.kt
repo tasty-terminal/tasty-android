@@ -631,6 +631,8 @@ class SshConnectionsTest {
         val opening = run(attempt)
         val request = checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
         assertEquals("locked", request.keyName)
+        // The cancel comes once the attempt waits for the answer, not before it looked.
+        waitFor { connections.passphraseWaits >= 1 }
         attempt.cancel()
         assertEquals(StopReason.UserCancel, opening.result().stop())
         assertTrue(thrown.poll(5, TimeUnit.SECONDS) is java.util.concurrent.CancellationException)
@@ -1505,6 +1507,8 @@ class SshConnectionsTest {
         }
         val opening = run(connections.openSftp(owner, "p1"))
         assertNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        // The cleanup begins once the attempt waits for the answer, not before it looked.
+        waitFor { connections.passphraseWaits >= 1 }
         connections.beginCleanup()
         assertEquals(StopReason.Background, opening.result().stop())
         assertNotNull(screen.hidden.poll(5, TimeUnit.SECONDS))
