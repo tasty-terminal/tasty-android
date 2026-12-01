@@ -338,21 +338,30 @@ class SshConnectionsTest {
     private val turnBegins = AtomicInteger()
     private val turnEnds = AtomicInteger()
 
-    @Volatile private var onTurnEnd: () -> Unit = {}
+    // The turns' begins and ends and the prepares, in the order they came, and whether each turn
+    // call was made in the connections' lock.
+    private val order = CopyOnWriteArrayList<String>()
+    private val turnCallsInLock = CopyOnWriteArrayList<Boolean>()
 
     private val turns =
         object : AttemptTurns {
             override fun begin() {
+                order += "begin"
+                turnCallsInLock += connections.lockHeld
                 turnBegins.incrementAndGet()
             }
 
             override fun end() {
-                onTurnEnd()
+                order += "end"
+                turnCallsInLock += connections.lockHeld
                 turnEnds.incrementAndGet()
             }
         }
     private val timer = FakeTimer()
-    private val connections = SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM, timer)
+
+    // Typed: the turns above read it.
+    private val connections: SshConnections =
+        SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM, timer)
 
     init {
         backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), SshProfiles.NO_DISCOVERY)
@@ -513,7 +522,8 @@ class SshConnectionsTest {
         val second = connections.openSftp(other, "p2")
         val behind = run(second)
         waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
-        Thread.sleep(100)
+        // Its thread waits in line: it prepares nothing while the first holds the turn.
+        waitFor { connections.lineWaits >= 1 }
         assertEquals(1, log.count { it == "prepare" })
         backend.onOpen = { _, _ -> }
         release.countDown()
@@ -708,9 +718,11 @@ class SshConnectionsTest {
         val kept = connections.openSftp(owner, "p1")
         assertSame(AttemptStatus.Held, kept.status.value)
         val opening = run(kept)
-        // The cleanup ends with the foreground next: still kept until the foreground stage.
+        waitFor { connections.lineWaits >= 1 }
+        // The cleanup ends with the foreground next: it looks again and is still kept until the
+        // foreground stage.
         connections.endCleanup(nextForeground = true)
-        Thread.sleep(100)
+        waitFor { connections.lineWaits >= 2 }
         assertFalse(opening.isDone)
         connections.admit()
         opening.result().opened()
@@ -923,35 +935,22 @@ class SshConnectionsTest {
 
     @Test
     fun theTurnEndsBeforeTheNextAttemptTakesIt() {
+        backend.onPrepare = { order += "prepare" }
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         blockOpens(entered, release)
         val first = run(connections.openSftp(owner, "p1"))
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        val secondAttempt = connections.openSftp(other, "p2")
-        val secondResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
-        val awaiting = CountDownLatch(1)
-        val second =
-            Thread {
-                awaiting.countDown()
-                secondResult.put(secondAttempt.await())
-            }.apply { start() }
-        assertTrue(awaiting.await(5, TimeUnit.SECONDS))
-        // While the first turn ends, the second attempt is parked inside its await: it has not started.
-        val prepared = LinkedBlockingQueue<Int>()
-        onTurnEnd = {
-            if (turnEnds.get() == 0) {
-                check(second.parks()) { "the second attempt ended" }
-                prepared.put(log.count { it == "prepare" })
-            }
-        }
+        val second = run(connections.openSftp(other, "p2"))
+        // The second attempt waits in line while the first holds the turn.
+        waitFor { connections.lineWaits >= 1 }
         backend.onOpen = { _, _ -> }
         release.countDown()
         first.result().opened()
-        checkNotNull(secondResult.poll(5, TimeUnit.SECONDS)).opened()
-        assertEquals(1, prepared.poll(5, TimeUnit.SECONDS))
-        assertEquals(2, turnBegins.get())
-        assertEquals(2, turnEnds.get())
+        second.result().opened()
+        assertEquals(listOf("begin", "prepare", "end", "begin", "prepare", "end"), order.toList())
+        // Each turn call is made in the lock the next attempt takes the turn in.
+        assertEquals(listOf(true, true, true, true), turnCallsInLock.toList())
     }
 
     @Test
@@ -983,14 +982,13 @@ class SshConnectionsTest {
         val second = connections.openSftp(other, "p2")
         val behindResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
         val awaiting = CountDownLatch(1)
-        val waiter =
-            Thread {
-                awaiting.countDown()
-                behindResult.put(second.await())
-            }.apply { start() }
+        Thread {
+            awaiting.countDown()
+            behindResult.put(second.await())
+        }.apply { start() }
         // Its thread runs the await and waits there, not only its status from the admission.
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
-        assertTrue(waiter.parks())
+        waitFor { connections.lineWaits >= 1 }
         assertEquals(AttemptStatus.Waiting(first.info), second.status.value)
         second.cancel()
         assertEquals(StopReason.UserCancel, checkNotNull(behindResult.poll(5, TimeUnit.SECONDS)).stop())
@@ -1071,8 +1069,8 @@ class SshConnectionsTest {
         val readerClose = threads.submit { reader.close() }
         assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
         val sessionClose = Thread { sftp.close() }.apply { start() }
-        // The session's close waits for that reader: it is parked, not done.
-        assertTrue(sessionClose.parks())
+        // The session's close waits for that reader's release.
+        waitFor { reader.releaseAwaits >= 1 }
         go.countDown()
         readerClose.get(5, TimeUnit.SECONDS)
         sessionClose.join(5000)
@@ -1092,9 +1090,9 @@ class SshConnectionsTest {
         val closing = threads.submit { sftp.close() }
         assertTrue(inForceClose.await(5, TimeUnit.SECONDS))
         val all = LinkedBlockingQueue<Set<SshOwner>>()
-        val closer = Thread { all.put(connections.closeAll(CloseReason.Background)) }.apply { start() }
-        // closeAll reached the wait for the owner's close: it is parked, not done.
-        assertTrue(closer.parks())
+        Thread { all.put(connections.closeAll(CloseReason.Background)) }.start()
+        // closeAll reached the wait for the owner's close.
+        waitFor { sftp.releaseAwaits >= 1 }
         assertTrue(all.isEmpty())
         go.countDown()
         // The owner closed it: closeAll waited for that close and names no owner of its own.
@@ -1141,7 +1139,8 @@ class SshConnectionsTest {
         val kept = connections.openSftp(owner, "p1")
         assertSame(AttemptStatus.Held, kept.status.value)
         val opening = run(kept)
-        Thread.sleep(100)
+        // Its thread waits in line, kept.
+        waitFor { connections.lineWaits >= 1 }
         assertFalse(opening.isDone)
         connections.admit()
         opening.result().opened()
@@ -1483,13 +1482,12 @@ class SshConnectionsTest {
         val second = connections.openSftp(other, "p2")
         val secondResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
         val awaiting = CountDownLatch(1)
-        val waiter =
-            Thread {
-                awaiting.countDown()
-                secondResult.put(second.await())
-            }.apply { start() }
+        Thread {
+            awaiting.countDown()
+            secondResult.put(second.await())
+        }.apply { start() }
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
-        assertTrue(waiter.parks())
+        waitFor { connections.lineWaits >= 1 }
         connections.beginCleanup()
         release.countDown()
         assertEquals(StopReason.Background, first.result().stop())
@@ -1562,7 +1560,7 @@ class SshConnectionsTest {
                 connections.release(slow)
                 events += "release returned"
             }.apply { start() }
-        assertTrue(releasing.parks())
+        waitFor { connections.releaseWaits >= 1 }
         go.countDown()
         telling.get(5, TimeUnit.SECONDS)
         releasing.join(5000)
@@ -1615,13 +1613,12 @@ class SshConnectionsTest {
         val behind = connections.openSftp(other, "p2")
         val behindResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
         val awaiting = CountDownLatch(1)
-        val waiter =
-            Thread {
-                awaiting.countDown()
-                behindResult.put(behind.await())
-            }.apply { start() }
+        Thread {
+            awaiting.countDown()
+            behindResult.put(behind.await())
+        }.apply { start() }
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
-        assertTrue(waiter.parks())
+        waitFor { connections.lineWaits >= 1 }
         // In the connections' lock, so the waiting thread cannot end between the two calls.
         var once = true
         backend.onCurrentStamp = {
