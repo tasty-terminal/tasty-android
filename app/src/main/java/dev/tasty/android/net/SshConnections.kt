@@ -12,7 +12,10 @@ import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshInspectionRecord
 import uniffi.tasty_net.SshPurposeInput
+import java.time.Duration
 import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -348,9 +351,10 @@ class SshConnections internal constructor(
     private val prompts: SshPromptBroker,
     private val turns: AttemptTurns,
     private val clock: SshPromptBroker.Clock,
+    private val timer: SshTimer,
 ) {
     constructor(backend: SshOpenBackend, prompts: SshPromptBroker, gate: LocalNetworkGate) :
-        this(backend, prompts, AttemptTurns.of(gate), SshPromptBroker.Clock.SYSTEM)
+        this(backend, prompts, AttemptTurns.of(gate), SshPromptBroker.Clock.SYSTEM, SshTimer.SYSTEM)
 
     internal enum class Purpose { Sftp, Exec, Prepare }
 
@@ -361,6 +365,7 @@ class SshConnections internal constructor(
         val profileId: String,
         val purpose: Purpose,
         val command: String,
+        val limit: Duration?,
         val closeStdin: Boolean,
         val cancel: CancelToken,
     ) {
@@ -436,24 +441,27 @@ class SshConnections internal constructor(
     fun openSftp(
         owner: SshOwner,
         profileId: String,
-    ): Attempt<SftpHandle> = Attempt(admit(owner, profileId, Purpose.Sftp, "", true))
+    ): Attempt<SftpHandle> = Attempt(admit(owner, profileId, Purpose.Sftp, "", null, true))
 
     /**
      * Starts an attempt to run [command] on the profile [profileId] for [owner]. The library sets
-     * no deadline; the owner stops a command that runs too long ([ExecHandle.stop]).
+     * no deadline; the app stops the command with [AppStopReason.AppTimeout] once it ran for
+     * [limit] after it opened. The caller picks the limit for its kind of command and gives the
+     * reason where it calls.
      */
     fun openExec(
         owner: SshOwner,
         profileId: String,
         command: String,
+        limit: Duration,
         closeStdin: Boolean = true,
-    ): Attempt<ExecHandle> = Attempt(admit(owner, profileId, Purpose.Exec, command, closeStdin))
+    ): Attempt<ExecHandle> = Attempt(admit(owner, profileId, Purpose.Exec, command, limit, closeStdin))
 
     /** Starts an attempt that registers the profile [profileId] and opens nothing (steps 0 to 5). */
     fun prepareTarget(
         owner: SshOwner,
         profileId: String,
-    ): Attempt<Registered> = Attempt(admit(owner, profileId, Purpose.Prepare, "", true))
+    ): Attempt<Registered> = Attempt(admit(owner, profileId, Purpose.Prepare, "", null, true))
 
     /** The library's reading of the configuration for [alias] (null: no target) and [purpose]. */
     @WorkerThread
@@ -468,13 +476,14 @@ class SshConnections internal constructor(
         profileId: String,
         purpose: Purpose,
         command: String,
+        limit: Duration?,
         closeStdin: Boolean,
     ): Entry {
         val cancel = backend.newCancel()
         return lock
             .withLock {
                 owners += owner
-                val entry = Entry(++nextNumber, owner, profileId, purpose, command, closeStdin, cancel)
+                val entry = Entry(++nextNumber, owner, profileId, purpose, command, limit, closeStdin, cancel)
                 // A change of the profile under way refuses before the cleanup could keep it.
                 val refused: OpenResult<Any>? =
                     when {
@@ -631,6 +640,7 @@ class SshConnections internal constructor(
                 }
             }
         if (late == null) {
+            if (handle is ExecHandle) handle.startLimit(timer, checkNotNull(entry.limit))
             onHandOver()
             return OpenResult.Opened(handle)
         }
@@ -1023,6 +1033,30 @@ internal interface AttemptTurns {
 
                 override fun end() = gate.endTurn()
             }
+    }
+}
+
+/** Runs a task after a delay; tests give a fake. */
+internal fun interface SshTimer {
+    /** Runs [task] once after [delay], on a thread of its own; the returned function cancels it. */
+    fun schedule(
+        delay: Duration,
+        task: () -> Unit,
+    ): () -> Unit
+
+    companion object {
+        /** One daemon thread for the limits of the process's commands. */
+        val SYSTEM: SshTimer by lazy {
+            val executor: ScheduledExecutorService =
+                Executors.newSingleThreadScheduledExecutor { runnable ->
+                    Thread(runnable, "tasty-ssh-limits").apply { isDaemon = true }
+                }
+            SshTimer { delay, task ->
+                val future = executor.schedule(Runnable { task() }, delay.toNanos(), TimeUnit.NANOSECONDS)
+                val cancel: () -> Unit = { future.cancel(false) }
+                cancel
+            }
+        }
     }
 }
 

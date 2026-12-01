@@ -89,6 +89,9 @@ enum class CloseReason {
 
     /** It came back after its attempt no longer held (cancelled, or the registration changed). */
     Late,
+
+    /** The command ended and its end was read; nothing was cut. No owner hears this one. */
+    Ended,
 }
 
 /** What an SFTP call of a handle returned. */
@@ -393,8 +396,11 @@ sealed interface ExecRead {
  * the app's stop keeps its own end, so a screen shows [end] and adds [appStop]; when [end] is
  * `Cancelled` and [appStop] is set, the stop is the reason to show.
  *
- * Reading blocks, so it must not run on the UI thread. The command's handle is closed once its
- * owner is done with it ([close]); the library keeps the SSH session until then.
+ * Reading blocks, so it must not run on the UI thread. The command's handle is freed as soon as
+ * its end (the exit or a failure) was read, and at the latest when its owner closes it ([close]);
+ * the library keeps the SSH session until then. Later reads give the same end again. The app
+ * stops a command that runs longer than the limit its attempt gave ([SshConnections.openExec])
+ * with [AppStopReason.AppTimeout].
  */
 class ExecHandle internal constructor(
     owner: SshOwner,
@@ -404,6 +410,7 @@ class ExecHandle internal constructor(
 ) : SshHandle(owner, profileId) {
     private val stop = AtomicReference<AppStopReason?>(null)
     private val ended = AtomicReference<ExecEnd?>(null)
+    private val limitEnd = AtomicReference<(() -> Unit)?>(null)
 
     /** Why the app stopped the command, or null. */
     val appStop: AppStopReason? get() = stop.get()
@@ -417,21 +424,47 @@ class ExecHandle internal constructor(
      * dropped and does not become [end].
      */
     fun next(timeout: Duration?): ExecRead {
-        closedFor?.let { return ExecRead.Closed(it) }
+        closedFor?.let { return closedRead(it) }
         val event: ExecEventRecord?
         try {
             event = port.next(timeout)
         } catch (e: ExecFailure) {
-            closedFor?.let { return ExecRead.Closed(it) }
+            closedFor?.let { return closedRead(it) }
             ended.compareAndSet(null, ExecEnd.Failed(e))
+            free()
             return ExecRead.Failed(e)
         } catch (e: IllegalStateException) {
-            return ExecRead.Closed(closedFor ?: throw e)
+            return closedRead(closedFor ?: throw e)
         }
-        closedFor?.let { return ExecRead.Closed(it) }
+        closedFor?.let { return closedRead(it) }
         if (event == null) return ExecRead.Waiting
-        if (event is ExecEventRecord.Exit) ended.compareAndSet(null, ExecEnd.Exit(event.status))
+        if (event is ExecEventRecord.Exit) {
+            ended.compareAndSet(null, ExecEnd.Exit(event.status))
+            free()
+        }
         return ExecRead.Event(event)
+    }
+
+    /** What a read gives once the handle is closed: the end again after [CloseReason.Ended]. */
+    private fun closedRead(reason: CloseReason): ExecRead =
+        when (val end = ended.get()?.takeIf { reason == CloseReason.Ended }) {
+            is ExecEnd.Exit -> ExecRead.Event(ExecEventRecord.Exit(end.status))
+            is ExecEnd.Failed -> ExecRead.Failed(end.failure)
+            null -> ExecRead.Closed(reason)
+        }
+
+    /** Frees the handle after its end was read, unless the app closes it already. */
+    private fun free() {
+        if (markClosing(CloseReason.Ended)) table.close(this, CloseReason.Ended)
+    }
+
+    /** Starts the app's limit: [timer] stops the command after [limit], unless it was freed before. */
+    internal fun startLimit(
+        timer: SshTimer,
+        limit: Duration,
+    ) {
+        limitEnd.set(timer.schedule(limit) { stop(AppStopReason.AppTimeout) })
+        if (closedFor != null) limitEnd.getAndSet(null)?.invoke()
     }
 
     /**
@@ -440,8 +473,8 @@ class ExecHandle internal constructor(
      * the app did not close is a defect and goes on.
      */
     fun stop(reason: AppStopReason) {
-        stop.compareAndSet(null, reason)
         if (closedFor != null) return
+        stop.compareAndSet(null, reason)
         try {
             port.forceClose()
         } catch (e: IllegalStateException) {
@@ -453,6 +486,9 @@ class ExecHandle internal constructor(
     override fun close() = table.close(this, CloseReason.Owner)
 
     override fun release() {
-        closeEach({ port.forceClose() }, { port.close() })
+        closeEach({ limitEnd.getAndSet(null)?.invoke() })
+        // An ended command needs no force close.
+        if (closedFor != CloseReason.Ended) closeEach({ port.forceClose() })
+        closeEach({ port.close() })
     }
 }

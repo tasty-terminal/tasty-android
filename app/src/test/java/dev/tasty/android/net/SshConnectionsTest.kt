@@ -272,6 +272,29 @@ class SshConnectionsTest {
         override fun nanoTime(): Long = now.get()
     }
 
+    /** Keeps the timers it is given; the test runs them. */
+    private class FakeTimer : SshTimer {
+        class Task(
+            val delay: Duration,
+            private val task: () -> Unit,
+        ) {
+            @Volatile var cancelled = false
+
+            fun run() = task()
+        }
+
+        val tasks = CopyOnWriteArrayList<Task>()
+
+        override fun schedule(
+            delay: Duration,
+            task: () -> Unit,
+        ): () -> Unit {
+            val scheduled = Task(delay, task)
+            tasks += scheduled
+            return { scheduled.cancelled = true }
+        }
+    }
+
     private class Store(
         val result: ProfileSave,
     ) : ProfileStore {
@@ -310,7 +333,8 @@ class SshConnectionsTest {
                 turnEnds.incrementAndGet()
             }
         }
-    private val connections = SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM)
+    private val timer = FakeTimer()
+    private val connections = SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM, timer)
 
     init {
         backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), SshProfiles.NO_DISCOVERY)
@@ -370,7 +394,7 @@ class SshConnectionsTest {
 
     @Test
     fun theFfiOpenRunsInsideTheBrokerAttempt() {
-        connections.openExec(owner, "p1", "git status").await().opened()
+        connections.openExec(owner, "p1", "git status", LIMIT).await().opened()
         assertEquals("openExec box git status attempts=1", log.last())
         assertEquals(0, prompts.runningAttempts)
     }
@@ -434,7 +458,7 @@ class SshConnectionsTest {
     @Test
     fun openShowsAProfileStoreFailure() {
         backend.profileFailure = SshProfileException.Io("for the test")
-        val failure = connections.openExec(owner, "p1", "git log").await().failure()
+        val failure = connections.openExec(owner, "p1", "git log", LIMIT).await().failure()
         assertTrue(failure is OpenFailure.ProfileStore && failure.failure is SshProfileException.Io)
         assertTrue(log.none { it.startsWith("ensure") })
     }
@@ -449,7 +473,7 @@ class SshConnectionsTest {
         val sftp = connections.openSftp(owner, "p1").await().failure()
         assertTrue(sftp is OpenFailure.Sftp && sftp.failure is SftpFailure.SubsystemUnavailable)
         backend.onOpen = { _, _ -> throw ExecFailure.ChannelTimeout(Duration.ofSeconds(30)) }
-        val exec = connections.openExec(owner, "p1", "git status").await().failure()
+        val exec = connections.openExec(owner, "p1", "git status", LIMIT).await().failure()
         assertTrue(exec is OpenFailure.Exec && exec.failure is ExecFailure.ChannelTimeout)
     }
 
@@ -677,7 +701,7 @@ class SshConnectionsTest {
     fun handlesCloseInOrderOnBackground() {
         val sftp = connections.openSftp(owner, "p1").await().opened()
         val reader = (sftp.openRead("/f") as SftpResult.Ok).value
-        val exec = connections.openExec(other, "p2", "git status").await().opened()
+        val exec = connections.openExec(other, "p2", "git status", LIMIT).await().opened()
         log.clear()
         connections.beginCleanup()
         val owners = connections.closeAll(CloseReason.Background)
@@ -765,7 +789,7 @@ class SshConnectionsTest {
 
     @Test
     fun appStopReasonAndExitAreKeptApart() {
-        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
         val port = backend.execs.single()
         port.events.put(ExecEventRecord.Stdout(byteArrayOf(1)))
         port.events.put(ExecEventRecord.Exit(ExitRecord.Code(0u)))
@@ -773,10 +797,12 @@ class SshConnectionsTest {
         // The app stops it at its display limit, after the command ended on its own.
         exec.stop(AppStopReason.DisplayLimit)
         exec.stop(AppStopReason.UserCancel)
+        assertEquals(listOf("exec1 forceClose", "exec1 forceClose"), log.takeLast(2))
         assertTrue((exec.next(null) as ExecRead.Event).event is ExecEventRecord.Exit)
         assertEquals(AppStopReason.DisplayLimit, exec.appStop)
         assertEquals(ExecEnd.Exit(ExitRecord.Code(0u)), exec.end)
-        assertEquals("exec1 forceClose", log.last())
+        // Reading the end freed it, with no force close of its own; the owner's close does nothing more.
+        assertEquals("exec1 close", log.last())
         exec.close()
         assertEquals(listOf("exec1 forceClose", "exec1 forceClose", "exec1 close"), log.takeLast(3))
     }
@@ -801,8 +827,8 @@ class SshConnectionsTest {
         val store = Store(ProfileSave.Published)
         val refused = LinkedBlockingQueue<OpenResult<*>>()
         store.during = {
-            refused.put(connections.openExec(owner, "p1", "git status").await())
-            refused.put(connections.openExec(owner, "p2", "git status").await())
+            refused.put(connections.openExec(owner, "p1", "git status", LIMIT).await())
+            refused.put(connections.openExec(owner, "p2", "git status", LIMIT).await())
         }
         connections.renameProfile(store, "p1", "box-2")
         assertEquals(StopReason.ProfileChanged, refused.take().stop())
@@ -959,7 +985,7 @@ class SshConnectionsTest {
 
     @Test
     fun aCancelAfterTheHandOverLeavesTheCommandAlone() {
-        val attempt = connections.openExec(owner, "p1", "git log")
+        val attempt = connections.openExec(owner, "p1", "git log", LIMIT)
         connections.onHandOver = { attempt.cancel() }
         val exec = attempt.await().opened()
         val token = backend.tokens.single()
@@ -1015,7 +1041,7 @@ class SshConnectionsTest {
     fun aClosingWrapperTakesNoCallWhileItsCloseRuns() {
         val sftp = connections.openSftp(owner, "p1").await().opened()
         val reader = (sftp.openRead("/f") as SftpResult.Ok).value
-        val exec = connections.openExec(owner, "p2", "git log").await().opened()
+        val exec = connections.openExec(owner, "p2", "git log", LIMIT).await().opened()
         val sftpPort = backend.sftps[0]
         val readerPort = sftpPort.readers.single()
         val execPort = backend.execs[0]
@@ -1171,7 +1197,7 @@ class SshConnectionsTest {
     @Test
     fun theDeadlineWinsOverAnAnswerThatCameFirst() {
         val clock = FakeClock()
-        val timed = SshConnections(backend, prompts, turns, clock)
+        val timed = SshConnections(backend, prompts, turns, clock, timer)
         timed.admit()
         val given = "secret".toCharArray()
         timed.passphraseScreen =
@@ -1217,7 +1243,7 @@ class SshConnectionsTest {
 
     @Test
     fun outputThatComesAfterTheAppClosedTheCommandIsDropped() {
-        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
         val port = backend.execs.single()
         val inNext = CountDownLatch(1)
         val go = CountDownLatch(1)
@@ -1236,8 +1262,54 @@ class SshConnectionsTest {
 
     @Test
     fun aStopFailureOfAnOpenCommandIsNotSwallowed() {
-        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
         backend.execs.single().failForceClose = true
         assertThrows(IllegalStateException::class.java) { exec.stop(AppStopReason.UserCancel) }
+    }
+
+    @Test
+    fun aCommandIsStoppedAtItsLimit() {
+        val exec = connections.openExec(owner, "p1", "git log", Duration.ofSeconds(30)).await().opened()
+        val task = timer.tasks.single()
+        assertEquals(Duration.ofSeconds(30), task.delay)
+        task.run()
+        assertEquals(AppStopReason.AppTimeout, exec.appStop)
+        assertEquals("exec1 forceClose", log.last())
+        exec.close()
+        assertTrue(task.cancelled)
+    }
+
+    @Test
+    fun aCommandIsFreedAfterItsEnd() {
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
+        val port = backend.execs.single()
+        port.events.put(ExecEventRecord.Exit(ExitRecord.Code(0u)))
+        assertTrue((exec.next(null) as ExecRead.Event).event is ExecEventRecord.Exit)
+        assertEquals(listOf("exec1 close"), log.filter { it.startsWith("exec1") })
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+        val limit = timer.tasks.single()
+        assertTrue(limit.cancelled)
+        // The end is given again without the library.
+        val calls = port.calls.get()
+        assertTrue((exec.next(null) as ExecRead.Event).event is ExecEventRecord.Exit)
+        assertEquals(calls, port.calls.get())
+        assertEquals(ExecEnd.Exit(ExitRecord.Code(0u)), exec.end)
+        // A limit that passes later and a close by the owner do nothing.
+        limit.run()
+        exec.close()
+        assertEquals(1, log.count { it.startsWith("exec1") })
+        assertNull(exec.appStop)
+
+        // A failure ends it the same way.
+        val failing = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
+        backend.execs[1].onNext = { throw ExecFailure.Cancelled() }
+        assertTrue((failing.next(null) as ExecRead.Failed).failure is ExecFailure.Cancelled)
+        assertEquals(listOf("exec2 close"), log.filter { it.startsWith("exec2") })
+        assertTrue((failing.next(null) as ExecRead.Failed).failure is ExecFailure.Cancelled)
+    }
+
+    private companion object {
+        /** The limit of the commands in these tests; only the fake timer sees it. */
+        val LIMIT: Duration = Duration.ofMinutes(1)
     }
 }
