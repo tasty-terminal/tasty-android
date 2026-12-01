@@ -182,17 +182,21 @@ class SshPromptBroker(
         var answer: Answer? = null
         var handle: SshQuestionHandle? = null
 
-        /** Whether [SshQuestionScreen.show] ran for it and no hide yet; in the screen lock. */
+        /** Whether [SshQuestionScreen.show] was called for it and no hide yet; in [lock]. */
         var onScreen = false
     }
 
     private val lock = ReentrantLock()
 
     /**
-     * Held while a screen call runs, taken before [lock] and never under it: the screen calls of
-     * all threads run one at a time, and each checks in [lock] that it still applies.
+     * Held by the thread that runs the screen calls, taken before [lock] and never under it. The
+     * calls are put in [calls] in [lock], in the order the state changed, and run from the front
+     * one at a time; each checks in [lock] that it still applies.
      */
     private val screenLock = ReentrantLock()
+
+    /** The screen calls not run yet, in the order the state changed; in [lock]. */
+    private val calls = ArrayDeque<() -> Unit>()
     private val changed = lock.newCondition()
     private val queue = ArrayDeque<Entry>()
     private var shown: Entry? = null
@@ -218,62 +222,63 @@ class SshPromptBroker(
     /** The generation of questions; it goes up each time no attempt runs any more. */
     val currentGeneration: Long get() = lock.withLock { generation }
 
+    /** The question the screen shows or is about to show; for tests. */
+    internal val shownQuestion: SshQuestion? get() = lock.withLock { shown?.handle?.question }
+
+    /** The number of questions waiting in line behind the shown one; for tests. */
+    internal val questionsInLine: Int get() = lock.withLock { queue.size }
+
     /** Runs the opening call [open] as one attempt. */
     fun <T> attempt(open: () -> T): T {
         lock.withLock { running++ }
         try {
             return open()
         } finally {
-            val actions =
-                lock.withLock {
-                    running--
-                    if (running == 0) {
-                        generation++
-                        withdrawAllLocked()
-                    } else {
-                        emptyList()
-                    }
+            lock.withLock {
+                running--
+                if (running == 0) {
+                    generation++
+                    withdrawAllLocked()
                 }
-            run(actions)
+            }
+            runCalls()
         }
     }
 
     /** Takes back every question on the screen and in line: no answer, a host key refused. */
-    fun withdraw() = run(lock.withLock { withdrawAllLocked() })
+    fun withdraw() {
+        lock.withLock { withdrawAllLocked() }
+        runCalls()
+    }
 
     /** Shows the next questions on [screen], in place of the screen attached before. */
     fun attach(screen: SshQuestionScreen) {
-        val actions =
-            lock.withLock {
-                val before = withdrawAllLocked()
-                this.screen = screen
-                before
-            }
-        run(actions)
+        lock.withLock {
+            withdrawAllLocked()
+            this.screen = screen
+        }
+        runCalls()
     }
 
     /** Detaches [screen] when it is the one attached and takes back its questions. */
     fun detach(screen: SshQuestionScreen) {
-        val actions =
-            lock.withLock {
-                if (this.screen !== screen) return
-                val taken = withdrawAllLocked()
-                this.screen = null
-                taken
-            }
-        run(actions)
+        lock.withLock {
+            if (this.screen !== screen) return
+            withdrawAllLocked()
+            this.screen = null
+        }
+        runCalls()
     }
 
     /** Follows the app's foreground and background. */
     fun follow(event: AppEvent) {
         when (event) {
             is AppEvent.Background -> {
-                val actions =
-                    lock.withLock {
-                        background = true
-                        withdrawAllLocked()
-                    }
-                run(actions)
+                lock.withLock {
+                    background = true
+                    withdrawAllLocked()
+                }
+                runCalls()
             }
 
             is AppEvent.Foreground -> {
@@ -315,7 +320,7 @@ class SshPromptBroker(
 
     private fun askOrThrow(question: SshQuestion): Answer {
         if (isMainThread()) return Answer.None
-        val (entry, actions) =
+        val entry =
             lock.withLock {
                 if (screen == null || background || running == 0) {
                     null
@@ -323,10 +328,11 @@ class SshPromptBroker(
                     val added = Entry(generation, clock.nanoTime() + timeout.toNanos())
                     added.handle = SshQuestionHandle(question, added, this)
                     queue.addLast(added)
-                    added to showNextLocked()
+                    showNextLocked()
+                    added
                 }
             } ?: return Answer.None
-        run(actions)
+        runCalls()
         var timedOut = false
         lock.withLock {
             try {
@@ -355,31 +361,32 @@ class SshPromptBroker(
     internal fun finish(
         entry: Entry,
         answer: Answer,
-    ) = run(lock.withLock { finishLocked(entry, answer) })
+    ) {
+        lock.withLock { finishLocked(entry, answer) }
+        runCalls()
+    }
 
     private fun finishLocked(
         entry: Entry,
         answer: Answer,
-    ): List<() -> Unit> {
-        if (entry.answer != null) return emptyList()
+    ) {
+        if (entry.answer != null) return
         // An answer that comes once the question's time is up is no answer.
         entry.answer = if (isPastDeadline(entry)) Answer.None else answer
         changed.signalAll()
-        val actions = mutableListOf<() -> Unit>()
         queue.remove(entry)
         if (shown === entry) {
             shown = null
-            hideAction(entry)?.let(actions::add)
-            actions += showNextLocked()
+            hideLocked(entry)
+            showNextLocked()
         }
-        return actions
     }
 
     /** Shows the first question in line that may be shown; the others before it get no answer. */
-    private fun showNextLocked(): List<() -> Unit> {
-        if (shown != null) return emptyList()
+    private fun showNextLocked() {
+        if (shown != null) return
         while (true) {
-            val next = queue.removeFirstOrNull() ?: return emptyList()
+            val next = queue.removeFirstOrNull() ?: return
             val target = screen
             val stale = next.generation != generation || isPastDeadline(next)
             if (target == null || background || running == 0 || stale) {
@@ -388,65 +395,77 @@ class SshPromptBroker(
                 continue
             }
             shown = next
-            val handle = next.handle ?: return emptyList()
-            return listOf { showIfWaiting(target, next, handle) }
+            val handle = next.handle ?: return
+            calls.addLast { showIfWaiting(target, next, handle) }
+            return
         }
     }
 
-    /** Shows [entry] on [target] unless it got its answer or the screen changed meanwhile. */
+    /** Shows [entry] on [target] unless it got its answer or the screen changed since it was in line. */
     private fun showIfWaiting(
         target: SshQuestionScreen,
         entry: Entry,
         handle: SshQuestionHandle,
-    ) = screenLock.withLock {
-        val waiting = lock.withLock { shown === entry && entry.answer == null && screen === target }
-        if (waiting) {
-            entry.onScreen = true
-            try {
-                target.show(handle)
-            } catch (_: Exception) {
-                // A question the screen cannot show gets no answer now, not at its time.
+    ) {
+        val waiting =
+            lock.withLock {
+                val applies = shown === entry && entry.answer == null && screen === target
+                if (applies) entry.onScreen = true
+                applies
+            }
+        if (!waiting) return
+        try {
+            target.show(handle)
+        } catch (_: Exception) {
+            // A question the screen cannot show gets no answer now, not at its time.
+            lock.withLock {
                 entry.onScreen = false
-                finish(entry, Answer.None)
+                finishLocked(entry, Answer.None)
             }
         }
     }
 
     private fun isPastDeadline(entry: Entry) = entry.deadline - clock.nanoTime() <= 0
 
-    private fun withdrawAllLocked(): List<() -> Unit> {
-        val actions = mutableListOf<() -> Unit>()
+    private fun withdrawAllLocked() {
         for (entry in queue) entry.answer = Answer.None
         queue.clear()
         shown?.let { entry ->
             entry.answer = Answer.None
             shown = null
-            hideAction(entry)?.let(actions::add)
+            hideLocked(entry)
         }
         changed.signalAll()
-        return actions
     }
 
-    private fun hideAction(entry: Entry): (() -> Unit)? {
-        val target = screen ?: return null
-        val handle = entry.handle ?: return null
-        return {
-            screenLock.withLock {
-                if (entry.onScreen) {
-                    entry.onScreen = false
-                    target.hide(handle)
+    /** Puts the hide of [entry] in line; it runs only when the show of [entry] was called. */
+    private fun hideLocked(entry: Entry) {
+        val target = screen ?: return
+        val handle = entry.handle ?: return
+        calls.addLast {
+            val wasShown =
+                lock.withLock {
+                    entry.onScreen.also { entry.onScreen = false }
                 }
-            }
+            if (wasShown) target.hide(handle)
         }
     }
 
-    /** Runs the screen calls collected under the lock, after it is let go. */
-    private fun run(actions: List<() -> Unit>) {
-        for (action in actions) {
-            try {
-                action()
-            } catch (_: Exception) {
-                // A failing hide does not stop the others; a failing show ended its question.
+    /**
+     * Runs the screen calls in line, from the front, one at a time. A call made from inside a
+     * screen call on the same thread only puts its calls in line; the loop below runs them after
+     * the current one returns.
+     */
+    private fun runCalls() {
+        if (screenLock.isHeldByCurrentThread) return
+        screenLock.withLock {
+            while (true) {
+                val call = lock.withLock { calls.removeFirstOrNull() } ?: break
+                try {
+                    call()
+                } catch (_: Throwable) {
+                    // A failing hide does not stop the others; a failing show ended its question.
+                }
             }
         }
     }

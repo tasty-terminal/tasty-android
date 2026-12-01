@@ -59,6 +59,15 @@ class SshPromptBrokerTest {
 
     private fun <T> later(block: () -> T): Future<T> = pool.submit<T> { block() }
 
+    /** Waits until the broker's state reads as [done]; fails after [WAIT_S]. */
+    private fun awaitState(done: () -> Boolean) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_S)
+        while (!done()) {
+            check(System.nanoTime() < end) { "the broker did not reach the state" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
     /** A screen whose [show] waits for [release] before it records; every call is in [events]. */
     private class SlowScreen(
         val release: CountDownLatch,
@@ -289,6 +298,31 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun theScreenCallsRunInTheOrderTheStateChanged() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val first = later { broker.password("a", "h") }
+        val firstHandle = screen.nextStarted()
+        // While the first show runs, the first is answered and then a second question comes in.
+        val answered = later { firstHandle.answer("1".toCharArray()) }
+        awaitState { broker.shownQuestion == null }
+        val second = later { broker.password("b", "h") }
+        val b = SshQuestion.Password("b", "h")
+        awaitState { broker.shownQuestion == b }
+        release.countDown()
+        screen.nextStarted().answer("2".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        answered.get(WAIT_S, TimeUnit.SECONDS)
+        val a = SshQuestion.Password("a", "h")
+        assertEquals(listOf("show $a", "hide $a", "show $b", "hide $b"), screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
     fun aQuestionWithdrawnBeforeItsShowRunsIsNeverShown() {
         val release = CountDownLatch(1)
         val screen = SlowScreen(release)
@@ -471,5 +505,6 @@ class SshPromptBrokerTest {
     private companion object {
         const val WAIT_S = 10L
         const val SETTLE_MS = 100L
+        const val POLL_MS = 5L
     }
 }
