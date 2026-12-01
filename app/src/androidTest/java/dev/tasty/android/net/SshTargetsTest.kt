@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.AliasDestinationProblem
 import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -542,6 +543,27 @@ class SshTargetsTest {
         assertTrue(targets.forget(profile.id))
         val removed = failure { targets.ensure(renamed!!) { "test passphrase".toCharArray() } }
         assertEquals(SshTargetException.Kind.Changed, removed.kind)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun ensureWrapsAProfileStoreFailure() {
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("locked"))
+        val file = File(profiles.dir, SshProfiles.FILE_NAME)
+        // The profile file stops reading while the passphrase is asked, so the read again before
+        // registering fails.
+        val failed =
+            failure {
+                targets.ensure(profile) {
+                    file.writeText("not a profile file")
+                    "test passphrase".toCharArray()
+                }
+            }
+        assertEquals(SshTargetException.Kind.ProfileStore, failed.kind)
+        assertEquals("box", failed.subject)
+        assertTrue(failed.cause is SshProfileException)
+        assertEquals(emptyMap<String, Any>(), registered())
         maker.checkClosed()
     }
 

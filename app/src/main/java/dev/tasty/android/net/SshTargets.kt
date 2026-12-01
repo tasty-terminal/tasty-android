@@ -3,6 +3,7 @@ package dev.tasty.android.net
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.AliasDestinationProblem
 import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
 import dev.tasty.android.core.sshAliasDestinationProblem
 import dev.tasty.android.core.tastyDiscoveryResolved
@@ -157,8 +158,9 @@ class SshTargets internal constructor(
      * returns the typed characters, which are cleared once used, or null to give up.
      *
      * @throws SshTargetException for this object closed (first, see [close]), the alias, a key, a
-     *   profile that was removed or keeps changing, or the library's refusal. A failure leaves the
-     *   profile's old registration as it is.
+     *   profile that was removed or keeps changing, the profile file that could not be read again
+     *   ([Kind.ProfileStore]), or the library's refusal. A failure leaves the profile's old
+     *   registration as it is.
      */
     @WorkerThread
     fun ensure(
@@ -190,7 +192,12 @@ class SshTargets internal constructor(
                         // Read in the lock that forget and close take, so a profile removed and
                         // forgotten, or this object closed, meanwhile is not registered again.
                         if (closed) throw SshTargetException(Kind.Closed, stamp.alias)
-                        val now = profiles.get(id) ?: throw SshTargetException(Kind.Changed, stamp.alias)
+                        val now =
+                            try {
+                                profiles.get(id)
+                            } catch (e: SshProfileException) {
+                                throw SshTargetException(Kind.ProfileStore, stamp.alias, cause = e)
+                            } ?: throw SshTargetException(Kind.Changed, stamp.alias)
                         current = now
                         if (stampOf(now, now.alias) == stamp) register(now, stamp, keys) else null
                     }
@@ -370,6 +377,9 @@ class SshTargetException(
 
         /** The profile or its keys kept changing while the keys were made. */
         Changed,
+
+        /** The profile file could not be read again before registering (see the cause). */
+        ProfileStore,
 
         /** The library refused the target (see the cause). */
         Refused,
