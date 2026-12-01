@@ -21,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,8 +42,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Connects to a real SSH server when the run names one with the instrumentation arguments
  * `sshHost`, `sshPort`, `sshUser` and `sshKnownHostsHex` (the server's known hosts line, as hex).
- * The server is to accept the test key [SshKeyFixtures.OPENSSH_PLAIN]. Without them every test is
- * skipped. Nothing here shows a screen to answer: the host key is known beforehand, and the key
+ * The server is to accept the test key [SshKeyFixtures.OPENSSH_PLAIN]. Without them every test
+ * that connects is skipped; the test of a rig that fails while it is made needs no server. Nothing here shows a screen to answer: the host key is known beforehand, and the key
  * has no passphrase.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
@@ -69,8 +68,8 @@ class SshLiveTest {
     private val knownHosts = args.getString("sshKnownHostsHex")?.let(::fromHex)
     private val permission = AndroidLocalNetworkPermission(context)
 
-    @Before
-    fun needsAServer() {
+    /** Skips a test that connects when the run names no server. */
+    private fun needsAServer() {
         assumeTrue("no SSH server given", host != null && port != null && user != null && knownHosts != null)
     }
 
@@ -234,6 +233,7 @@ class SshLiveTest {
 
     @Test
     fun aLocalNetworkCheckRunsOnTheFirstHop() {
+        needsAServer()
         val checks = CopyOnWriteArrayList<LiveText.Check>()
         val recording = { gate: LocalNetworkGate ->
             object : LocalNetworkCheck {
@@ -279,6 +279,7 @@ class SshLiveTest {
 
     @Test
     fun backgroundClosesTheHandlesAndForegroundTellsTheOwner() {
+        needsAServer()
         grantLocalNetwork()
         rig { rig ->
             rig.startSignals()
@@ -308,6 +309,7 @@ class SshLiveTest {
 
     @Test
     fun keyAuthSftpOpensListsAndCloses() {
+        needsAServer()
         grantLocalNetwork()
         rig { rig ->
             rig.startSignals()
@@ -362,6 +364,7 @@ class SshLiveTest {
      */
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
+        needsAServer()
         Log.i(TAG, "app entry gate: permission required=${permission.required()} granted=${permission.granted()}")
         assumeTrue("the permission is held or does not apply", permission.required() && !permission.granted())
         val app = AppNet.of(context)
