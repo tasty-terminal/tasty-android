@@ -1,0 +1,818 @@
+package dev.tasty.android.net
+
+import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.SshProfileException
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.tasty_net.ExecEventRecord
+import uniffi.tasty_net.ExecFailure
+import uniffi.tasty_net.ExitRecord
+import uniffi.tasty_net.SftpEntryRecord
+import uniffi.tasty_net.SftpFailure
+import uniffi.tasty_net.SftpMetadataRecord
+import uniffi.tasty_net.SshFailure
+import uniffi.tasty_net.SshInspectionRecord
+import uniffi.tasty_net.SshPurposeInput
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The rules of the one SSH open boundary, with the real question broker and a fake backend that
+ * records every call. Nothing here loads the native library: the library's values are made with
+ * their generated constructors and only their class names are compared.
+ */
+class SshConnectionsTest {
+    private val log = CopyOnWriteArrayList<String>()
+
+    private inner class Token(
+        val number: Int,
+    ) : CancelToken {
+        val cancels = AtomicInteger()
+        val closes = AtomicInteger()
+
+        override fun cancel() {
+            cancels.incrementAndGet()
+            log += "cancel $number"
+        }
+
+        override fun close() {
+            closes.incrementAndGet()
+        }
+    }
+
+    private inner class Reader(
+        val name: String,
+    ) : ReaderPort {
+        override fun read(maxLen: ULong): ByteArray = ByteArray(0)
+
+        override fun readAt(
+            offset: ULong,
+            len: ULong,
+        ): ByteArray = ByteArray(0)
+
+        override fun metadata(): SftpMetadataRecord = throw SftpFailure.NotFound()
+
+        override fun forceClose() {
+            log += "$name forceClose"
+        }
+
+        override fun close() {
+            log += "$name close"
+        }
+    }
+
+    private inner class Sftp(
+        val name: String,
+    ) : SftpPort {
+        @Volatile var onList: () -> List<SftpEntryRecord> = { emptyList() }
+
+        @Volatile var onOpenRead: () -> ReaderPort = { Reader("$name.reader") }
+
+        @Volatile var failForceClose = false
+
+        override fun canonicalize(path: String): String = "/home/test"
+
+        override fun list(path: String): List<SftpEntryRecord> = onList()
+
+        override fun stat(path: String): SftpMetadataRecord = throw SftpFailure.NotFound()
+
+        override fun lstat(path: String): SftpMetadataRecord = throw SftpFailure.NotFound()
+
+        override fun readLink(path: String): String = "target"
+
+        override fun readAll(
+            path: String,
+            limit: ULong,
+        ): ByteArray = ByteArray(0)
+
+        override fun readAt(
+            path: String,
+            offset: ULong,
+            len: ULong,
+        ): ByteArray = ByteArray(0)
+
+        override fun openRead(path: String): ReaderPort = onOpenRead()
+
+        override fun forceClose() {
+            log += "$name forceClose"
+            if (failForceClose) throw IllegalStateException("force close failed for the test")
+        }
+
+        override fun close() {
+            log += "$name close"
+        }
+    }
+
+    private inner class Exec(
+        val name: String,
+    ) : ExecPort {
+        val events = LinkedBlockingQueue<ExecEventRecord>()
+
+        override fun next(timeout: Duration?): ExecEventRecord? = events.poll()
+
+        override fun wait(timeout: Duration?): ExitRecord? = null
+
+        override fun writeStdin(bytes: ByteArray) = Unit
+
+        override fun closeStdin() = Unit
+
+        override fun forceClose() {
+            log += "$name forceClose"
+        }
+
+        override fun close() {
+            log += "$name close"
+        }
+    }
+
+    private inner class Backend : SshOpenBackend {
+        val profiles = HashMap<String, SshProfile>()
+        val stamps = HashMap<String, RegistrationStamp>()
+        val tokens = CopyOnWriteArrayList<Token>()
+        val sftps = CopyOnWriteArrayList<Sftp>()
+        val execs = CopyOnWriteArrayList<Exec>()
+
+        @Volatile var onEnsure: (SshProfile, (String) -> CharArray?) -> String = { profile, _ -> profile.alias }
+
+        @Volatile var onOpen: (String, Token) -> Unit = { _, _ -> }
+
+        /** Runs after ensure made its registration, before it returns. */
+        @Volatile var afterEnsure: () -> Unit = {}
+
+        @Volatile var profileFailure: SshProfileException? = null
+
+        @Volatile var forgetFailure: Exception? = null
+
+        override fun prepare() {
+            log += "prepare"
+        }
+
+        override fun profile(id: String): SshProfile? {
+            log += "profile $id"
+            profileFailure?.let { throw it }
+            return profiles[id]?.copy()
+        }
+
+        override fun ensure(
+            profile: SshProfile,
+            passphrase: (keyName: String) -> CharArray?,
+        ): Registered {
+            log += "ensure ${profile.alias}"
+            val alias = onEnsure(profile, passphrase)
+            val stamp = RegistrationStamp()
+            synchronized(stamps) { stamps[profile.id] = stamp }
+            afterEnsure()
+            return Registered(alias, stamp, emptyList())
+        }
+
+        override fun currentStamp(profileId: String): RegistrationStamp? = synchronized(stamps) { stamps[profileId] }
+
+        override fun forget(profileId: String): Boolean {
+            log += "forget $profileId"
+            forgetFailure?.let { throw it }
+            return synchronized(stamps) { stamps.remove(profileId) != null }
+        }
+
+        override fun newCancel(): CancelToken = Token(tokens.size + 1).also { tokens += it }
+
+        override fun openSftp(
+            alias: String,
+            cancel: CancelToken,
+        ): SftpPort {
+            log += "openSftp $alias attempts=${prompts.runningAttempts}"
+            onOpen(alias, cancel as Token)
+            return Sftp("sftp${sftps.size + 1}").also { sftps += it }
+        }
+
+        override fun openExec(
+            alias: String,
+            command: String,
+            closeStdin: Boolean,
+            cancel: CancelToken,
+        ): ExecPort {
+            log += "openExec $alias $command attempts=${prompts.runningAttempts}"
+            onOpen(alias, cancel as Token)
+            return Exec("exec${execs.size + 1}").also { execs += it }
+        }
+
+        override fun inspect(
+            alias: String?,
+            purpose: SshPurposeInput,
+        ): SshInspectionRecord = throw UnsupportedOperationException("not in these tests")
+
+        /** Changes the stamp of [id], as a new registration by someone else does. */
+        fun reregister(id: String) = synchronized(stamps) { stamps[id] = RegistrationStamp() }
+    }
+
+    private class Screen : SshQuestionScreen {
+        val shown = LinkedBlockingQueue<SshQuestionHandle>()
+
+        override fun show(question: SshQuestionHandle) = shown.put(question)
+
+        override fun hide(question: SshQuestionHandle) = Unit
+    }
+
+    private class Passphrases : PassphraseScreen {
+        val shown = LinkedBlockingQueue<PassphraseRequest>()
+        val hidden = LinkedBlockingQueue<PassphraseRequest>()
+
+        override fun show(request: PassphraseRequest) = shown.put(request)
+
+        override fun hide(request: PassphraseRequest) = hidden.put(request)
+    }
+
+    private class Store(
+        val result: ProfileSave,
+    ) : ProfileStore {
+        @Volatile var during: () -> Unit = {}
+
+        override fun rename(
+            id: String,
+            alias: String,
+        ): ProfileSave = result.also { during() }
+
+        override fun update(profile: SshProfile): ProfileSave = result.also { during() }
+
+        override fun remove(id: String): ProfileSave = result.also { during() }
+    }
+
+    private val notices = CopyOnWriteArrayList<SshNotice>()
+    private val owner = SshOwner { notices += it }
+    private val other = SshOwner { }
+    private val threads = Executors.newCachedThreadPool()
+    private val screenThread = Executors.newSingleThreadExecutor()
+    private val prompts = SshPromptBroker(SshPromptBroker.Clock.SYSTEM, { false }, screenThread)
+    private val backend = Backend()
+    private val turnEnds = AtomicInteger()
+    private val connections =
+        SshConnections(backend, prompts, { turnEnds.incrementAndGet() }, SshPromptBroker.Clock.SYSTEM)
+
+    init {
+        backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), SshProfiles.NO_DISCOVERY)
+        backend.profiles["p2"] = SshProfile("p2", "other", emptyList(), SshProfiles.NO_DISCOVERY)
+        connections.admit()
+    }
+
+    @After
+    fun stopThreads() {
+        threads.shutdownNow()
+        screenThread.shutdownNow()
+    }
+
+    private fun <T> run(attempt: SshConnections.Attempt<T>): Future<OpenResult<T>> =
+        threads.submit<OpenResult<T>> {
+            attempt.await()
+        }
+
+    private fun <T> Future<OpenResult<T>>.result(): OpenResult<T> = get(5, TimeUnit.SECONDS)
+
+    private fun <T> OpenResult<T>.opened(): T = (this as OpenResult.Opened<T>).value
+
+    private fun OpenResult<*>.stop(): StopReason? = (this as? OpenResult.Stopped)?.reason
+
+    private fun OpenResult<*>.failure(): OpenFailure? = (this as? OpenResult.Failed)?.failure
+
+    /** Makes the next opens block until [release] counts down; [entered] counts down when one is inside. */
+    private fun blockOpens(
+        entered: CountDownLatch,
+        release: CountDownLatch,
+    ) {
+        backend.onOpen = { _, _ ->
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS)) { "not released" }
+        }
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!condition()) {
+            check(System.nanoTime() < end) { "timed out" }
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun everyOpenRunsTheStepsInOrder() {
+        val handle = connections.openSftp(owner, "p1").await().opened()
+        assertEquals(listOf("prepare", "profile p1", "ensure box", "openSftp box attempts=1"), log.toList())
+        assertEquals(listOf(handle), connections.openHandles)
+        assertEquals(1, backend.tokens.size)
+        val token = backend.tokens.single()
+        assertEquals(1, token.closes.get())
+        assertEquals(0, connections.attemptCount)
+        assertEquals(1, turnEnds.get())
+    }
+
+    @Test
+    fun theFfiOpenRunsInsideTheBrokerAttempt() {
+        connections.openExec(owner, "p1", "git status").await().opened()
+        assertEquals("openExec box git status attempts=1", log.last())
+        assertEquals(0, prompts.runningAttempts)
+    }
+
+    @Test
+    fun theOpenUsesTheRegistrationEnsureReturned() {
+        // The alias changed while the keys were made: ensure registered and returned the new one.
+        backend.onEnsure = { _, _ -> "box-2" }
+        connections.openSftp(owner, "p1").await().opened()
+        assertEquals("openSftp box-2 attempts=1", log.last())
+    }
+
+    @Test
+    fun aStampChangeBeforeHandOverClosesTheHandle() {
+        backend.onOpen = { _, _ -> backend.reregister("p1") }
+        val result = connections.openSftp(owner, "p1").await()
+        assertEquals(StopReason.RegistrationChanged, result.stop())
+        assertEquals(listOf("sftp1 forceClose", "sftp1 close"), log.takeLast(2))
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+    }
+
+    @Test
+    fun aStampChangeBeforeTheOpenOpensNothing() {
+        // The stamp ensure returned is replaced before step 5 looks.
+        backend.afterEnsure = { backend.reregister("p1") }
+        val result = connections.openSftp(owner, "p1").await()
+        assertEquals(StopReason.RegistrationChanged, result.stop())
+        assertTrue(log.none { it.startsWith("openSftp") })
+    }
+
+    @Test
+    fun aRenameWhileAskingDropsTheHandle() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val opening = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        // A rename through the boundary while the open waits for an answer.
+        val store = Store(ProfileSave.Published)
+        val save = threads.submit<ProfileSave> { connections.renameProfile(store, "p1", "box-3") }
+        assertSame(ProfileSave.Published, save.get(5, TimeUnit.SECONDS))
+        release.countDown()
+        assertEquals(StopReason.ProfileChanged, opening.result().stop())
+        val token = backend.tokens.single()
+        assertEquals(1, token.cancels.get())
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+        assertTrue(log.contains("sftp1 close"))
+    }
+
+    @Test
+    fun ensureFailuresAndProfileFailuresAreShown() {
+        backend.profileFailure = SshProfileException.BadFile("for the test")
+        assertTrue(connections.openSftp(owner, "p1").await().failure() is OpenFailure.ProfileStore)
+        backend.profileFailure = null
+        assertSame(OpenFailure.ProfileMissing, connections.openSftp(owner, "none").await().failure())
+        backend.onEnsure = { profile, _ -> throw SshTargetException(SshTargetException.Kind.KeyMissing, profile.alias) }
+        val target = connections.openSftp(owner, "p1").await().failure()
+        assertEquals(SshTargetException.Kind.KeyMissing, (target as OpenFailure.Target).failure.kind)
+    }
+
+    @Test
+    fun openShowsAProfileStoreFailure() {
+        backend.profileFailure = SshProfileException.Io("for the test")
+        val failure = connections.openExec(owner, "p1", "git log").await().failure()
+        assertTrue(failure is OpenFailure.ProfileStore && failure.failure is SshProfileException.Io)
+        assertTrue(log.none { it.startsWith("ensure") })
+    }
+
+    @Test
+    fun theLibraryFailuresArePlacedBySshCause() {
+        val auth = SshFailure.AuthFailed("me", "box", listOf("publickey"), emptyList())
+        backend.onOpen = { _, _ -> throw SftpFailure.Ssh(auth) }
+        val ssh = connections.openSftp(owner, "p1").await().failure()
+        assertTrue(ssh is OpenFailure.Ssh && ssh.cause is SshCause.AuthFailed)
+        backend.onOpen = { _, _ -> throw SftpFailure.SubsystemUnavailable() }
+        val sftp = connections.openSftp(owner, "p1").await().failure()
+        assertTrue(sftp is OpenFailure.Sftp && sftp.failure is SftpFailure.SubsystemUnavailable)
+        backend.onOpen = { _, _ -> throw ExecFailure.ChannelTimeout(Duration.ofSeconds(30)) }
+        val exec = connections.openExec(owner, "p1", "git status").await().failure()
+        assertTrue(exec is OpenFailure.Exec && exec.failure is ExecFailure.ChannelTimeout)
+    }
+
+    @Test
+    fun oneAttemptAtATime() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val first = connections.openSftp(owner, "p1")
+        val opening = run(first)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val second = connections.openSftp(other, "p2")
+        val behind = run(second)
+        waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
+        Thread.sleep(100)
+        assertEquals(1, log.count { it == "prepare" })
+        backend.onOpen = { _, _ -> }
+        release.countDown()
+        opening.result().opened()
+        behind.result().opened()
+        assertEquals(2, log.count { it == "prepare" })
+        assertEquals(
+            listOf("openSftp box attempts=1", "openSftp other attempts=1"),
+            log.filter { it.startsWith("openSftp") },
+        )
+    }
+
+    @Test
+    fun aQueuedCancelDoesNotWithdraw() {
+        val screen = Screen()
+        prompts.attach(screen)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val answered = LinkedBlockingQueue<String>()
+        backend.onOpen = { _, _ ->
+            // The library asks on a thread of its own while the open waits.
+            threads.submit { answered.put(prompts.password("me", "box") ?: "none") }
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val first = connections.openSftp(owner, "p1")
+        val opening = run(first)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val question = checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        val second = connections.openSftp(other, "p2")
+        val behind = run(second)
+        second.cancel()
+        assertEquals(StopReason.UserCancel, behind.result().stop())
+        // The question of the attempt ahead is still there: only its own wait ended.
+        assertSame(question.question, prompts.shownQuestion)
+        assertEquals(0, backend.tokens[0].cancels.get())
+        assertEquals(0, backend.tokens[1].cancels.get())
+        assertEquals(1, backend.tokens[1].closes.get())
+        release.countDown()
+        opening.result().opened()
+        assertEquals("none", answered.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun onlyTheTurnHolderWithdraws() {
+        val screen = Screen()
+        prompts.attach(screen)
+        val entered = CountDownLatch(1)
+        val answered = LinkedBlockingQueue<String>()
+        val cancelled = CountDownLatch(1)
+        backend.onOpen = { _, token ->
+            threads.submit { answered.put(prompts.password("me", "box") ?: "none") }
+            entered.countDown()
+            // The library ends the open once the attempt's handle is cancelled.
+            while (token.cancels.get() == 0) Thread.sleep(5)
+            cancelled.countDown()
+            throw SftpFailure.Cancelled()
+        }
+        val first = connections.openSftp(owner, "p1")
+        val opening = run(first)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        val second = connections.openSftp(other, "p2")
+        val behind = run(second)
+        waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
+        // The screen behind cancels the attempt ahead.
+        backend.onOpen = { _, _ -> }
+        second.cancelAhead()
+        assertEquals("none", answered.poll(5, TimeUnit.SECONDS))
+        assertNull(prompts.shownQuestion)
+        assertEquals(StopReason.UserCancel, opening.result().stop())
+        behind.result().opened()
+    }
+
+    @Test
+    fun aCancelledAttemptShowsNoFailure() {
+        val entered = CountDownLatch(1)
+        backend.onOpen = { _, token ->
+            entered.countDown()
+            while (token.cancels.get() == 0) Thread.sleep(5)
+            throw SftpFailure.Ssh(SshFailure.TimedOut("box", Duration.ofSeconds(10)))
+        }
+        val attempt = connections.openSftp(owner, "p1")
+        val opening = run(attempt)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        attempt.cancel()
+        assertEquals(StopReason.UserCancel, opening.result().stop())
+    }
+
+    @Test
+    fun aCancelBeforeEnsureEndsThePassphraseWait() {
+        val screen = Passphrases()
+        connections.passphraseScreen = screen
+        val thrown = LinkedBlockingQueue<Throwable>()
+        backend.onEnsure = { profile, passphrase ->
+            try {
+                passphrase("locked")
+            } catch (e: Throwable) {
+                thrown.put(e)
+                throw e
+            }
+            profile.alias
+        }
+        val attempt = connections.openSftp(owner, "p1")
+        val opening = run(attempt)
+        val request = checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        assertEquals("locked", request.keyName)
+        attempt.cancel()
+        assertEquals(StopReason.UserCancel, opening.result().stop())
+        assertTrue(thrown.poll(5, TimeUnit.SECONDS) is java.util.concurrent.CancellationException)
+        assertSame(request, screen.hidden.poll(5, TimeUnit.SECONDS))
+        // An answer after the end is cleared and dropped.
+        val late = "late".toCharArray()
+        request.answer(late)
+        assertTrue(late.all { it == '\u0000' })
+    }
+
+    @Test
+    fun aPassphraseIsHandedOnAndADismissIsNone() {
+        val screen = Passphrases()
+        connections.passphraseScreen = screen
+        val got = LinkedBlockingQueue<String>()
+        backend.onEnsure = { profile, passphrase ->
+            got.put(passphrase("k")?.let { String(it) } ?: "null")
+            profile.alias
+        }
+        val first = run(connections.openSftp(owner, "p1"))
+        screen.shown.poll(5, TimeUnit.SECONDS)!!.answer("secret".toCharArray())
+        first.result().opened()
+        assertEquals("secret", got.poll())
+        val second = run(connections.openSftp(owner, "p1"))
+        screen.shown.poll(5, TimeUnit.SECONDS)!!.dismiss()
+        second.result().opened()
+        assertEquals("null", got.poll())
+        // With no screen a locked key gets no passphrase.
+        connections.passphraseScreen = null
+        connections.openSftp(owner, "p1").await().opened()
+        assertEquals("null", got.poll())
+    }
+
+    @Test
+    fun thePassphraseWaitEndsAtTheQuestionTime() {
+        prompts.timeout = Duration.ofMillis(100)
+        connections.passphraseScreen = Passphrases()
+        backend.onEnsure = { profile, passphrase ->
+            passphrase("k")
+            profile.alias
+        }
+        assertEquals(StopReason.PassphraseTimedOut, connections.openSftp(owner, "p1").await().stop())
+    }
+
+    @Test
+    fun theCancelHandleIsClosedOnce() {
+        // Success.
+        connections.openSftp(owner, "p1").await().opened()
+        // A failure.
+        backend.onOpen = { _, _ -> throw SftpFailure.SessionLost() }
+        connections.openSftp(owner, "p1").await()
+        // A cancel while waiting in line.
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val ahead = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val waiting = connections.openSftp(owner, "p2")
+        val behind = run(waiting)
+        waiting.cancel()
+        behind.result()
+        release.countDown()
+        ahead.result()
+        // An attempt refused at once.
+        connections.signalsMissing(true)
+        assertSame(OpenFailure.NoSignals, connections.openSftp(owner, "p1").await().failure())
+        assertEquals(5, backend.tokens.size)
+        assertEquals(listOf(1, 1, 1, 1, 1), backend.tokens.map { it.closes.get() })
+    }
+
+    @Test
+    fun theBackgroundAndTheMissingSignalsRefuseAnOpen() {
+        connections.beginCleanup()
+        connections.endCleanup(nextForeground = false)
+        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        connections.admit()
+        connections.signalsMissing(true)
+        assertSame(OpenFailure.NoSignals, connections.openSftp(owner, "p1").await().failure())
+        assertTrue(log.isEmpty())
+    }
+
+    @Test
+    fun aReopenRequestDuringCleanupIsKept() {
+        connections.beginCleanup()
+        val kept = connections.openSftp(owner, "p1")
+        assertSame(AttemptStatus.Held, kept.status.value)
+        val opening = run(kept)
+        // The cleanup ends with the foreground next: still kept until the foreground stage.
+        connections.endCleanup(nextForeground = true)
+        Thread.sleep(100)
+        assertFalse(opening.isDone)
+        connections.admit()
+        opening.result().opened()
+
+        // A cleanup that ends in the background ends the kept attempts.
+        connections.beginCleanup()
+        val dropped = run(connections.openSftp(owner, "p1"))
+        connections.endCleanup(nextForeground = false)
+        assertEquals(StopReason.Background, dropped.result().stop())
+    }
+
+    @Test
+    fun handlesCloseInOrderOnBackground() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val reader = (sftp.openRead("/f") as SftpResult.Ok).value
+        val exec = connections.openExec(other, "p2", "git status").await().opened()
+        log.clear()
+        connections.beginCleanup()
+        val owners = connections.closeAll(CloseReason.Background)
+        assertEquals(setOf(owner, other), owners)
+        assertEquals(
+            listOf("sftp1 forceClose", "sftp1.reader close", "sftp1 close", "exec1 forceClose", "exec1 close"),
+            log.toList(),
+        )
+        assertEquals(CloseReason.Background, sftp.closedFor)
+        assertEquals(CloseReason.Background, reader.closedFor)
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+        assertEquals(SftpResult.Closed(CloseReason.Background), sftp.list("/"))
+        assertEquals(SftpResult.Closed(CloseReason.Background), reader.read(10u))
+        assertEquals(ExecRead.Closed(CloseReason.Background), exec.next(null))
+    }
+
+    @Test
+    fun oneFailingCloseDoesNotSkipTheOthers() {
+        val first = connections.openSftp(owner, "p1").await().opened()
+        connections.openSftp(owner, "p1").await().opened()
+        backend.sftps[0].failForceClose = true
+        log.clear()
+        connections.closeAll(CloseReason.NetworkChanged)
+        assertEquals(listOf("sftp1 forceClose", "sftp1 close", "sftp2 forceClose", "sftp2 close"), log.toList())
+        assertEquals(CloseReason.NetworkChanged, first.closedFor)
+    }
+
+    @Test
+    fun aClosedWrapperRefusesNewCalls() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        assertEquals(SftpResult.Ok("/home/test"), sftp.canonicalize("."))
+        sftp.close()
+        assertEquals(CloseReason.Owner, sftp.closedFor)
+        val calls = log.size
+        assertEquals(SftpResult.Closed(CloseReason.Owner), sftp.canonicalize("."))
+        assertEquals(SftpResult.Closed(CloseReason.Owner), sftp.openRead("/f"))
+        assertEquals(calls, log.size)
+        // Closing again does nothing.
+        sftp.close()
+        assertEquals(calls, log.size)
+    }
+
+    @Test
+    fun aReaderReturnedAfterCloseIsClosed() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        backend.sftps[0].onOpenRead = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            Reader("late")
+        }
+        val opening = threads.submit<SftpResult<SftpReaderHandle>> { sftp.openRead("/f") }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        connections.closeAll(CloseReason.Background)
+        release.countDown()
+        assertEquals(SftpResult.Closed(CloseReason.Background), opening.get(5, TimeUnit.SECONDS))
+        assertTrue(log.contains("late close"))
+    }
+
+    @Test
+    fun anIllegalStateAfterAppCloseIsAClosedResult() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        backend.sftps[0].onList = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            throw IllegalStateException("the native handle was freed")
+        }
+        val listing = threads.submit<SftpResult<List<SftpEntryRecord>>> { sftp.list("/") }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        sftp.close()
+        release.countDown()
+        assertEquals(SftpResult.Closed(CloseReason.Owner), listing.get(5, TimeUnit.SECONDS))
+
+        // Without a close by the app the exception is a defect and goes on.
+        val open = connections.openSftp(owner, "p1").await().opened()
+        backend.sftps[1].onList = { throw IllegalStateException("not closed by the app") }
+        assertThrows(IllegalStateException::class.java) { open.list("/") }
+        // A library failure is a failure.
+        backend.sftps[1].onList = { throw SftpFailure.PermissionDenied() }
+        assertTrue((open.list("/") as SftpResult.Failed).failure is SftpFailure.PermissionDenied)
+    }
+
+    @Test
+    fun appStopReasonAndExitAreKeptApart() {
+        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        val port = backend.execs.single()
+        port.events.put(ExecEventRecord.Stdout(byteArrayOf(1)))
+        port.events.put(ExecEventRecord.Exit(ExitRecord.Code(0u)))
+        assertTrue((exec.next(null) as ExecRead.Event).event is ExecEventRecord.Stdout)
+        // The app stops it at its display limit, after the command ended on its own.
+        exec.stop(AppStopReason.DisplayLimit)
+        exec.stop(AppStopReason.UserCancel)
+        assertTrue((exec.next(null) as ExecRead.Event).event is ExecEventRecord.Exit)
+        assertEquals(AppStopReason.DisplayLimit, exec.appStop)
+        assertEquals(ExecEnd.Exit(ExitRecord.Code(0u)), exec.end)
+        assertEquals("exec1 forceClose", log.last())
+        exec.close()
+        assertEquals(listOf("exec1 forceClose", "exec1 forceClose", "exec1 close"), log.takeLast(3))
+    }
+
+    @Test
+    fun aChangeMarksTheIdUntilTheResult() {
+        val store = Store(ProfileSave.PublishedSyncFailed(IllegalStateException("sync")))
+        val during = LinkedBlockingQueue<Pair<Boolean, OpenResult<*>>>()
+        store.during = { during.put(connections.isChanging("p1") to connections.openSftp(owner, "p1").await()) }
+        val save = connections.updateProfile(store, backend.profiles.getValue("p1"))
+        assertTrue(save is ProfileSave.PublishedSyncFailed)
+        val (marked, refused) = during.single()
+        assertTrue(marked)
+        assertEquals(StopReason.ProfileChanged, refused.stop())
+        assertFalse(connections.isChanging("p1"))
+        // Another profile was not marked, and after the change the profile opens again.
+        connections.openSftp(owner, "p1").await().opened()
+    }
+
+    @Test
+    fun aNewOpenDuringARenameIsRefused() {
+        val store = Store(ProfileSave.Published)
+        val refused = LinkedBlockingQueue<OpenResult<*>>()
+        store.during = {
+            refused.put(connections.openExec(owner, "p1", "git status").await())
+            refused.put(connections.openExec(owner, "p2", "git status").await())
+        }
+        connections.renameProfile(store, "p1", "box-2")
+        assertEquals(StopReason.ProfileChanged, refused.take().stop())
+        refused.take().opened()
+    }
+
+    @Test
+    fun aRemoveFailingBeforePublishUnmarks() {
+        val sftp = connections.openSftp(owner, "p1").await().opened()
+        notices.clear()
+        val removal = connections.removeProfile(Store(ProfileSave.NotPublished(IllegalStateException("disk"))), "p1")
+        assertTrue(removal.save is ProfileSave.NotPublished)
+        assertNull(removal.forgetFailure)
+        assertTrue(log.none { it.startsWith("forget") })
+        assertFalse(connections.isChanging("p1"))
+        // The handles closed before the save, whatever its result.
+        assertEquals(CloseReason.ProfileRemoved, sftp.closedFor)
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.ProfileRemoved)), notices.toList())
+    }
+
+    @Test
+    fun aRemoveOfAMissingIdStillForgets() {
+        connections.openSftp(owner, "p1").await().opened()
+        val removal = connections.removeProfile(Store(ProfileSave.Unchanged), "p1")
+        assertSame(ProfileSave.Unchanged, removal.save)
+        assertEquals("forget p1", log.last())
+        assertNull(backend.currentStamp("p1"))
+        // A failure to forget is returned; the rest went on.
+        backend.forgetFailure = IllegalStateException("library closed")
+        val failed = connections.removeProfile(Store(ProfileSave.Published), "p2")
+        assertEquals("library closed", failed.forgetFailure?.message)
+        assertFalse(connections.isChanging("p2"))
+    }
+
+    @Test
+    fun releasingAnOwnerStopsItsAttemptsAndClosesItsHandles() {
+        val mine = connections.openSftp(owner, "p1").await().opened()
+        val theirs = connections.openSftp(other, "p1").await().opened()
+        val entered = CountDownLatch(1)
+        backend.onOpen = { _, token ->
+            entered.countDown()
+            while (token.cancels.get() == 0) Thread.sleep(5)
+            throw SftpFailure.Cancelled()
+        }
+        val opening = run(connections.openSftp(owner, "p2"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        connections.release(owner)
+        assertEquals(StopReason.OwnerGone, opening.result().stop())
+        assertEquals(CloseReason.Owner, mine.closedFor)
+        assertNull(theirs.closedFor)
+        notices.clear()
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun theTurnEndEndsTheLocalNetworkWaitsOncePerTurn() {
+        connections.openSftp(owner, "p1").await()
+        backend.onOpen = { _, _ -> throw SftpFailure.SessionLost() }
+        connections.openSftp(owner, "p1").await()
+        // A refused attempt never held the turn.
+        connections.signalsMissing(true)
+        connections.openSftp(owner, "p1").await()
+        assertEquals(2, turnEnds.get())
+    }
+}

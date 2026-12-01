@@ -1,0 +1,916 @@
+package dev.tasty.android.net
+
+import androidx.annotation.WorkerThread
+import dev.tasty.android.core.SshFileException
+import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.SshProfileException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import uniffi.tasty_net.ExecFailure
+import uniffi.tasty_net.SetupFailure
+import uniffi.tasty_net.SftpFailure
+import uniffi.tasty_net.SshInspectionRecord
+import uniffi.tasty_net.SshPurposeInput
+import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/** A screen that opens SSH handles through [SshConnections] and hears what happens to them. */
+fun interface SshOwner {
+    /** A notice for this owner. Called on any thread, never under a lock of the connections; returns soon. */
+    fun onNotice(notice: SshNotice)
+}
+
+/** What [SshConnections] tells the owners. */
+sealed interface SshNotice {
+    /** The app closed this owner's handles and stopped its attempts for [reason]. */
+    data class Closed(
+        val reason: CloseReason,
+    ) : SshNotice
+
+    /** The default network is gone; the handles stay until the grace time ends or a network comes. */
+    data object NetworkMissing : SshNotice
+
+    /** Opening may work again; the owner decides whether to open again, once, while it is shown. */
+    data class CanReopen(
+        val reason: ReopenReason,
+    ) : SshNotice
+}
+
+/** Why opening may work again. */
+enum class ReopenReason {
+    /** The app came to the foreground. */
+    Foreground,
+
+    /** A default network appeared where there was none. */
+    NetworkAppeared,
+
+    /** The default network changed, and no other change followed within the settle time. */
+    NetworkSettled,
+}
+
+/** A cancel handle of one open, as [SshOpenBackend] makes it. */
+interface CancelToken : AutoCloseable {
+    /** Ends the open it was given to; any thread. */
+    fun cancel()
+}
+
+/**
+ * What [SshConnections] needs from the library and the stores, so its rules can be tested with a
+ * fake. The real one is [SshOpenBackendNet]; it wraps the calls and holds no rule of its own.
+ */
+interface SshOpenBackend {
+    /** Opens the app's entry when needed and makes the SSH folders ready ([SshReady.prepare]). */
+    @WorkerThread
+    fun prepare()
+
+    /** The stored profile [id], a copy of its own, or null when there is none. */
+    @WorkerThread
+    fun profile(id: String): SshProfile?
+
+    /** Registers [profile] ([SshTargets.ensure]). */
+    @WorkerThread
+    fun ensure(
+        profile: SshProfile,
+        passphrase: (keyName: String) -> CharArray?,
+    ): Registered
+
+    /** The stamp of the profile's registration now ([SshTargets.currentStamp]). */
+    fun currentStamp(profileId: String): RegistrationStamp?
+
+    /** Removes the profile's registration ([SshTargets.forget]). */
+    fun forget(profileId: String): Boolean
+
+    /** A new cancel handle for one open. */
+    fun newCancel(): CancelToken
+
+    /** Opens an SFTP session to the registered [alias]. */
+    @WorkerThread
+    fun openSftp(
+        alias: String,
+        cancel: CancelToken,
+    ): SftpPort
+
+    /** Starts [command] on the registered [alias], with no deadline of the library's. */
+    @WorkerThread
+    fun openExec(
+        alias: String,
+        command: String,
+        closeStdin: Boolean,
+        cancel: CancelToken,
+    ): ExecPort
+
+    /** The library's reading of the SSH configuration, without connecting. */
+    @WorkerThread
+    fun inspect(
+        alias: String?,
+        purpose: SshPurposeInput,
+    ): SshInspectionRecord
+}
+
+/** Why an attempt ended without a handle and without a failure to show. */
+enum class StopReason {
+    /** The user cancelled it, here or as the attempt ahead of another. */
+    UserCancel,
+
+    /** Its owner went away. */
+    OwnerGone,
+
+    /** The app is or went to the background. */
+    Background,
+
+    /** The default network changed. */
+    NetworkChanged,
+
+    /** The default network was lost. */
+    NetworkLost,
+
+    /** Its profile is being changed or removed. */
+    ProfileChanged,
+
+    /** The profile's registration changed before the handle was handed over. */
+    RegistrationChanged,
+
+    /** No passphrase of a locked key came within the question time. */
+    PassphraseTimedOut,
+}
+
+/** Why an attempt failed. The types are the libraries' own; each screen branch places them. */
+sealed interface OpenFailure {
+    /** The SSH connection failed; [cause] is its SSH branch. */
+    data class Ssh(
+        val cause: SshCause,
+    ) : OpenFailure
+
+    /** An SFTP open failure that is not about the SSH connection. */
+    data class Sftp(
+        val failure: SftpFailure,
+    ) : OpenFailure
+
+    /** An exec open failure that is not about the SSH connection. */
+    data class Exec(
+        val failure: ExecFailure,
+    ) : OpenFailure
+
+    /** The app's entry could not be opened. */
+    data class Setup(
+        val failure: SetupFailure,
+    ) : OpenFailure
+
+    /** The SSH folders could not be made ready. */
+    data class Files(
+        val failure: SshFileException,
+    ) : OpenFailure
+
+    /** The profile could not be registered. */
+    data class Target(
+        val failure: SshTargetException,
+    ) : OpenFailure
+
+    /** The profile file could not be read. */
+    data class ProfileStore(
+        val failure: SshProfileException,
+    ) : OpenFailure
+
+    /** There is no profile with the ID. */
+    data object ProfileMissing : OpenFailure
+
+    /** The app signals could not start, so the app cannot follow the background; nothing is opened. */
+    data object NoSignals : OpenFailure
+}
+
+/** How an attempt ended. */
+sealed interface OpenResult<out T> {
+    /** The handle (or the registration, for [SshConnections.prepareTarget]), now the owner's. */
+    data class Opened<T>(
+        val value: T,
+    ) : OpenResult<T>
+
+    data class Failed(
+        val failure: OpenFailure,
+    ) : OpenResult<Nothing>
+
+    data class Stopped(
+        val reason: StopReason,
+    ) : OpenResult<Nothing>
+}
+
+/** Where an attempt is. */
+sealed interface AttemptStatus {
+    /** Kept while the app cleans up after a switch to the background. */
+    data object Held : AttemptStatus
+
+    /** In line; [ahead] holds the turn (null between two). */
+    data class Waiting(
+        val ahead: AttemptInfo?,
+    ) : AttemptStatus
+
+    /** It holds the turn and runs. */
+    data object Running : AttemptStatus
+
+    data object Done : AttemptStatus
+}
+
+/** Who an attempt is for, to show while another waits behind it. */
+data class AttemptInfo(
+    val number: Long,
+    val owner: SshOwner,
+    val profileId: String,
+)
+
+/** The answer a screen gives for the passphrase of the locked key [keyName]. */
+class PassphraseRequest internal constructor(
+    val keyName: String,
+    private val connections: SshConnections,
+) {
+    // Guarded by the connections' lock.
+    internal var answered = false
+    internal var text: CharArray? = null
+    internal var ended = false
+
+    /** Gives [text]; it is handed on and cleared once used. Only the first answer counts. */
+    fun answer(text: CharArray) = connections.answerPassphrase(this, text)
+
+    /** Gives no passphrase: the key is not opened. */
+    fun dismiss() = connections.answerPassphrase(this, null)
+
+    override fun toString(): String = "PassphraseRequest($keyName)"
+}
+
+/** The screen that asks for the passphrase of a locked key in the app's key store. */
+interface PassphraseScreen {
+    /** Shows [request]; returns soon, the answer comes later. Called on the attempt's thread. */
+    fun show(request: PassphraseRequest)
+
+    /** Takes [request] away; called once for each [show], after it returned. */
+    fun hide(request: PassphraseRequest)
+}
+
+/** A profile change through [SshConnections]: the result of the save, as the store tells it. */
+sealed interface ProfileSave {
+    /** Nothing to change: the ID was not there. */
+    data object Unchanged : ProfileSave
+
+    /** The file was not replaced; the change did not happen. */
+    data class NotPublished(
+        val failure: Throwable,
+    ) : ProfileSave
+
+    /** The new file is in place. */
+    data object Published : ProfileSave
+
+    /** The new file is in place, but the folder could not be synced after it. */
+    data class PublishedSyncFailed(
+        val failure: Throwable,
+    ) : ProfileSave
+}
+
+/** The stored profiles as the change boundary needs them; the real store tells the four results. */
+interface ProfileStore {
+    @WorkerThread
+    fun rename(
+        id: String,
+        alias: String,
+    ): ProfileSave
+
+    @WorkerThread
+    fun update(profile: SshProfile): ProfileSave
+
+    @WorkerThread
+    fun remove(id: String): ProfileSave
+}
+
+/** The result of [SshConnections.removeProfile]: the save, and a failure to drop the registration. */
+data class ProfileRemoval(
+    val save: ProfileSave,
+    val forgetFailure: Exception?,
+)
+
+/**
+ * The one way the app opens SSH: every SFTP session and remote command, and the registration a
+ * screen needs before it reads the configuration, go through here. One object for the process,
+ * made at app start; the hub ([AppSignalHub]) tells it the app's side and the network.
+ *
+ * One attempt at a time: the broker does not know which attempt a question belongs to and takes
+ * back every question when one attempt is cancelled, so at most one attempt that can ask runs.
+ * Attempts wait in line in the order they came; a waiting screen can show the attempt ahead
+ * ([Attempt.status]) and cancel it ([Attempt.cancelAhead]). Calls on handles already open do not
+ * wait for the line. A question callback the library made for an earlier attempt can still come
+ * late while the next one runs; the question screen shows only what the question carries.
+ *
+ * An attempt ([openSftp], [openExec], [prepareTarget]) runs these steps, in this order:
+ * 0. It is put in the table with a new cancel handle, unless the app is in the background, the
+ *    signals are missing, or its profile is being changed. While the app cleans up after a switch
+ *    to the background it is kept and decided after the cleanup.
+ * 1. It waits for its turn; a cancel meanwhile ends only its own wait.
+ * 2. The entry and the SSH folders are made ready.
+ * 3. The stored profile is read.
+ * 4. It is registered ([SshTargets.ensure]); a locked key's passphrase is asked on [PassphraseScreen].
+ * 5. In the lock: still valid, and the registration is still the one returned.
+ * 6. The library opens it inside [SshPromptBroker.attempt], with the alias registered and the
+ *    attempt's cancel handle.
+ * 7. In the lock, at once: still valid, the profile not being changed, the registration the same,
+ *    the attempt out of the table and the handle into the handle table. Otherwise the handle is
+ *    closed at once.
+ * A failure is shown only for an attempt still valid in the lock; a cancelled one ends with its
+ * reason ([OpenResult.Stopped]). At the end the attempt leaves the table, gives up the turn, ends
+ * the local network waits it held ([LocalNetworkGate.endWaits]) and closes its cancel handle once.
+ *
+ * Cancels: the user, the owner going away ([release]), the background, a network change or loss,
+ * and a profile change cancel the attempts concerned. A waiting attempt only stops waiting; the
+ * attempt that holds the turn also cancels its handle and takes back the questions
+ * ([SshPromptBroker.withdraw]), and a passphrase wait ends with [CancellationException].
+ *
+ * Handles: an open session or command is given to its owner as an [SshHandle] and kept in the
+ * table with its owner and profile. Closing marks it first, so it takes no new call, then ends the
+ * native side ([SftpHandle], [ExecHandle] say how). The app closes them in the background, on a
+ * network change or loss, when the profile is removed, and when the owner goes.
+ *
+ * The blocking calls ([Attempt.await], the profile changes, [inspect]) must not run on the UI thread.
+ */
+class SshConnections internal constructor(
+    private val backend: SshOpenBackend,
+    private val prompts: SshPromptBroker,
+    private val turnEnded: () -> Unit,
+    private val clock: SshPromptBroker.Clock,
+) {
+    constructor(backend: SshOpenBackend, prompts: SshPromptBroker, gate: LocalNetworkGate) :
+        this(backend, prompts, gate::endWaits, SshPromptBroker.Clock.SYSTEM)
+
+    internal enum class Purpose { Sftp, Exec, Prepare }
+
+    /** One attempt; its fields are guarded by [lock] unless noted. */
+    internal inner class Entry(
+        val number: Long,
+        val owner: SshOwner,
+        val profileId: String,
+        val purpose: Purpose,
+        val command: String,
+        val closeStdin: Boolean,
+        val cancel: CancelToken,
+    ) {
+        var held = false
+        var stop: StopReason? = null
+        var timedOut = false
+        var started = false
+        var done = false
+        var result: OpenResult<Any>? = null
+        val status = MutableStateFlow<AttemptStatus>(AttemptStatus.Waiting(null))
+
+        @Volatile var ensureNanos = -1L
+
+        val info get() = AttemptInfo(number, owner, profileId)
+    }
+
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+
+    // Guarded by lock.
+    private var nextNumber = 0L
+    private val attempts = ArrayList<Entry>()
+    private var turn: Entry? = null
+    private var foreground = false
+    private var cleaning = false
+    private var signalsMissing = false
+    private val changing = HashMap<String, Int>()
+    private val owners = LinkedHashSet<SshOwner>()
+    private val handles = ArrayList<SshHandle>()
+
+    /** The screen for passphrases; with none, a locked key is not opened. */
+    @Volatile var passphraseScreen: PassphraseScreen? = null
+
+    /** An attempt in the table. */
+    inner class Attempt<T> internal constructor(
+        private val entry: Entry,
+    ) {
+        val info: AttemptInfo get() = entry.info
+
+        /** Where it is; it changes on any thread. */
+        val status: StateFlow<AttemptStatus> = entry.status.asStateFlow()
+
+        /** How long its registration took, in nanoseconds, once known; -1 before. */
+        val ensureNanos: Long get() = entry.ensureNanos
+
+        /** Cancels it as the user. */
+        fun cancel() = lock.withLock { cancelLocked(entry, StopReason.UserCancel) }
+
+        /** Cancels the attempt that holds the turn, when it is another one. */
+        fun cancelAhead() =
+            lock.withLock {
+                turn?.takeIf { it !== entry }?.let { cancelLocked(it, StopReason.UserCancel) }
+            }
+
+        /** Runs the attempt on the calling thread and returns how it ended. Call it once. */
+        @WorkerThread
+        fun await(): OpenResult<T> {
+            @Suppress("UNCHECKED_CAST")
+            return run(entry) as OpenResult<T>
+        }
+    }
+
+    /** Starts an attempt to open an SFTP session to the profile [profileId] for [owner]. */
+    fun openSftp(
+        owner: SshOwner,
+        profileId: String,
+    ): Attempt<SftpHandle> = Attempt(admit(owner, profileId, Purpose.Sftp, "", true))
+
+    /**
+     * Starts an attempt to run [command] on the profile [profileId] for [owner]. The library sets
+     * no deadline; the owner stops a command that runs too long ([ExecHandle.stop]).
+     */
+    fun openExec(
+        owner: SshOwner,
+        profileId: String,
+        command: String,
+        closeStdin: Boolean = true,
+    ): Attempt<ExecHandle> = Attempt(admit(owner, profileId, Purpose.Exec, command, closeStdin))
+
+    /** Starts an attempt that registers the profile [profileId] and opens nothing (steps 0 to 5). */
+    fun prepareTarget(
+        owner: SshOwner,
+        profileId: String,
+    ): Attempt<Registered> = Attempt(admit(owner, profileId, Purpose.Prepare, "", true))
+
+    /** The library's reading of the configuration for [alias] (null: no target) and [purpose]. */
+    @WorkerThread
+    fun inspect(
+        alias: String?,
+        purpose: SshPurposeInput,
+    ): SshInspectionRecord = backend.inspect(alias, purpose)
+
+    /** Step 0. */
+    private fun admit(
+        owner: SshOwner,
+        profileId: String,
+        purpose: Purpose,
+        command: String,
+        closeStdin: Boolean,
+    ): Entry {
+        val cancel = backend.newCancel()
+        return lock
+            .withLock {
+                owners += owner
+                val entry = Entry(++nextNumber, owner, profileId, purpose, command, closeStdin, cancel)
+                val refused: OpenResult<Any>? =
+                    when {
+                        cleaning -> null.also { entry.held = true }
+                        signalsMissing -> OpenResult.Failed(OpenFailure.NoSignals)
+                        !foreground -> OpenResult.Stopped(StopReason.Background)
+                        profileId in changing -> OpenResult.Stopped(StopReason.ProfileChanged)
+                        else -> null
+                    }
+                if (refused == null) {
+                    attempts += entry
+                    entry.status.value = if (entry.held) AttemptStatus.Held else AttemptStatus.Waiting(turn?.info)
+                } else {
+                    entry.result = refused
+                    entry.done = true
+                    entry.status.value = AttemptStatus.Done
+                }
+                entry
+            }.also { if (it.done) closeQuietly(it.cancel) }
+    }
+
+    private fun run(entry: Entry): OpenResult<Any> {
+        lock.withLock {
+            entry.result?.let { return it }
+            check(!entry.started) { "an attempt runs once" }
+            entry.started = true
+        }
+        var holdsTurn = false
+        try {
+            // Step 1.
+            lock.withLock {
+                while (true) {
+                    entry.stop?.let { return OpenResult.Stopped(it) }
+                    if (!entry.held && turn == null && attempts.firstOrNull { !it.held } === entry) break
+                    changed.await()
+                }
+                turn = entry
+                holdsTurn = true
+                entry.status.value = AttemptStatus.Running
+                for (other in attempts) {
+                    if (other !== entry &&
+                        !other.held
+                    ) {
+                        other.status.value = AttemptStatus.Waiting(entry.info)
+                    }
+                }
+            }
+            return try {
+                steps(entry)
+            } catch (e: CancellationException) {
+                lock.withLock {
+                    OpenResult.Stopped(
+                        entry.stop ?: if (entry.timedOut) StopReason.PassphraseTimedOut else StopReason.UserCancel,
+                    )
+                }
+            }
+        } finally {
+            lock.withLock {
+                attempts.remove(entry)
+                if (turn === entry) turn = null
+                entry.done = true
+                entry.status.value = AttemptStatus.Done
+                for (other in attempts) if (!other.held) other.status.value = AttemptStatus.Waiting(turn?.info)
+                changed.signalAll()
+            }
+            if (holdsTurn) turnEnded()
+            closeQuietly(entry.cancel)
+        }
+    }
+
+    /** Steps 2 to 7, on the thread of the attempt that holds the turn. */
+    private fun steps(entry: Entry): OpenResult<Any> {
+        try {
+            backend.prepare()
+        } catch (e: SetupFailure) {
+            return failed(entry, OpenFailure.Setup(e))
+        } catch (e: SshFileException) {
+            return failed(entry, OpenFailure.Files(e))
+        }
+        stopped(entry)?.let { return it }
+        val profile =
+            try {
+                backend.profile(entry.profileId)
+            } catch (e: SshProfileException) {
+                return failed(entry, OpenFailure.ProfileStore(e))
+            } ?: return failed(entry, OpenFailure.ProfileMissing)
+        val started = clock.nanoTime()
+        val registered =
+            try {
+                backend.ensure(profile) { askPassphrase(entry, it) }
+            } catch (e: SshTargetException) {
+                return failed(entry, OpenFailure.Target(e))
+            }
+        entry.ensureNanos = clock.nanoTime() - started
+        // Step 5.
+        lock.withLock {
+            entry.stop?.let { return OpenResult.Stopped(it) }
+            if (backend.currentStamp(entry.profileId) !== registered.stamp) {
+                return OpenResult.Stopped(StopReason.RegistrationChanged)
+            }
+            if (entry.purpose == Purpose.Prepare) return OpenResult.Opened(registered)
+        }
+        // Step 6.
+        val handle: SshHandle =
+            try {
+                prompts.attempt {
+                    when (entry.purpose) {
+                        Purpose.Exec -> {
+                            val port = backend.openExec(registered.alias, entry.command, entry.closeStdin, entry.cancel)
+                            ExecHandle(entry.owner, entry.profileId, port, table)
+                        }
+
+                        else -> {
+                            SftpHandle(
+                                entry.owner,
+                                entry.profileId,
+                                backend.openSftp(registered.alias, entry.cancel),
+                                table,
+                            )
+                        }
+                    }
+                }
+            } catch (e: SftpFailure) {
+                return failed(entry, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Sftp(e))
+            } catch (e: ExecFailure) {
+                return failed(entry, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
+            }
+        // Step 7.
+        val late =
+            lock.withLock {
+                val reason =
+                    entry.stop
+                        ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
+                        ?: StopReason.RegistrationChanged.takeIf {
+                            backend.currentStamp(entry.profileId) !== registered.stamp
+                        }
+                if (reason == null) {
+                    attempts.remove(entry)
+                    handles += handle
+                    return OpenResult.Opened(handle)
+                }
+                handle.markClosing(CloseReason.Late)
+                reason
+            }
+        handle.release()
+        return OpenResult.Stopped(late)
+    }
+
+    /** The failure to show, or the attempt's stop reason when it was cancelled. */
+    private fun failed(
+        entry: Entry,
+        failure: OpenFailure,
+    ): OpenResult<Any> = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } ?: OpenResult.Failed(failure) }
+
+    private fun stopped(entry: Entry): OpenResult<Any>? = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } }
+
+    /** Cancels [entry] for [reason] (the first reason counts); in [lock]. */
+    private fun cancelLocked(
+        entry: Entry,
+        reason: StopReason,
+    ) {
+        if (entry.done) return
+        if (entry.stop == null) entry.stop = reason
+        if (turn === entry) {
+            try {
+                entry.cancel.cancel()
+            } catch (_: Exception) {
+                // A cancel handle already closed: the open ended.
+            }
+            prompts.withdraw()
+        }
+        changed.signalAll()
+    }
+
+    /** The passphrase of [keyName] for [entry], asked on the screen; see [SshTargets.ensure]. */
+    private fun askPassphrase(
+        entry: Entry,
+        keyName: String,
+    ): CharArray? {
+        val screen = passphraseScreen ?: return null
+        val request = PassphraseRequest(keyName, this)
+        val deadline = clock.nanoTime() + prompts.timeout.toNanos()
+        lock.withLock { entry.stop?.let { throw CancellationException("attempt stopped: $it") } }
+        screen.show(request)
+        try {
+            lock.withLock {
+                while (!request.answered) {
+                    entry.stop?.let { throw CancellationException("attempt stopped: $it") }
+                    val left = deadline - clock.nanoTime()
+                    if (left <= 0) {
+                        entry.timedOut = true
+                        throw CancellationException("no passphrase in time")
+                    }
+                    changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
+                }
+                val text = request.text
+                request.text = null
+                return text
+            }
+        } finally {
+            lock.withLock {
+                request.ended = true
+                request.text?.fill('\u0000')
+                request.text = null
+            }
+            try {
+                screen.hide(request)
+            } catch (_: Exception) {
+                // The screen goes anyway.
+            }
+        }
+    }
+
+    internal fun answerPassphrase(
+        request: PassphraseRequest,
+        text: CharArray?,
+    ) {
+        lock.withLock {
+            if (request.answered || request.ended) {
+                text?.fill('\u0000')
+                return
+            }
+            request.answered = true
+            request.text = text
+            changed.signalAll()
+        }
+    }
+
+    /** Closes [handle] for [reason] once and takes it out of the table. */
+    internal val table =
+        object : HandleTable {
+            override fun close(
+                handle: SshHandle,
+                reason: CloseReason,
+            ) {
+                if (!handle.markClosing(reason)) return
+                lock.withLock { handles.remove(handle) }
+                handle.release()
+            }
+        }
+
+    /**
+     * The owner [owner] is done: its attempts stop, its handles close, and it hears nothing more.
+     */
+    @WorkerThread
+    fun release(owner: SshOwner) {
+        val closing =
+            lock.withLock {
+                owners.remove(owner)
+                for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
+                takeHandlesLocked(CloseReason.Owner) { it.owner === owner }
+            }
+        releaseAll(closing)
+    }
+
+    // The app's side, the network and the profile changes; the hub and the change boundary call these.
+
+    /** Step ① of the background: attempts that come now are kept until [endCleanup]. */
+    internal fun beginCleanup() =
+        lock.withLock {
+            cleaning = true
+            foreground = false
+        }
+
+    /** Stops every attempt for [reason]. */
+    internal fun cancelAll(reason: StopReason) =
+        lock.withLock {
+            for (entry in attempts.toList()) if (!entry.held) cancelLocked(entry, reason)
+        }
+
+    /** Closes every handle for [reason]; returns the owners that had one. */
+    @WorkerThread
+    internal fun closeAll(reason: CloseReason): Set<SshOwner> {
+        val closing = lock.withLock { takeHandlesLocked(reason) { true } }
+        releaseAll(closing)
+        return closing.mapTo(LinkedHashSet()) { it.owner }
+    }
+
+    /**
+     * The end of a cleanup: when the app will be in the foreground next ([nextForeground]) the
+     * kept attempts wait for [admit]; otherwise they end in the background.
+     */
+    internal fun endCleanup(nextForeground: Boolean) =
+        lock.withLock {
+            cleaning = false
+            if (!nextForeground) {
+                for (entry in attempts.toList()) {
+                    if (!entry.held) continue
+                    entry.held = false
+                    cancelLocked(entry, StopReason.Background)
+                }
+            }
+            changed.signalAll()
+        }
+
+    /** The foreground: attempts are taken, the kept ones too. */
+    internal fun admit() =
+        lock.withLock {
+            foreground = true
+            for (entry in attempts) {
+                if (!entry.held) continue
+                entry.held = false
+                entry.status.value = AttemptStatus.Waiting(turn?.info)
+            }
+            changed.signalAll()
+        }
+
+    /** Whether the app signals could not start; then no attempt is taken. */
+    internal fun signalsMissing(missing: Boolean) = lock.withLock { signalsMissing = missing }
+
+    /** Tells every owner [notice], outside the lock. */
+    internal fun notifyOwners(notice: SshNotice) {
+        val all = lock.withLock { owners.toList() }
+        for (owner in all) {
+            try {
+                owner.onNotice(notice)
+            } catch (_: Exception) {
+                // The other owners still hear it.
+            }
+        }
+    }
+
+    /** The handles open now; for tests and the session summary. */
+    val openHandles: List<SshHandle> get() = lock.withLock { handles.toList() }
+
+    /** The attempts in the table; for tests. */
+    internal val attemptCount: Int get() = lock.withLock { attempts.size }
+
+    /** Renames the profile [id] through [store], with the profile marked as changing meanwhile. */
+    @WorkerThread
+    fun renameProfile(
+        store: ProfileStore,
+        id: String,
+        alias: String,
+    ): ProfileSave = change(id) { store.rename(id, alias) }
+
+    /** Replaces the profile through [store], with it marked as changing meanwhile. */
+    @WorkerThread
+    fun updateProfile(
+        store: ProfileStore,
+        profile: SshProfile,
+    ): ProfileSave = change(profile.id) { store.update(profile) }
+
+    /**
+     * Removes the profile [id] through [store]: its attempts stop and its handles close first.
+     * When the save did not fail before publishing (published, published with a failed sync, or
+     * nothing to remove), the registration is dropped too; a failure to drop it is returned, and
+     * the rest goes on. The mark stays until then, so no attempt of the profile starts meanwhile.
+     */
+    @WorkerThread
+    fun removeProfile(
+        store: ProfileStore,
+        id: String,
+    ): ProfileRemoval {
+        var forgetFailure: Exception? = null
+        val save =
+            change(id, removing = true) {
+                store.remove(id).also { save ->
+                    if (save !is ProfileSave.NotPublished) {
+                        try {
+                            backend.forget(id)
+                        } catch (e: Exception) {
+                            forgetFailure = e
+                        }
+                    }
+                }
+            }
+        return ProfileRemoval(save, forgetFailure)
+    }
+
+    /**
+     * Marks [id] as changing (no attempt of it is taken or handed over), stops its attempts,
+     * closes its handles when [removing], runs [save], and takes the mark away whatever happens.
+     */
+    private fun change(
+        id: String,
+        removing: Boolean = false,
+        save: () -> ProfileSave,
+    ): ProfileSave {
+        val closing =
+            lock.withLock {
+                changing[id] = (changing[id] ?: 0) + 1
+                for (entry in attempts.toList()) {
+                    if (entry.profileId ==
+                        id
+                    ) {
+                        cancelLocked(entry, StopReason.ProfileChanged)
+                    }
+                }
+                if (removing) takeHandlesLocked(CloseReason.ProfileRemoved) { it.profileId == id } else emptyList()
+            }
+        try {
+            releaseAll(closing)
+            notify(closing, SshNotice.Closed(CloseReason.ProfileRemoved))
+            return save()
+        } finally {
+            lock.withLock {
+                val left = (changing[id] ?: 1) - 1
+                if (left == 0) changing.remove(id) else changing[id] = left
+                changed.signalAll()
+            }
+        }
+    }
+
+    /** Whether the profile [id] is being changed; for tests. */
+    internal fun isChanging(id: String): Boolean = lock.withLock { id in changing }
+
+    private fun takeHandlesLocked(
+        reason: CloseReason,
+        which: (SshHandle) -> Boolean,
+    ): List<SshHandle> {
+        val taken = handles.filter(which).filter { it.markClosing(reason) }
+        handles.removeAll(taken.toSet())
+        return taken
+    }
+
+    private fun releaseAll(closing: List<SshHandle>) {
+        for (handle in closing) {
+            try {
+                handle.release()
+            } catch (_: Throwable) {
+                // The other handles are still closed.
+            }
+        }
+    }
+
+    private fun notify(
+        handles: List<SshHandle>,
+        notice: SshNotice,
+    ) {
+        for (owner in handles.mapTo(LinkedHashSet()) { it.owner }) {
+            try {
+                owner.onNotice(notice)
+            } catch (_: Exception) {
+                // The other owners still hear it.
+            }
+        }
+    }
+
+    private fun closeQuietly(token: CancelToken) {
+        try {
+            token.close()
+        } catch (_: Exception) {
+            // Closed already.
+        }
+    }
+
+    override fun toString(): String = "SshConnections"
+
+    private companion object {
+        /** A waiting thread looks at the clock at least this often. */
+        val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
+    }
+}
+
+/** Where a handle asks to be closed. */
+internal interface HandleTable {
+    fun close(
+        handle: SshHandle,
+        reason: CloseReason,
+    )
+}
