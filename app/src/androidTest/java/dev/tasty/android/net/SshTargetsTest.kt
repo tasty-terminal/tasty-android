@@ -564,9 +564,19 @@ class SshTargetsTest {
         targets.ensure(profiles.add("box", listOf("k", "locked"))) { "test passphrase".toCharArray() }
 
         assertEquals(emptyList<String>(), keyMaterialIn(targets))
-        // The same walk finds a secret put where it looks.
-        val planted = listOf("alias", "x" + SshKeyFixtures.OPENSSH_PLAIN.lines()[4])
-        assertEquals(listOf("root[1]"), keyMaterialIn(planted))
+        // The same walk finds a secret put in the registrations, through the object's own fields.
+        val field = SshTargets::class.java.getDeclaredField("registered").apply { isAccessible = true }
+
+        @Suppress("UNCHECKED_CAST")
+        val registrations = field.get(targets) as HashMap<String, Any>
+        val planted = "x" + SshKeyFixtures.OPENSSH_PLAIN.lines()[4]
+        registrations[planted] = registrations.values.single()
+        try {
+            assertEquals(listOf("root.registered.key"), keyMaterialIn(targets))
+        } finally {
+            registrations.remove(planted)
+        }
+        assertEquals(emptyList<String>(), keyMaterialIn(targets))
     }
 
     @Test
