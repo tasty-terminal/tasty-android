@@ -311,8 +311,8 @@ data class ProfileRemoval(
  * 2. The entry and the SSH folders are made ready.
  * 3. The stored profile is read.
  * 4. It is registered ([SshTargets.ensure]); a locked key's passphrase is asked on [PassphraseScreen].
- * 5. In the lock: still valid (not cancelled, the app not in the background), and the
- *    registration is still the one returned.
+ * 5. In the lock: still valid (not cancelled, the app not in the background, the profile not
+ *    being changed), and the registration is still the one returned.
  * 6. The library opens it inside [SshPromptBroker.attempt], with the alias registered and the
  *    attempt's cancel handle.
  * 7. In the lock, at once: still valid, the profile not being changed, the registration the same,
@@ -468,12 +468,13 @@ class SshConnections internal constructor(
             .withLock {
                 owners += owner
                 val entry = Entry(++nextNumber, owner, profileId, purpose, command, closeStdin, cancel)
+                // A change of the profile under way refuses before the cleanup could keep it.
                 val refused: OpenResult<Any>? =
                     when {
-                        cleaning -> null.also { entry.held = true }
                         signalsMissing -> OpenResult.Failed(OpenFailure.NoSignals)
-                        !foreground -> OpenResult.Stopped(StopReason.Background)
                         profileId in changing -> OpenResult.Stopped(StopReason.ProfileChanged)
+                        cleaning -> null.also { entry.held = true }
+                        !foreground -> OpenResult.Stopped(StopReason.Background)
                         else -> null
                     }
                 if (refused == null) {
@@ -569,6 +570,7 @@ class SshConnections internal constructor(
         lock.withLock {
             entry.stop?.let { return OpenResult.Stopped(it) }
             if (!foreground) return OpenResult.Stopped(StopReason.Background)
+            if (entry.profileId in changing) return OpenResult.Stopped(StopReason.ProfileChanged)
             if (backend.currentStamp(entry.profileId) !== registered.stamp) {
                 return OpenResult.Stopped(StopReason.RegistrationChanged)
             }
@@ -789,15 +791,19 @@ class SshConnections internal constructor(
             changed.signalAll()
         }
 
-    /** The foreground: attempts are taken, the kept ones too. */
+    /** The foreground: attempts are taken, the kept ones too unless their profile is being changed. */
     internal fun admit() =
         lock.withLock {
             foreground = true
             cleaning = false
-            for (entry in attempts) {
+            for (entry in attempts.toList()) {
                 if (!entry.held) continue
                 entry.held = false
-                entry.status.value = AttemptStatus.Waiting(turn?.info)
+                if (entry.profileId in changing) {
+                    cancelLocked(entry, StopReason.ProfileChanged)
+                } else {
+                    entry.status.value = AttemptStatus.Waiting(turn?.info)
+                }
             }
             changed.signalAll()
         }

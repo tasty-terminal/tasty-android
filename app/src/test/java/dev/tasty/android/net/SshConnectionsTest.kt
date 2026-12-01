@@ -1065,4 +1065,45 @@ class SshConnectionsTest {
         assertEquals(setOf(owner), connections.closeAll(CloseReason.Background))
         assertEquals(emptyList<SshHandle>(), connections.openHandles)
     }
+
+    @Test
+    fun aChangeStartedBeforeTheCleanupRefusesTheKeptOpen() {
+        val saving = CountDownLatch(1)
+        val saved = CountDownLatch(1)
+        val store = Store(ProfileSave.Published)
+        store.during = {
+            saving.countDown()
+            check(saved.await(5, TimeUnit.SECONDS))
+        }
+        val change = threads.submit<ProfileSave> { connections.renameProfile(store, "p1", "box-2") }
+        assertTrue(saving.await(5, TimeUnit.SECONDS))
+        connections.beginCleanup()
+        val prepare = connections.prepareTarget(owner, "p1")
+        connections.endCleanup(nextForeground = true)
+        connections.admit()
+        assertEquals(StopReason.ProfileChanged, run(prepare).result().stop())
+        saved.countDown()
+        change.get(5, TimeUnit.SECONDS)
+        assertTrue(log.none { it.startsWith("ensure") })
+    }
+
+    @Test
+    fun aKeptOpenOfAProfileChangedMeanwhileIsRefusedAtTheForeground() {
+        connections.beginCleanup()
+        val kept = connections.prepareTarget(owner, "p1")
+        val saving = CountDownLatch(1)
+        val saved = CountDownLatch(1)
+        val store = Store(ProfileSave.Published)
+        store.during = {
+            saving.countDown()
+            check(saved.await(5, TimeUnit.SECONDS))
+        }
+        val change = threads.submit<ProfileSave> { connections.renameProfile(store, "p1", "box-2") }
+        assertTrue(saving.await(5, TimeUnit.SECONDS))
+        connections.endCleanup(nextForeground = true)
+        connections.admit()
+        assertEquals(StopReason.ProfileChanged, kept.await().stop())
+        saved.countDown()
+        change.get(5, TimeUnit.SECONDS)
+    }
 }
