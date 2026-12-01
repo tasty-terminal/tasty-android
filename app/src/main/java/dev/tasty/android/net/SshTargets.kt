@@ -36,6 +36,9 @@ import uniffi.tasty_net.TastyNet
  * - A profile that keeps its alias is replaced in one [TastyNet.setSshTarget]; when making its
  *   keys fails, the old registration stays. A renamed profile's old alias is removed. [forget]
  *   removes a profile that is gone.
+ * - An alias belongs to the profile that registered it last: registering it takes it from the
+ *   registration of another profile, and an alias is removed from the library only while no
+ *   registration of this object uses it, so an alias another profile took over stays.
  *
  * The key copies: each key is read from the key store, checked and decoded as UTF-8 text, and
  * handed to the library as a string. The bindings pass the string to the library without another
@@ -99,8 +102,8 @@ class SshTargets internal constructor(
         // Called in the vault's change lock.
         val gone = registered.filterValues { name in it.keyNames }
         for ((id, stamp) in gone) {
-            net.removeSshTarget(stamp.alias)
             registered.remove(id)
+            removeUnused(stamp.alias)
         }
     }
 
@@ -158,7 +161,8 @@ class SshTargets internal constructor(
     fun forget(profileId: String): Boolean =
         vault.withChangeLock {
             val stamp = registered.remove(profileId) ?: return@withChangeLock false
-            net.removeSshTarget(stamp.alias)
+            removeUnused(stamp.alias)
+            true
         }
 
     /** Registers [keys] for [profile] in the change lock; the caller closes its handles after. */
@@ -192,9 +196,17 @@ class SshTargets internal constructor(
             } catch (e: SshTargetFailure) {
                 throw SshTargetException(Kind.Refused, profile.alias, cause = e)
             }
-        val before = registered.put(profile.id, stamp)
-        if (before != null && before.alias != profile.alias) net.removeSshTarget(before.alias)
+        val before = registered.remove(profile.id)
+        // The library replaced the target of this alias, whichever profile registered it.
+        registered.values.removeAll { it.alias == profile.alias }
+        registered[profile.id] = stamp
+        if (before != null && before.alias != profile.alias) removeUnused(before.alias)
         return fingerprints
+    }
+
+    /** Removes the library's target [alias] unless a registration uses it; in the change lock. */
+    private fun removeUnused(alias: String) {
+        if (registered.values.none { it.alias == alias }) net.removeSshTarget(alias)
     }
 
     private fun stampOf(profile: SshProfile) =

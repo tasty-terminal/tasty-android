@@ -321,6 +321,53 @@ class SshTargetsTest {
     }
 
     @Test
+    fun anOldAliasAnotherProfileNowUsesStaysRegistered() {
+        val a = keys.make("a", "a").publicLine!!
+        val b = keys.make("b", "b").publicLine!!
+        val first = profiles.add("box", listOf("a"))
+        targets.ensure(first)
+        val moved = profiles.rename(first.id, "box-2")!!
+        val second = profiles.add("box", listOf("b"))
+        targets.ensure(second)
+        assertEquals(listOf(fingerprintOf(b)), registeredKeys("box"))
+
+        targets.ensure(moved)
+        assertEquals(setOf("box", "box-2"), registered().keys)
+        assertEquals(listOf(fingerprintOf(b)), registeredKeys("box"))
+        assertEquals(listOf(fingerprintOf(a)), registeredKeys("box-2"))
+
+        assertTrue(targets.forget(moved.id))
+        assertEquals(listOf("box"), registered().keys.toList())
+        assertEquals(emptyList<Any>(), targets.ensure(second))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun twoProfilesThatSwapTheirAliasesKeepBoth() {
+        val a = keys.make("a", "a").publicLine!!
+        val b = keys.make("b", "b").publicLine!!
+        val first = profiles.add("box", listOf("a"))
+        val second = profiles.add("box-2", listOf("b"))
+        targets.ensure(first)
+        targets.ensure(second)
+
+        checkNotNull(profiles.rename(first.id, "box-swap"))
+        val secondSwapped = profiles.rename(second.id, "box")!!
+        val firstSwapped = profiles.rename(first.id, "box-2")!!
+        targets.ensure(firstSwapped)
+        targets.ensure(secondSwapped)
+        assertEquals(setOf("box", "box-2"), registered().keys)
+        assertEquals(listOf(fingerprintOf(b)), registeredKeys("box"))
+        assertEquals(listOf(fingerprintOf(a)), registeredKeys("box-2"))
+
+        // A key change drops only the registration that uses the key now.
+        check(vault.delete("b"))
+        assertEquals(listOf("box-2"), registered().keys.toList())
+        assertEquals(listOf(fingerprintOf(a)), registeredKeys("box-2"))
+        maker.checkClosed()
+    }
+
+    @Test
     fun anAliasThatReadsAsAnotherDestinationIsRefused() {
         val cases =
             listOf(
