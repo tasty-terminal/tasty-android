@@ -327,12 +327,17 @@ internal interface HubScheduler {
     ): () -> Unit
 
     companion object {
-        fun thread(): HubScheduler {
-            val executor: ScheduledExecutorService =
+        /** On a daemon thread of its own, for the process. */
+        fun thread(): HubScheduler =
+            on(
                 Executors.newSingleThreadScheduledExecutor { runnable ->
                     Thread(runnable, "tasty-app-signals").apply { isDaemon = true }
-                }
-            return object : HubScheduler {
+                },
+            )
+
+        /** On [executor], which has one thread; the caller owns it and shuts it down. */
+        fun on(executor: ScheduledExecutorService): HubScheduler =
+            object : HubScheduler {
                 override fun execute(task: () -> Unit) = executor.execute(Runnable { task() })
 
                 override fun schedule(
@@ -343,6 +348,5 @@ internal interface HubScheduler {
                     return { future.cancel(false) }
                 }
             }
-        }
     }
 }
