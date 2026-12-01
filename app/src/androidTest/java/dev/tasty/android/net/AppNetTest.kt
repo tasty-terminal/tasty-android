@@ -56,13 +56,17 @@ class AppNetTest {
     fun theReadOnlySignalsAreTheOnesTheHubStarted() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val signals = AppNet.of(context).signals
-        val before = signals.current()
         // Only the hub starts signals in this process: signals that nobody started see no switch.
+        // The process is sent to the background first, so the foreground after it is a new switch
+        // whatever side the test began on.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            assertTrue(waitFor { signals.current().foreground && signals.current().transition > before.transition })
+            assertTrue(waitFor { signals.current().foreground })
             val inFront = signals.current()
             scenario.moveToState(Lifecycle.State.CREATED)
             assertTrue(waitFor { signals.current().backgroundTransition > inFront.transition })
+            val behind = signals.current()
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            assertTrue(waitFor { signals.current().foreground && signals.current().transition > behind.transition })
         }
     }
 
