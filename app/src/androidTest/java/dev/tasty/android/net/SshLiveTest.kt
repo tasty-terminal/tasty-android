@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
 import dev.tasty.android.core.SshProfile
 import kotlinx.coroutines.CoroutineScope
@@ -24,9 +25,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tasty_net.LocalNetworkCheck
+import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshSessionCauseKind
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.SshSessionStateKind
+import uniffi.tasty_net.SshTargetInput
 import java.io.File
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
@@ -344,6 +347,47 @@ class SshLiveTest {
                 Log.i(TAG, "session list after the close (closed=$closed): $after")
                 assertTrue(closed)
             }
+        }
+    }
+
+    /**
+     * The app's own entry asks the process's gate, in the device's real state where the
+     * permission applies and is not held: API 37 before any grant, which a run of this test alone
+     * on a fresh install gives. Elsewhere it is skipped. The open uses a target in the library's
+     * memory with no key, and the gate answers no, so no socket is opened and no file is written.
+     */
+    @Test
+    fun theAppEntryAsksTheProcessGate() {
+        Log.i(TAG, "app entry gate: permission required=${permission.required()} granted=${permission.granted()}")
+        assumeTrue("the permission is held or does not apply", permission.required() && !permission.granted())
+        val app = AppNet.of(context)
+        val asked = LinkedBlockingQueue<Long>()
+        val requester =
+            LocalNetworkRequester { generation ->
+                asked.put(generation)
+                app.gate.onRequestResult(generation, false)
+            }
+        instrumentation.runOnMainSync { app.gate.attach(requester) }
+        // The side and the turn an attempt of the app's connections would give.
+        app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
+        app.gate.beginTurn()
+        val entry = runBlocking { NetworkEntry.forApp(context) }
+        val alias = "tasty-gate-check-${System.nanoTime()}"
+        try {
+            entry.net.setSshTarget(
+                alias,
+                SshTargetInput("$user@$host", port?.toUShort(), null, emptyList(), null, emptyList()),
+            )
+            val failure = runCatching { entry.net.sftp(alias, null).close() }.exceptionOrNull()
+            val cause = (failure as? SftpFailure)?.let(::sshCause)
+            Log.i(TAG, "app entry gate: ${asked.size} request(s), ${cause?.javaClass?.simpleName}")
+            assertEquals(1, asked.size)
+            assertTrue(cause is SshCause.LocalNetworkDenied)
+        } finally {
+            entry.net.removeSshTarget(alias)
+            app.gate.endTurn()
+            app.gate.follow(AppEvent.Background(Long.MAX_VALUE))
+            instrumentation.runOnMainSync { app.gate.detach(requester) }
         }
     }
 
