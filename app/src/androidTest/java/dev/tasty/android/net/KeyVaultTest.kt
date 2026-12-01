@@ -274,6 +274,26 @@ class KeyVaultTest {
         assertEquals(listOf(NAME, NAME), heard)
     }
 
+    @Test
+    fun vaultsOverOneFolderSpelledDifferentlyShareTheCounts() {
+        val vault = vault()
+        val heard = mutableListOf<String>()
+        val listener: (String) -> Unit = { heard += it }
+        vault.addChangeListener(listener)
+        try {
+            val spelled = File(File(parent, "."), "keys")
+            check(spelled.absolutePath != keysDir.absolutePath)
+            val other = KeyVault(spelled, alias)
+            assertEquals(KeyVault.StoreResult.Inserted, other.store(NAME, secret(32)))
+            assertEquals(1L, vault.generation(NAME))
+            assertTrue(other.delete(NAME))
+            assertEquals(2L, vault.generation(NAME))
+            assertEquals(listOf(NAME, NAME), heard)
+        } finally {
+            vault.removeChangeListener(listener)
+        }
+    }
+
     private companion object {
         const val TAG = "KeyVaultTest"
         const val NAME = "key-1"

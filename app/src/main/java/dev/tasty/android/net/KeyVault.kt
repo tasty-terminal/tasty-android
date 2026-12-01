@@ -44,7 +44,7 @@ import javax.crypto.spec.GCMParameterSpec
  * Each name has a change count in the process ([generation]): it goes up when [store] inserts a
  * key under the name and when [delete] removes one, in the same lock as the file change, and the
  * change listeners ([addChangeListener]) are called in that lock too. All vaults over one folder
- * share the counts.
+ * share the counts, also when their paths spell the folder differently (by its canonical path).
  *
  * The calls read and write files and use the Keystore, so they must not run on the UI thread.
  */
@@ -248,7 +248,15 @@ class KeyVault(
             changed
         }
 
-    private fun changes(): Changes = CHANGES.getOrPut(dir.absolutePath) { Changes() }
+    private fun changes(): Changes = CHANGES.getOrPut(folderKey()) { Changes() }
+
+    /** The folder's canonical path; its normalized absolute path when that cannot be read. */
+    private fun folderKey(): String =
+        try {
+            dir.canonicalPath
+        } catch (_: IOException) {
+            dir.absoluteFile.normalize().path
+        }
 
     /** The change counts and listeners of one folder. */
     private class Changes {
@@ -348,7 +356,7 @@ class KeyVault(
         /** The lock of every file change and its count, for all folders. */
         private val CHANGE_LOCK = Any()
 
-        /** The changes of each folder, by absolute path; read and written in [CHANGE_LOCK]. */
+        /** The changes of each folder, by canonical path; read and written in [CHANGE_LOCK]. */
         private val CHANGES = HashMap<String, Changes>()
 
         private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
