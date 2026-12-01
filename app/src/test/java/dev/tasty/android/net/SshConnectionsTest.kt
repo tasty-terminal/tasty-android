@@ -1106,4 +1106,28 @@ class SshConnectionsTest {
         saved.countDown()
         change.get(5, TimeUnit.SECONDS)
     }
+
+    @Test
+    fun aFailureAfterTheRegistrationChangedIsNotShown() {
+        val auth = SshFailure.AuthFailed("me", "box", listOf("publickey"), emptyList())
+        backend.onOpen = { _, _ ->
+            backend.reregister("p1")
+            throw SftpFailure.Ssh(auth)
+        }
+        assertEquals(StopReason.RegistrationChanged, connections.openSftp(owner, "p1").await().stop())
+    }
+
+    @Test
+    fun aFailureKeepsTheRegistrationItUsed() {
+        backend.onOpen = { _, _ -> throw SftpFailure.Ssh(SshFailure.UserRequired("box")) }
+        val attempt = connections.openSftp(owner, "p1")
+        val failed = attempt.await() as OpenResult.Failed
+        val registered = checkNotNull(failed.registered)
+        assertEquals("box", registered.alias)
+        assertTrue(connections.isCurrent(attempt.info.profileId, registered))
+        backend.reregister("p1")
+        assertFalse(connections.isCurrent("p1", registered))
+        // A failure before the registration has none.
+        assertNull((connections.openSftp(owner, "none").await() as OpenResult.Failed).registered)
+    }
 }

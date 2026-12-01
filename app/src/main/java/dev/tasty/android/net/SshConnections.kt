@@ -188,8 +188,14 @@ sealed interface OpenResult<out T> {
         val value: T,
     ) : OpenResult<T>
 
+    /**
+     * [registered] is the registration the failed open used, or null when it failed before the
+     * registration. It can have changed since: check it with [SshConnections.isCurrent] before a
+     * diagnosis uses it.
+     */
     data class Failed(
         val failure: OpenFailure,
+        val registered: Registered? = null,
     ) : OpenResult<Nothing>
 
     data class Stopped(
@@ -319,7 +325,8 @@ data class ProfileRemoval(
  *    the attempt out of the table and the handle into the handle table. Otherwise the handle is
  *    closed at once.
  * A failure is shown only for an attempt still valid in the lock; a cancelled one ends with its
- * reason ([OpenResult.Stopped]). At the end the attempt leaves the table and gives up the turn, and
+ * reason ([OpenResult.Stopped]), and a failed open whose registration changed meanwhile ends with
+ * [StopReason.RegistrationChanged]. At the end the attempt leaves the table and gives up the turn, and
  * closes its cancel handle once. The local network checks belong to the turn ([AttemptTurns]): the
  * turn's start and end are told in the same lock that hands the turn on, so the end of one turn
  * never ends a check of the next.
@@ -597,9 +604,9 @@ class SshConnections internal constructor(
                     }
                 }
             } catch (e: SftpFailure) {
-                return failed(entry, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Sftp(e))
+                return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Sftp(e))
             } catch (e: ExecFailure) {
-                return failed(entry, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
+                return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
         // Step 7.
         val late =
@@ -636,6 +643,33 @@ class SshConnections internal constructor(
         entry: Entry,
         failure: OpenFailure,
     ): OpenResult<Any> = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } ?: OpenResult.Failed(failure) }
+
+    /**
+     * The failure of the library's open, with the registration it used, unless the attempt was
+     * cancelled or the registration changed meanwhile (an old key's failure is not shown).
+     */
+    private fun failedOpen(
+        entry: Entry,
+        registered: Registered,
+        failure: OpenFailure,
+    ): OpenResult<Any> {
+        lock.withLock {
+            entry.stop?.let { return OpenResult.Stopped(it) }
+            if (backend.currentStamp(entry.profileId) !== registered.stamp) {
+                return OpenResult.Stopped(StopReason.RegistrationChanged)
+            }
+            return OpenResult.Failed(failure, registered)
+        }
+    }
+
+    /**
+     * Whether [registered] is still the registration of the profile [profileId]; a failure's
+     * registration ([OpenResult.Failed.registered]) can have changed after the attempt ended.
+     */
+    fun isCurrent(
+        profileId: String,
+        registered: Registered,
+    ): Boolean = backend.currentStamp(profileId) === registered.stamp
 
     private fun stopped(entry: Entry): OpenResult<Any>? = lock.withLock { entry.stop?.let { OpenResult.Stopped(it) } }
 
