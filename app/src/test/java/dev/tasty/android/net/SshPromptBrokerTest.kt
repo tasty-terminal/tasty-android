@@ -13,6 +13,7 @@ import java.lang.reflect.Modifier
 import java.time.Duration
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
@@ -46,12 +47,15 @@ class SshPromptBrokerTest {
         fun nextHidden(): SshQuestionHandle = hidden.poll(WAIT_S, TimeUnit.SECONDS) ?: error("no question hidden")
     }
 
-    /** Runs an attempt on another thread until [release] counts down. */
-    private fun holdAttempt(release: CountDownLatch): Future<*> {
+    /** Runs an attempt of [on] on another thread until [release] counts down. */
+    private fun holdAttempt(
+        release: CountDownLatch,
+        on: SshPromptBroker = broker,
+    ): Future<*> {
         val entered = CountDownLatch(1)
         val future =
             pool.submit {
-                broker.attempt {
+                on.attempt {
                     entered.countDown()
                     release.await(WAIT_S, TimeUnit.SECONDS)
                 }
@@ -71,27 +75,53 @@ class SshPromptBrokerTest {
         }
     }
 
-    /** A screen whose [show] waits for [release] before it records; every call is in [events]. */
+    /**
+     * A screen whose [show] waits for [release] before it records and then does [afterRelease];
+     * every call is in [events], and the thread it ran on in [threads].
+     */
     private class SlowScreen(
         val release: CountDownLatch,
         val afterRelease: () -> Unit = {},
     ) : SshQuestionScreen {
         val started = LinkedBlockingQueue<SshQuestionHandle>()
         val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val threads: MutableList<Thread> = Collections.synchronizedList(mutableListOf())
 
         override fun show(question: SshQuestionHandle) {
+            threads += Thread.currentThread()
             started.add(question)
             release.await(WAIT_S, TimeUnit.SECONDS)
-            afterRelease()
             events += "show ${question.question}"
+            afterRelease()
         }
 
         override fun hide(question: SshQuestionHandle) {
+            threads += Thread.currentThread()
             events += "hide ${question.question}"
         }
 
         fun nextStarted(): SshQuestionHandle = started.poll(WAIT_S, TimeUnit.SECONDS) ?: error("no show started")
     }
+
+    /** A screen runner that holds the calls until the test runs them, on the test's own thread. */
+    private class HeldRunner : Executor {
+        private val calls = LinkedBlockingQueue<Runnable>()
+
+        /** The number of calls handed over and not run yet. */
+        val waiting: Int get() = calls.size
+
+        override fun execute(command: Runnable) {
+            calls.add(command)
+        }
+
+        /** Runs the calls handed over so far, and the ones they hand over, in order. */
+        fun runAll() {
+            while (true) (calls.poll() ?: return).run()
+        }
+    }
+
+    /** A broker whose screen calls wait in [runner] until the test runs them. */
+    private fun heldBroker(runner: HeldRunner) = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
 
     @Test
     fun anAnswerReachesTheLibraryAndTheTypedArrayIsCleared() {
@@ -198,12 +228,17 @@ class SshPromptBrokerTest {
 
     @Test
     fun aQuestionWhoseTimeRanOutInLineIsNotShown() {
+        val runner = HeldRunner()
+        val broker = heldBroker(runner)
         val screen = Screen()
         broker.attach(screen)
         broker.timeout = Duration.ofSeconds(30)
         val release = CountDownLatch(1)
-        holdAttempt(release)
+        holdAttempt(release, broker)
         val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == SshQuestion.Password("a", "h") }
+        // The first show has returned when the first is answered, so the answer is not held.
+        runner.runAll()
         val firstShown = screen.nextShown()
         broker.timeout = Duration.ofSeconds(10)
         val second = later { broker.password("b", "h") }
@@ -215,6 +250,7 @@ class SshPromptBrokerTest {
         ahead.remove()
         assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        runner.runAll()
         assertEquals(firstShown, screen.nextHidden())
         assertNull(broker.shownQuestion)
         assertTrue(screen.shown.isEmpty())
@@ -307,59 +343,62 @@ class SshPromptBrokerTest {
 
     @Test
     fun theScreenCallsRunInTheOrderTheStateChanged() {
-        val release = CountDownLatch(1)
-        val screen = SlowScreen(release)
+        val runner = HeldRunner()
+        val broker = heldBroker(runner)
+        val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
-        holdAttempt(open)
-        val first = later { broker.password("a", "h") }
-        val firstHandle = screen.nextStarted()
-        // While the first show runs, the first is answered and then a second question comes in.
-        val answered = later { firstHandle.answer("1".toCharArray()) }
-        awaitState { broker.shownQuestion == null }
-        val second = later { broker.password("b", "h") }
-        val b = SshQuestion.Password("b", "h")
-        awaitState { broker.shownQuestion == b }
-        release.countDown()
-        screen.nextStarted().answer("2".toCharArray())
-        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
-        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
-        answered.get(WAIT_S, TimeUnit.SECONDS)
+        holdAttempt(open, broker)
         val a = SshQuestion.Password("a", "h")
+        val b = SshQuestion.Password("b", "h")
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == a }
+        runner.runAll()
+        // The first is answered: its hide is handed over and held, and its thread returns all the same.
+        screen.nextStarted().answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        // The second comes in and is picked; its thread hands its show over behind the first's hide
+        // and calls the screen itself for nothing.
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == b }
+        assertEquals(listOf("show $a"), screen.events.toList())
+        assertEquals(2, runner.waiting)
+        runner.runAll()
+        assertEquals(listOf("show $a", "hide $a", "show $b"), screen.events.toList())
+        screen.nextStarted().answer("2".toCharArray())
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        runner.runAll()
         assertEquals(listOf("show $a", "hide $a", "show $b", "hide $b"), screen.events.toList())
+        // Every screen call ran where the runner runs them, here on the test's thread.
+        assertEquals(setOf(Thread.currentThread()), screen.threads.toSet())
         open.countDown()
     }
 
     @Test
     fun aQuestionWhoseTimeRanOutBeforeItsShowRunsIsNotShown() {
-        val release = CountDownLatch(1)
-        // The thread that runs the first show, and then the next screen calls, sees the clock past
-        // the second's time; the second's own thread does not, so it cannot end the second first.
-        val screen = SlowScreen(release) { ahead.set(Duration.ofSeconds(11).toNanos()) }
+        val runner = HeldRunner()
+        val broker = heldBroker(runner)
+        val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
-        holdAttempt(open)
+        holdAttempt(open, broker)
         broker.timeout = Duration.ofSeconds(30)
-        val first =
-            later {
-                try {
-                    broker.password("a", "h")
-                } finally {
-                    ahead.remove()
-                }
-            }
-        val firstHandle = screen.nextStarted()
-        val answered = later { firstHandle.answer("1".toCharArray()) }
-        awaitState { broker.shownQuestion == null }
+        val a = SshQuestion.Password("a", "h")
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == a }
+        runner.runAll()
+        screen.nextStarted().answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
         broker.timeout = Duration.ofSeconds(10)
         val second = later { broker.password("b", "h") }
         awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
-        // The second is picked to be shown and waits behind the first show; its time runs out there.
-        release.countDown()
-        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        // The second is picked and its show waits behind the first's hide. The calls run on the
+        // test's thread, which sees the clock past the second's time; the second's own thread does
+        // not, so it cannot end the second first.
+        ahead.set(Duration.ofSeconds(11).toNanos())
+        runner.runAll()
+        ahead.remove()
         assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
-        answered.get(WAIT_S, TimeUnit.SECONDS)
-        val a = SshQuestion.Password("a", "h")
         assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
         assertTrue(screen.started.isEmpty())
         open.countDown()
@@ -367,25 +406,24 @@ class SshPromptBrokerTest {
 
     @Test
     fun aQuestionWithdrawnBeforeItsShowRunsIsNeverShown() {
-        val release = CountDownLatch(1)
-        val screen = SlowScreen(release)
+        val runner = HeldRunner()
+        val broker = heldBroker(runner)
+        val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
-        holdAttempt(open)
-        val first = later { broker.password("a", "h") }
-        val firstHandle = screen.nextStarted()
-        val second = later { broker.password("b", "h") }
-        awaitState { broker.questionsInLine == 1 }
-        // Answering the first makes the second next while the first show still runs.
-        val answered = later { firstHandle.answer("1".toCharArray()) }
-        awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
-        val withdrawn = later { broker.withdraw() }
-        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
-        release.countDown()
-        withdrawn.get(WAIT_S, TimeUnit.SECONDS)
-        answered.get(WAIT_S, TimeUnit.SECONDS)
-        first.get(WAIT_S, TimeUnit.SECONDS)
+        holdAttempt(open, broker)
         val a = SshQuestion.Password("a", "h")
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == a }
+        runner.runAll()
+        screen.nextStarted().answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
+        // The second's show is handed over and not run yet when the questions are withdrawn.
+        broker.withdraw()
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        runner.runAll()
         assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
         assertTrue(screen.started.isEmpty())
         open.countDown()
@@ -568,20 +606,23 @@ class SshPromptBrokerTest {
     }
 
     @Test
-    fun anErrorFromAShowOnAnotherThreadEndsTheQuestionAndFreesItsPlace() {
-        // The second show runs on the thread that answers the first; it throws an error, not an
-        // Exception, which must neither reach that thread nor keep the second in place.
+    fun anErrorFromAShowEndsTheQuestionAndTheScreenThreadGoesOn() {
+        // The second show throws an error, not an Exception, which must neither keep the second in
+        // place nor stop the screen thread: the third is still shown.
         val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val threads: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val shown = LinkedBlockingQueue<SshQuestionHandle>()
         broker.attach(
             object : SshQuestionScreen {
                 override fun show(question: SshQuestionHandle) {
+                    threads += Thread.currentThread().name
                     events += "show ${question.question}"
                     if (question.question == SshQuestion.Password("b", "h")) throw AssertionError("screen broke")
                     shown.add(question)
                 }
 
                 override fun hide(question: SshQuestionHandle) {
+                    threads += Thread.currentThread().name
                     events += "hide ${question.question}"
                 }
             },
@@ -604,6 +645,8 @@ class SshPromptBrokerTest {
             listOf("show $a", "hide $a", "show $b", "hide $b", "show $c", "hide $c"),
             events.toList(),
         )
+        // Only the broker's screen thread called the screen.
+        assertEquals(setOf(SshPromptBroker.SCREEN_THREAD_NAME), threads.toSet())
         release.countDown()
     }
 
