@@ -108,18 +108,24 @@ class SshTargets internal constructor(
         val generations: List<Long>,
     )
 
+    /** A registration: what it was made from and the stamp it was given. */
+    private class Entry(
+        val stamp: Stamp,
+        val token: RegistrationStamp,
+    )
+
     /** The registration of each profile ID, read and written in the vault's change lock. */
-    private val registered = HashMap<String, Stamp>()
+    private val registered = HashMap<String, Entry>()
 
     /** Set by [close]; read and written in the vault's change lock. */
     private var closed = false
 
     private val onKeyChange: (String) -> Unit = { name ->
         // Called in the vault's change lock.
-        val gone = registered.filterValues { name in it.keyNames }
-        for ((id, stamp) in gone) {
+        val gone = registered.filterValues { name in it.stamp.keyNames }
+        for ((id, entry) in gone) {
             registered.remove(id)
-            removeUnused(stamp.alias)
+            removeUnused(entry.stamp.alias)
         }
     }
 
@@ -140,7 +146,7 @@ class SshTargets internal constructor(
         vault.withChangeLock {
             closed = true
             vault.removeChangeListener(onKeyChange)
-            val aliases = registered.values.map { it.alias }
+            val aliases = registered.values.map { it.stamp.alias }
             registered.clear()
             for (alias in aliases) {
                 try {
@@ -152,10 +158,15 @@ class SshTargets internal constructor(
         }
 
     /**
-     * Registers [profile] unless its registration is still current, and returns the fingerprints
-     * of its keys (empty when reused). When the stored profile changed meanwhile, the stored one is
-     * registered; when it was removed, nothing is. [passphrase] is asked for a key that is locked with one; it
-     * returns the typed characters, which are cleared once used, or null to give up.
+     * Registers [profile] unless its registration is still current, and returns the registration:
+     * the alias it is under, its stamp and the fingerprints of its keys (empty when reused). When
+     * the stored profile changed meanwhile, the stored one is registered and returned; when it was
+     * removed, nothing is. [passphrase] is asked for a key that is locked with one; it returns the
+     * typed characters, which are cleared once used, or null to give up.
+     *
+     * [profile] is to be a copy no one else changes, as [SshProfiles.get] returns: its ID is read
+     * more than once (to look up the registration and to read the stored profile again), and only
+     * its alias and key names are read once into the stamp.
      *
      * @throws SshTargetException for this object closed (first, see [close]), the alias, a key, a
      *   profile that was removed or keeps changing, the profile file that could not be read again
@@ -166,9 +177,10 @@ class SshTargets internal constructor(
     fun ensure(
         profile: SshProfile,
         passphrase: (keyName: String) -> CharArray? = { null },
-    ): List<KeyFingerprintRecord> {
+    ): Registered {
         var current = profile
         repeat(MAX_TRIES) {
+            var reused: Registered? = null
             val stamp =
                 vault.withChangeLock {
                     // The alias is read once, like the key names: the caller's profile can change
@@ -179,15 +191,22 @@ class SshTargets internal constructor(
                     sshAliasDestinationProblem(alias)?.let { problem ->
                         throw SshTargetException(Kind.AliasNotDestination, alias, aliasProblem = problem)
                     }
-                    stampOf(current, alias).takeUnless { registered[current.id] == it && isInLibrary(alias) }
-                } ?: return emptyList()
+                    val made = stampOf(current, alias)
+                    val entry = registered[current.id]
+                    if (entry != null && entry.stamp == made && isInLibrary(alias)) {
+                        reused = Registered(alias, entry.token, emptyList())
+                        null
+                    } else {
+                        made
+                    }
+                } ?: return reused!!
             // The keys are made from the stamp's own copy of the names: the caller's list can
             // change meanwhile.
             val id = current.id
             val keys = mutableListOf<SshKey>()
             try {
                 for (name in stamp.keyNames) keys += makeKey(name, passphrase)
-                val fingerprints =
+                val made =
                     vault.withChangeLock {
                         // Read in the lock that forget and close take, so a profile removed and
                         // forgotten, or this object closed, meanwhile is not registered again.
@@ -201,7 +220,7 @@ class SshTargets internal constructor(
                         current = now
                         if (stampOf(now, now.alias) == stamp) register(now, stamp, keys) else null
                     }
-                if (fingerprints != null) return fingerprints
+                if (made != null) return made
             } finally {
                 keys.forEach(keyMaker::close)
             }
@@ -215,16 +234,27 @@ class SshTargets internal constructor(
      */
     fun forget(profileId: String): Boolean =
         vault.withChangeLock {
-            val stamp = registered.remove(profileId) ?: return@withChangeLock false
-            removeUnused(stamp.alias)
+            val entry = registered.remove(profileId) ?: return@withChangeLock false
+            removeUnused(entry.stamp.alias)
         }
 
-    /** Registers [keys] for [profile] in the change lock; the caller closes its handles after. */
+    /**
+     * The stamp of the registration this object now has for the profile [profileId], or null when
+     * it has none. It is read in the change lock and does not ask the library, so a registration
+     * the library lost is still reported until the next [ensure] makes it again. An opener compares
+     * it with the stamp [ensure] returned to see that the registration it opens with still holds.
+     */
+    fun currentStamp(profileId: String): RegistrationStamp? = vault.withChangeLock { registered[profileId]?.token }
+
+    /**
+     * Registers [keys] for [profile] in the change lock under a new stamp; the caller closes its
+     * handles after.
+     */
     private fun register(
         profile: SshProfile,
         stamp: Stamp,
         keys: List<SshKey>,
-    ): List<KeyFingerprintRecord> {
+    ): Registered {
         val discovery = tastyDiscoveryResolved(profile.discovery)
         val input =
             SshTargetInput(
@@ -252,10 +282,11 @@ class SshTargets internal constructor(
             }
         val before = registered.remove(profile.id)
         // The library replaced the target of this alias, whichever profile registered it.
-        registered.values.removeAll { it.alias == profile.alias }
-        registered[profile.id] = stamp
-        if (before != null && before.alias != profile.alias) removeUnused(before.alias)
-        return fingerprints
+        registered.values.removeAll { it.stamp.alias == profile.alias }
+        val token = RegistrationStamp()
+        registered[profile.id] = Entry(stamp, token)
+        if (before != null && before.stamp.alias != profile.alias) removeUnused(before.stamp.alias)
+        return Registered(profile.alias, token, fingerprints)
     }
 
     private fun isInLibrary(alias: String) = net.sshTargets().any { it.alias == alias }
@@ -265,7 +296,7 @@ class SshTargets internal constructor(
      * when the library had it and it was removed.
      */
     private fun removeUnused(alias: String): Boolean =
-        registered.values.none { it.alias == alias } && net.removeSshTarget(alias)
+        registered.values.none { it.stamp.alias == alias } && net.removeSshTarget(alias)
 
     /**
      * The stamp of [profile] under [alias], which the caller read before; the names are read once,
@@ -339,6 +370,25 @@ class SshTargets internal constructor(
         const val MAX_TRIES = 3
     }
 }
+
+/**
+ * Tells one registration of [SshTargets] from every other: it is equal only to itself, and each
+ * new registration of a profile gets a new one, also when it is made from the same values.
+ */
+class RegistrationStamp internal constructor() {
+    override fun toString(): String = "RegistrationStamp@${System.identityHashCode(this).toString(16)}"
+}
+
+/**
+ * The registration [SshTargets.ensure] made or reused for a profile: the library target [alias]
+ * to open with, its [stamp], and the [fingerprints] of the keys it registered (empty when an
+ * existing registration was reused).
+ */
+data class Registered(
+    val alias: String,
+    val stamp: RegistrationStamp,
+    val fingerprints: List<KeyFingerprintRecord>,
+)
 
 /**
  * Why [SshTargets.ensure] did not register a profile. [subject] is the alias or the key name the

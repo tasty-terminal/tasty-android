@@ -126,7 +126,7 @@ class SshTargetsTest {
     fun aProfileIsRegisteredUnderItsAliasWithTheDefaultsAndItsKey() {
         val line = keys.make("k", "phone key").publicLine!!
         val profile = profiles.add("box", listOf("k"))
-        val fingerprints = targets.ensure(profile)
+        val fingerprints = targets.ensure(profile).fingerprints
         Log.i(TAG, "registered: $fingerprints")
         assertEquals(listOf(fingerprintOf(line)), fingerprints.map { it.fingerprint })
         assertEquals("ssh-ed25519", fingerprints.single().keyType)
@@ -145,7 +145,7 @@ class SshTargetsTest {
         maker.checkClosed()
 
         // Reused while nothing changed.
-        assertEquals(emptyList<Any>(), targets.ensure(profile))
+        assertEquals(emptyList<Any>(), targets.ensure(profile).fingerprints)
         assertEquals(1, maker.made.size)
         assertEquals(listOf("box"), registered().keys.toList())
     }
@@ -172,12 +172,12 @@ class SshTargetsTest {
 
         profile.discovery.portFile = "other.port"
         check(profiles.update(profile))
-        assertEquals(2, targets.ensure(profile).size)
+        assertEquals(2, targets.ensure(profile).fingerprints.size)
         assertEquals("other.port", registered().getValue("box").discovery?.portFile)
 
         names.reverse()
         check(profiles.update(profile))
-        assertEquals(2, targets.ensure(profile).size)
+        assertEquals(2, targets.ensure(profile).fingerprints.size)
         assertEquals(listOf(fingerprintOf(b), fingerprintOf(a)), registeredKeys("box"))
         maker.checkClosed()
     }
@@ -276,10 +276,11 @@ class SshTargetsTest {
         val right = "test passphrase".toCharArray()
         val asked = mutableListOf<String>()
         val fingerprints =
-            targets.ensure(second) {
-                asked += it
-                right
-            }
+            targets
+                .ensure(second) {
+                    asked += it
+                    right
+                }.fingerprints
         assertEquals(listOf("locked"), asked)
         assertTrue(right.all { it == '\u0000' })
         assertEquals(listOf(fingerprintOf(SshKeyFixtures.OPENSSH_LOCKED_PUB)), fingerprints.map { it.fingerprint })
@@ -326,7 +327,7 @@ class SshTargetsTest {
 
         val two = profile.copy(keyNames = listOf("a", "b"))
         check(profiles.update(two))
-        assertEquals(2, targets.ensure(two).size)
+        assertEquals(2, targets.ensure(two).fingerprints.size)
         assertEquals(4, maker.made.size)
         maker.checkClosed()
     }
@@ -376,7 +377,7 @@ class SshTargetsTest {
         // The same name stored again keeps the key and the registration.
         assertEquals(KeyVault.StoreResult.Exists, keys.make("k", "again").stored)
         assertEquals(listOf(fingerprintOf(old)), registeredKeys("box"))
-        assertEquals(emptyList<Any>(), targets.ensure(profile))
+        assertEquals(emptyList<Any>(), targets.ensure(profile).fingerprints)
 
         check(vault.delete("k"))
         assertEquals(listOf("other"), registered().keys.toList())
@@ -384,7 +385,7 @@ class SshTargetsTest {
 
         val new = keys.make("k", "new").publicLine!!
         assertNotEquals(old, new)
-        assertEquals(listOf(fingerprintOf(new)), targets.ensure(profile).map { it.fingerprint })
+        assertEquals(listOf(fingerprintOf(new)), targets.ensure(profile).fingerprints.map { it.fingerprint })
         assertEquals(listOf(fingerprintOf(new)), registeredKeys("box"))
         maker.checkClosed()
     }
@@ -394,12 +395,12 @@ class SshTargetsTest {
         keys.make("k", "c")
         val profile = profiles.add("box", listOf("k"))
         val other = profiles.add("other")
-        assertEquals(1, targets.ensure(profile).size)
+        assertEquals(1, targets.ensure(profile).fingerprints.size)
         targets.ensure(other)
 
         entry.net.shutdown()
         assertEquals(emptyMap<String, Any>(), registered())
-        assertEquals(1, targets.ensure(profile).size)
+        assertEquals(1, targets.ensure(profile).fingerprints.size)
         assertEquals(listOf("box"), registered().keys.toList())
 
         targets.ensure(other)
@@ -479,7 +480,7 @@ class SshTargetsTest {
         assertEquals(before + 1, vault.generation("k"))
         // The store dropped the registration of the old key, though the make failed after it.
         assertEquals(emptyMap<String, Any>(), registered())
-        val fingerprints = targets.ensure(profile)
+        val fingerprints = targets.ensure(profile).fingerprints
         assertEquals(1, fingerprints.size)
         assertEquals(fingerprints.map { it.fingerprint }, registeredKeys("box"))
         maker.checkClosed()
@@ -528,12 +529,15 @@ class SshTargetsTest {
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
         val profile = profiles.add("box", listOf("locked"))
         var renamed: SshProfile? = null
-        val fingerprints =
+        val made =
             targets.ensure(profile) {
                 if (renamed == null) renamed = profiles.rename(profile.id, "box-2")
                 "test passphrase".toCharArray()
             }
-        assertEquals(1, fingerprints.size)
+        assertEquals(1, made.fingerprints.size)
+        // The registration returned is the one made, under the stored alias.
+        assertEquals("box-2", made.alias)
+        assertTrue(made.stamp === targets.currentStamp(profile.id))
         assertEquals(listOf("box-2"), registered().keys.toList())
         assertEquals(2, maker.made.size)
         maker.checkClosed()
@@ -544,6 +548,36 @@ class SshTargetsTest {
         val removed = failure { targets.ensure(renamed!!) { "test passphrase".toCharArray() } }
         assertEquals(SshTargetException.Kind.Changed, removed.kind)
         maker.checkClosed()
+    }
+
+    @Test
+    fun theFingerprintsKeepTheirMeaning() {
+        val line = keys.make("k", "phone key").publicLine!!
+        val profile = profiles.add("box", listOf("k"))
+        assertNull(targets.currentStamp(profile.id))
+
+        // A new registration: the fingerprints of the keys it registered, and a new stamp.
+        val first = targets.ensure(profile)
+        assertEquals("box", first.alias)
+        assertEquals(listOf(fingerprintOf(line)), first.fingerprints.map { it.fingerprint })
+        assertTrue(first.stamp === targets.currentStamp(profile.id))
+
+        // A reuse: no fingerprints, the same stamp.
+        val again = targets.ensure(profiles.get(profile.id)!!)
+        assertEquals(emptyList<Any>(), again.fingerprints)
+        assertTrue(again.stamp === first.stamp)
+
+        // A key made again under the name drops the registration; the next one has a new stamp.
+        vault.delete("k")
+        assertNull(targets.currentStamp(profile.id))
+        val newLine = keys.make("k", "phone key").publicLine!!
+        val third = targets.ensure(profiles.get(profile.id)!!)
+        assertEquals(listOf(fingerprintOf(newLine)), third.fingerprints.map { it.fingerprint })
+        assertTrue(third.stamp !== first.stamp)
+        assertTrue(third.stamp === targets.currentStamp(profile.id))
+
+        assertTrue(targets.forget(profile.id))
+        assertNull(targets.currentStamp(profile.id))
     }
 
     @Test
@@ -599,7 +633,7 @@ class SshTargetsTest {
 
         assertTrue(targets.forget(moved.id))
         assertEquals(listOf("box"), registered().keys.toList())
-        assertEquals(emptyList<Any>(), targets.ensure(second))
+        assertEquals(emptyList<Any>(), targets.ensure(second).fingerprints)
         maker.checkClosed()
     }
 
