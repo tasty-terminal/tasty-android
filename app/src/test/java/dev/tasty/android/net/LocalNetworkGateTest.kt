@@ -218,6 +218,39 @@ class LocalNetworkGateTest {
     }
 
     @Test
+    fun aTimedOutRequestTakesNoLateAnswer() {
+        gate.timeout = Duration.ofSeconds(10)
+        gate.attach(requester)
+        foreground()
+        val first = check()
+        val old = requester.next()
+        clock.now.addAndGet(Duration.ofSeconds(11).toNanos())
+        assertFalse(first.answer())
+        // The next check starts a new request; the late answer of the old one ends nothing.
+        val second = check()
+        assertEquals(old + 1, requester.next())
+        gate.onRequestResult(old, true)
+        assertTrue(second.stillWaits())
+        gate.endTurn()
+        assertFalse(second.answer())
+    }
+
+    @Test
+    fun checksThatJoinARequestShareItsDeadline() {
+        gate.timeout = Duration.ofSeconds(10)
+        gate.attach(requester)
+        foreground()
+        val first = check()
+        requester.next()
+        clock.now.addAndGet(Duration.ofSeconds(8).toNanos())
+        val second = check()
+        assertTrue(second.stillWaits())
+        clock.now.addAndGet(Duration.ofSeconds(3).toNanos())
+        assertFalse(first.answer())
+        assertFalse(second.answer())
+    }
+
+    @Test
     fun theTimeoutComesFromTheLibrarySetting() {
         gate.useSettings(listOf(SettingEntry(LocalNetworkGate.TIMEOUT_KEY, "30s", "test")))
         assertEquals(Duration.ofSeconds(30), gate.timeout)

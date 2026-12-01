@@ -84,6 +84,9 @@ fun interface LocalNetworkRequester {
  * `embedded.local_network_check_timeout`, [useSettings]). The check carries no attempt number, so a
  * late check of an earlier attempt can join the request of a later one; its answer depends only on
  * the permission, so it is the same. A late check that comes when no attempt holds the turn is no.
+ * The limit counts from the start of the request and is the same for every check that joined it;
+ * when it passes, or a waiting thread is interrupted, the request ends with no for all of them, so
+ * a later check starts a new request and a late answer of the ended one is dropped.
  *
  * Whether the app can close the system's request window when it ends a wait is not known; the
  * window may stay and its answer then comes as a late answer.
@@ -96,9 +99,10 @@ class LocalNetworkGate internal constructor(
     constructor(permission: LocalNetworkPermission, mainThread: Executor) :
         this(permission, mainThread, SshPromptBroker.Clock.SYSTEM)
 
-    /** One request to the requester and the checks that wait for its answer. */
+    /** One request to the requester and the checks that wait for its answer until [deadline]. */
     private class Request(
         val generation: Long,
+        val deadline: Long,
     ) {
         /** The answer; null while it is open. In [lock]. */
         var answer: Boolean? = null
@@ -140,12 +144,11 @@ class LocalNetworkGate internal constructor(
 
     private fun decide(): Boolean {
         if (!permission.required() || permission.granted()) return true
-        val deadline = clock.nanoTime() + timeout.toNanos()
         var started: Request? = null
         val request =
             lock.withLock {
                 if (background || requester == null || !inTurn) return false
-                open ?: Request(++generation).also {
+                open ?: Request(++generation, clock.nanoTime() + timeout.toNanos()).also {
                     open = it
                     started = it
                 }
@@ -154,13 +157,16 @@ class LocalNetworkGate internal constructor(
         lock.withLock {
             try {
                 while (request.answer == null) {
-                    val left = deadline - clock.nanoTime()
-                    if (left <= 0) return false
+                    val left = request.deadline - clock.nanoTime()
+                    if (left <= 0) {
+                        finish(request, false)
+                        break
+                    }
                     changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
                 }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                return false
+                finish(request, false)
             }
             return request.answer == true
         }
