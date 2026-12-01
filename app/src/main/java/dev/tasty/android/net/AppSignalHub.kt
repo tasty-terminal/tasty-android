@@ -50,10 +50,11 @@ import java.util.concurrent.TimeUnit
  *   is gone by then (a loss tells its own end). Turning flight mode off reported cellular, then
  *   Wi-Fi 2.968 s and 4.396 s later, so [SETTLE] waits longer than both.
  *
- * Starting: [start] runs in `Application.onCreate`. When the signals cannot start, the hub keeps the
- * cause's name ([startFailure]) and tells the connections that the signals are missing, so no
- * attempt is taken (and the side stays the background, before any switch); [restart], called in
- * each activity start, tries again.
+ * Starting: [start] runs in `Application.onCreate`. Until a start succeeded the connections take no
+ * attempt (the signals are missing); a foreground the start replays and the hub tells meanwhile is
+ * told again once it succeeded. When the signals cannot start, the hub keeps the cause's name
+ * ([startFailure]) and the signals stay missing (and the side stays the background, before any
+ * switch); [restart], called in each activity start, tries again.
  */
 class AppSignalHub internal constructor(
     private val signals: NetworkSignalSource,
@@ -93,6 +94,13 @@ class AppSignalHub internal constructor(
     @Volatile var startFailure: String? = null
         private set
 
+    // Set on the scheduler's thread once a start took the attempts again; cleared on the main
+    // thread when a start fails.
+    @Volatile private var signalsRun = false
+
+    // Touched on the scheduler's thread only: a foreground was told while no attempt was taken.
+    private var foregroundToldEarly = false
+
     // Touched on the scheduler's thread only.
     private var appliedBackground = 0L
     private var appliedForeground = false
@@ -119,19 +127,27 @@ class AppSignalHub internal constructor(
             scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { post() } }
         }
         return try {
-            // After a failure the attempts are taken again first: the start may replay the
-            // foreground, which the hub can apply, and tell the owners, before start returns.
-            if (startFailure != null) connections.signalsMissing(false)
+            // No attempt is taken until the start succeeded: a start that fails after it told the
+            // foreground leaves no attempt behind. The foreground the start may replay is told
+            // again once it succeeded (tellForegroundAgain).
+            connections.signalsMissing(true)
             val first = startSignals()
-            connections.signalsMissing(false)
             // Taken here, not from the first apply: a change right after the start is a change.
             scheduler.execute { knowStart(first) }
             post()
+            // The last task: it runs only when every task of the start was handed over, so the
+            // attempts are taken again only by a start that succeeded.
+            scheduler.execute {
+                connections.signalsMissing(false)
+                signalsRun = true
+                tellForegroundAgain()
+            }
             // Only now: a start whose tasks could not be handed to the hub's thread is tried again.
             started = true
             startFailure = null
             true
         } catch (e: Throwable) {
+            signalsRun = false
             startFailure = e.javaClass.name
             connections.signalsMissing(true)
             false
@@ -173,7 +189,16 @@ class AppSignalHub internal constructor(
     private fun foreground(event: AppEvent.Foreground) {
         followers.forEach { it(event) }
         connections.admit()
+        // Read before the notice: when false, an owner may still have met the missing signals.
+        if (!signalsRun) foregroundToldEarly = true
         connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
+    }
+
+    /** After a start succeeded: a foreground told while no attempt was taken is told again. */
+    private fun tellForegroundAgain() {
+        if (!foregroundToldEarly) return
+        foregroundToldEarly = false
+        if (appliedForeground) connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
     }
 
     /** The signals started on the network [first]; what differs now is applied as a change. */

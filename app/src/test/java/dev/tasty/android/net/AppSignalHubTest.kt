@@ -230,15 +230,18 @@ class AppSignalHubTest {
         source.network(1, send = false)
         hub.start()
         assertEquals(1, source.flow.subscriptionCount.value)
-        // One apply for the event sent inside start, the start network, and one apply after start.
-        assertEquals(3, scheduler.ready.size)
+        // One apply for the event sent inside start, the start network, one apply after start, and
+        // the task that takes the attempts again.
+        assertEquals(4, scheduler.ready.size)
         scheduler.runReady()
         assertEquals(
             listOf(
-                "signalsMissing false",
+                "signalsMissing true",
                 "broker Foreground(transition=1)",
                 "gate Foreground(transition=1)",
                 "admit",
+                "notify CanReopen(reason=Foreground)",
+                "signalsMissing false",
                 "notify CanReopen(reason=Foreground)",
             ),
             log,
@@ -250,17 +253,18 @@ class AppSignalHubTest {
         failStarts = 1
         assertFalse(hub.start())
         assertEquals(IllegalStateException::class.java.name, hub.startFailure)
-        assertEquals(listOf("signalsMissing true"), log)
+        assertEquals(listOf("signalsMissing true", "signalsMissing true"), log)
         scheduler.runReady()
         // Nothing applied: the side is still the one before any switch.
-        assertEquals(listOf("signalsMissing true"), log)
+        assertEquals(listOf("signalsMissing true", "signalsMissing true"), log)
         assertTrue(hub.restart())
         assertNull(hub.startFailure)
         assertEquals(2, startCalls)
         // Still one collector.
         assertEquals(1, source.flow.subscriptionCount.value)
         scheduler.runReady()
-        assertEquals("signalsMissing false", log[1])
+        assertEquals("signalsMissing true", log[2])
+        assertTrue(log.toString(), log.indexOf("signalsMissing false") > 2)
         assertTrue(log.contains("admit"))
         // A restart while the signals run does nothing.
         assertTrue(hub.restart())
@@ -585,7 +589,7 @@ class AppSignalHubTest {
     }
 
     @Test
-    fun aForegroundAppliedInsideARestartFindsTheAttemptsTaken() {
+    fun aForegroundAppliedInsideARestartIsToldAgainOnceItSucceeded() {
         failStarts = 1
         assertFalse(hub.start())
         // The restart's start replays the foreground, and the hub applies it before start returns.
@@ -594,9 +598,29 @@ class AppSignalHubTest {
             scheduler.runReady()
         }
         assertTrue(hub.restart())
+        scheduler.runReady()
+        // Told while no attempt was taken, then again once attempts are taken.
         val taken = log.indexOf("signalsMissing false")
-        val told = log.indexOf("notify CanReopen(reason=Foreground)")
-        assertTrue(log.toString(), taken in 0 until told)
+        assertTrue(log.toString(), log.indexOf("notify CanReopen(reason=Foreground)") in 0 until taken)
+        assertTrue(log.toString(), log.subList(taken, log.size).contains("notify CanReopen(reason=Foreground)"))
+    }
+
+    @Test
+    fun aRestartThatFailsAfterItToldTheForegroundTakesNoAttempt() {
+        failStarts = 1
+        assertFalse(hub.start())
+        // The restart's start replays the foreground and the hub tells it; then the start network's
+        // task is refused, so the restart fails.
+        onStart = {
+            source.switchTo(foreground = true)
+            scheduler.runReady()
+            scheduler.refuse = 1
+        }
+        assertFalse(hub.restart())
+        assertTrue(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
+        // An owner that tried on that notice found no attempt taken, at any point of the restart.
+        assertFalse(log.toString(), log.contains("signalsMissing false"))
+        assertEquals("signalsMissing true", log.last())
     }
 
     @Test
@@ -609,6 +633,7 @@ class AppSignalHubTest {
         assertEquals("signalsMissing true", log.last())
         assertTrue(hub.restart())
         assertEquals(2, startCalls)
-        assertEquals("signalsMissing false", log.last())
+        scheduler.runReady()
+        assertTrue(log.toString(), log.contains("signalsMissing false"))
     }
 }
