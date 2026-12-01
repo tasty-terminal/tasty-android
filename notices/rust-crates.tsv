@@ -2,9 +2,15 @@
 # @@fallback). scripts/notices.sh fails when a crate falls back and is not listed here, or is listed
 # here and does not fall back. Files are relative to this folder and are printed in order.
 # crate	version	files	source of the crate's own file
+delegate	0.13.5	rust/delegate-0.13.5.LICENSE-MIT	https://raw.githubusercontent.com/kobzol/rust-delegate/b129d4cbf4cc499eff7743365dcb0fe5d8d2e820/LICENSE-MIT
 finl_unicode	1.5.1	rust/finl_unicode-1.5.1.LICENSE-UNICODE	https://raw.githubusercontent.com/dahosek/finl_unicode/383f4851cd7438ad96bbb3260cef5573da51ae6c/LICENSE-UNICODE
+md5	0.8.1	rust/md5-0.8.1.LICENSE.md	https://raw.githubusercontent.com/stainless-steel/md5/e1ad96d3b6eda6a6e51e524e994d01d77fe412a2/LICENSE.md
+russh	0.65.4	Apache-2.0.txt	https://raw.githubusercontent.com/Eugeny/russh/4977b1afba8802137ac93f3e2c8bf916c35f437c/LICENSE.txt
+russh-cryptovec	0.62.0	Apache-2.0.txt	https://raw.githubusercontent.com/Eugeny/russh/907c732562c5732aad6c140dba958eafddc41ba0/LICENSE.txt
+russh-util	0.52.0	Apache-2.0.txt	https://raw.githubusercontent.com/Eugeny/russh/3d09c20c52a542ffa327723d3a44cb1edd9b0ca4/LICENSE-2.0.txt
 serial2	0.2.39	rust/serial2-0.2.39.LICENSE-APACHE Apache-2.0.txt	https://raw.githubusercontent.com/de-vri-es/serial2-rs/ae370aada44d925f32050df91b511f12c033ea6b/LICENSE-APACHE
 siphasher	0.3.11	rust/siphasher-0.3.11.COPYING MIT.txt	https://raw.githubusercontent.com/jedisct1/rust-siphash/55ff379462517d8ec790bd9ce5382d2a1c364ee0/COPYING
+tasty-net-ssh-config	0.3.0	rust/tasty-net-ssh-config-0.3.0.LICENSE-OpenSSH	https://raw.githubusercontent.com/tasty-terminal/tasty-network/f0bc3dc03831431f256c21592ce646a7fc3c92f1/crates/tasty-net-ssh-config/LICENSE-OpenSSH
 vtparse	0.6.2	rust/wezterm.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/edeae72b5fc55c7fa4aa1d08bbefd08c5493f757/LICENSE.md
 wezterm-bidi	0.2.3	rust/wezterm-bidi-0.2.3.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/fdcf1a794baf5703a200dcc06d94da8332059617/bidi/LICENSE.md
 wezterm-input-types	0.1.0	rust/wezterm.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/d5ca5509b95edc31291ba29bd1fcbf3f0b12c92d/LICENSE.md

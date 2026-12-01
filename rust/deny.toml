@@ -22,8 +22,11 @@ allow = [
   "MIT",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception", # ar_archive_writer, build dependency of psm
-  "BSD-3-Clause",                   # curve25519-dalek, ed25519-dalek, subtle
-  "ISC",                            # ring, rustls-webpki, untrusted (QUIC TLS of tasty-net-p2p)
+  "BSD-2-Clause",                   # tasty-net-ssh-config (files ported from OpenSSH)
+  "BSD-3-Clause",                   # curve25519-dalek, ed25519-dalek, subtle, tasty-net-ssh-config
+  "ISC",                            # ring, rustls-webpki, untrusted (QUIC TLS of tasty-net-p2p),
+                                    # tasty-net-ssh-config
+  "SSH-short",                      # tasty-net-ssh-config (the notice of OpenSSH's first author)
   "MPL-2.0",                        # UniFFI runtime and option-ext; file-level copyleft. The notice
                                     # states how to get the source when the app ships (U10)
   "Unicode-3.0",                    # ICU4X crates, unicode-ident
