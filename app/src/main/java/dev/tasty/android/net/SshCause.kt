@@ -70,6 +70,15 @@ sealed interface SshCause {
         val failure: SshFailure.LocalNetworkBlocked,
     ) : SshCause
 
+    /**
+     * A channel or session request on the SSH connection failed, for one a server that does not
+     * answer the request of an exec channel in time. It does not tell that the whole shared SSH
+     * session is lost.
+     */
+    data class SessionRequestFailed(
+        val failure: SshFailure.Session,
+    ) : SshCause
+
     /** The connection failed; [failure] is the detail. */
     data class ConnectFailed(
         val failure: Any,
@@ -274,9 +283,12 @@ fun sshCause(failure: SshFailure): SshCause =
             SshCause.LocalNetworkBlocked(failure)
         }
 
+        is SshFailure.Session -> {
+            SshCause.SessionRequestFailed(failure)
+        }
+
         is SshFailure.Connect,
         is SshFailure.TimedOut,
-        is SshFailure.Session,
         is SshFailure.Other,
         -> {
             SshCause.ConnectFailed(failure)

@@ -48,7 +48,7 @@ class SshCauseTest {
             SshFailure.TimedOut("box", Duration.ofSeconds(10)) to SshCause.ConnectFailed::class,
             hostKeyUnknown to SshCause.HostKeyUnknown::class,
             authFailed to SshCause.AuthFailed::class,
-            SshFailure.Session("lost") to SshCause.ConnectFailed::class,
+            SshFailure.Session("lost") to SshCause.SessionRequestFailed::class,
             SshFailure.LocalNetworkDenied("box") to SshCause.LocalNetworkDenied::class,
             SshFailure.LocalNetworkBlocked("box", "192.168.0.2") to SshCause.LocalNetworkBlocked::class,
             SshFailure.Other("other") to SshCause.ConnectFailed::class,
