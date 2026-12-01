@@ -606,6 +606,24 @@ class AppSignalHubTest {
     }
 
     @Test
+    fun anEventWhoseApplyWasRefusedLeavesTheCollectorCollecting() {
+        source.network(1, send = false)
+        // The foreground the start replays is the first task handed to the hub's thread, and the
+        // thread refuses it; the start's own tasks are taken.
+        onStart = {
+            scheduler.refuse = 1
+            source.switchTo(foreground = true)
+        }
+        assertTrue(hub.start())
+        scheduler.runReady()
+        assertTrue(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
+        // The next switch still reaches the hub and closes the handles.
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertTrue(log.toString(), log.contains("closeAll Background"))
+    }
+
+    @Test
     fun aRestartThatFailsAfterItToldTheForegroundTakesNoAttempt() {
         failStarts = 1
         assertFalse(hub.start())

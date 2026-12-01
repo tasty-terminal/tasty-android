@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -124,7 +125,17 @@ class AppSignalHub internal constructor(
         if (!collecting) {
             collecting = true
             // Undispatched: the collector is subscribed when launch returns, before the signals start.
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { post() } }
+            // A refused apply drops only that event: the start's own apply or the next event's
+            // applies the latest state, as every apply reads it.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                signals.events.collect {
+                    try {
+                        post()
+                    } catch (_: RejectedExecutionException) {
+                        // Collecting goes on.
+                    }
+                }
+            }
         }
         return try {
             // No attempt is taken until the start succeeded: a start that fails after it told the
