@@ -371,26 +371,49 @@ class SshLiveTest {
                 asked.put(generation)
                 app.gate.onRequestResult(generation, false)
             }
-        instrumentation.runOnMainSync { app.gate.attach(requester) }
-        // The side and the turn an attempt of the app's connections would give.
-        app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
-        app.gate.beginTurn()
-        val entry = runBlocking { NetworkEntry.forApp(context) }
         val alias = "tasty-gate-check-${System.nanoTime()}"
+        instrumentation.runOnMainSync { app.gate.attach(requester) }
         try {
-            entry.net.setSshTarget(
-                alias,
-                SshTargetInput("$user@$host", port?.toUShort(), null, emptyList(), null, emptyList()),
-            )
-            val failure = runCatching { entry.net.sftp(alias, null).close() }.exceptionOrNull()
-            val cause = (failure as? SftpFailure)?.let(::sshCause)
-            Log.i(TAG, "app entry gate: ${asked.size} request(s), ${cause?.javaClass?.simpleName}")
-            assertEquals(1, asked.size)
-            assertTrue(cause is SshCause.LocalNetworkDenied)
+            // The side and the turn an attempt of the app's connections would give.
+            app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
+            app.gate.beginTurn()
+            var entry: NetworkEntry? = null
+            try {
+                entry = runBlocking { NetworkEntry.forApp(context) }
+                // The app's own SSH configuration is read before the first hop: with an entry in
+                // it the hop could differ, so the test needs it empty, as on a fresh install.
+                val config = entry.sshFolder.configFile
+                val lines = if (config.exists()) config.readLines() else emptyList()
+                assertTrue(
+                    "the app's SSH configuration has entries",
+                    lines.all { it.isBlank() || it.trimStart().startsWith("#") },
+                )
+                entry.net.setSshTarget(
+                    alias,
+                    SshTargetInput("$user@$host", port?.toUShort(), null, emptyList(), null, emptyList()),
+                )
+                val failure = runCatching { entry.net.sftp(alias, null).close() }.exceptionOrNull()
+                val cause = (failure as? SftpFailure)?.let(::sshCause)
+                Log.i(TAG, "app entry gate: ${asked.size} request(s), ${cause?.javaClass?.simpleName}")
+                assertEquals(1, asked.size)
+                assertTrue(cause is SshCause.LocalNetworkDenied)
+            } finally {
+                try {
+                    entry?.net?.removeSshTarget(alias)
+                } finally {
+                    app.gate.endTurn()
+                }
+            }
         } finally {
-            entry.net.removeSshTarget(alias)
-            app.gate.endTurn()
-            app.gate.follow(AppEvent.Background(Long.MAX_VALUE))
+            // Back to the side the hub applied, and the requester taken away.
+            val side = app.signals.current()
+            app.gate.follow(
+                if (side.foreground) {
+                    AppEvent.Foreground(side.transition)
+                } else {
+                    AppEvent.Background(side.backgroundTransition)
+                },
+            )
             instrumentation.runOnMainSync { app.gate.detach(requester) }
         }
     }
