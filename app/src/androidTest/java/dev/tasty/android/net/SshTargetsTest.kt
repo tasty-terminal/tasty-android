@@ -323,6 +323,26 @@ class SshTargetsTest {
     }
 
     @Test
+    fun aKeyDeletedAfterItsHandleIsMadeIsNotRegistered() {
+        keys.make("k", "plain")
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("k", "locked"))
+        val failure =
+            failure {
+                targets.ensure(profile) {
+                    // The handle of k is made already; the counts compared before registering see it.
+                    check(vault.delete("k"))
+                    "test passphrase".toCharArray()
+                }
+            }
+        assertEquals(SshTargetException.Kind.KeyMissing, failure.kind)
+        assertEquals("k", failure.subject)
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(2, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
     fun aProfileChangedWhileThePassphraseIsAskedIsRegisteredAsStored() {
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
         val profile = profiles.add("box", listOf("locked"))
