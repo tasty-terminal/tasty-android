@@ -487,8 +487,8 @@ class SshPromptBrokerTest {
         assertNull(first.get(WAIT_S, TimeUnit.SECONDS))
         assertFalse(second.get(WAIT_S, TimeUnit.SECONDS))
         assertEquals(0L, now.get())
-        // A question that was never shown is not hidden.
-        assertTrue(hidden.isEmpty())
+        // The show of each was called, so each gets its hide.
+        assertEquals(2, hidden.size)
         release.countDown()
     }
 
