@@ -430,6 +430,9 @@ class ExecHandle internal constructor(
     /** Runs after a read came back and was found open, before its end is kept; tests close in between. */
     @Volatile internal var afterRead: () -> Unit = {}
 
+    /** Runs once a read marked the handle ended, before its end is kept; tests look in between. */
+    @Volatile internal var onEndMarked: () -> Unit = {}
+
     /**
      * The next output or the end, waiting up to [timeout] (null: no limit). Once the app closed the
      * handle, also while the read ran, it returns [ExecRead.Closed]: what the read brought is
@@ -465,7 +468,12 @@ class ExecHandle internal constructor(
     ): ExecRead {
         val first =
             synchronized(ended) {
-                markClosing(CloseReason.Ended).also { if (it) ended.set(end) }
+                markClosing(CloseReason.Ended).also {
+                    if (it) {
+                        onEndMarked()
+                        ended.set(end)
+                    }
+                }
             }
         if (!first) return closedRead(checkNotNull(closedFor))
         table.close(this, CloseReason.Ended)
