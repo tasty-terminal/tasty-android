@@ -148,6 +148,26 @@ class SshTargetsTest {
     }
 
     @Test
+    fun aProfileChangedInPlaceAndStoredIsRegisteredAgain() {
+        val a = keys.make("a", "a").publicLine!!
+        val b = keys.make("b", "b").publicLine!!
+        val names = mutableListOf("a", "b")
+        val profile = profiles.add("box", names, TastyDiscovery(null, null, null, null, null))
+        targets.ensure(profile)
+
+        profile.discovery.portFile = "other.port"
+        check(profiles.update(profile))
+        assertEquals(2, targets.ensure(profile).size)
+        assertEquals("other.port", registered().getValue("box").discovery?.portFile)
+
+        names.reverse()
+        check(profiles.update(profile))
+        assertEquals(2, targets.ensure(profile).size)
+        assertEquals(listOf(fingerprintOf(b), fingerprintOf(a)), registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
     fun aLockedKeyKeepsTheOldRegistrationUntilItsPassphraseOpensIt() {
         val plain = keys.make("k", "plain").publicLine!!
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())

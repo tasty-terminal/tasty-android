@@ -89,7 +89,10 @@ class SshTargets internal constructor(
         }
     }
 
-    /** What a registration was made from. Holds no key material. */
+    /**
+     * What a registration was made from, in copies of its own: the generated records and lists
+     * can be changed in place by whoever holds them. Holds no key material.
+     */
     private data class Stamp(
         val alias: String,
         val keyNames: List<String>,
@@ -215,7 +218,12 @@ class SshTargets internal constructor(
     }
 
     private fun stampOf(profile: SshProfile) =
-        Stamp(profile.alias, profile.keyNames, profile.discovery, profile.keyNames.map(vault::generation))
+        Stamp(
+            profile.alias,
+            profile.keyNames.toList(),
+            profile.discovery.copy(remoteArgs = profile.discovery.remoteArgs?.toList()),
+            profile.keyNames.map(vault::generation),
+        )
 
     /** Makes the key [name]: without a passphrase first, then with one when it is locked. */
     private fun makeKey(
