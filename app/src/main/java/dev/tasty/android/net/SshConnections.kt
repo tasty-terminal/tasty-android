@@ -1126,7 +1126,8 @@ class SshConnections internal constructor(
             // The other owners still hear it.
         } finally {
             lock.withLock {
-                telling.remove(mark)
+                // This mark itself: an equal mark of an equal owner may be another notice's.
+                telling.removeAt(telling.indexOfFirst { it === mark })
                 changed.signalAll()
             }
         }

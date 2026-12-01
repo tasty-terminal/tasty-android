@@ -1571,8 +1571,12 @@ class SshConnectionsTest {
     ) : SshOwner {
         val heard = CopyOnWriteArrayList<SshNotice>()
 
+        /** Runs after the notice was recorded. */
+        @Volatile var then: (SshNotice) -> Unit = {}
+
         override fun onNotice(notice: SshNotice) {
             heard += notice
+            then(notice)
         }
     }
 
@@ -1822,5 +1826,32 @@ class SshConnectionsTest {
         heard.clear()
         connections.notifyOwners(SshNotice.NetworkMissing)
         assertEquals(emptyList<SshNotice>(), heard)
+    }
+
+    @Test
+    fun aNoticeToAnEqualOwnerInsideANoticeKeepsTheOuterMark() {
+        val outer = Named("screen")
+        val inner = Named("screen")
+        val innerDone = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        outer.then = {
+            // The outer notice tells the inner owner on the same thread, then goes on.
+            connections.notifyEach(ownerSet(setOf(inner)), SshNotice.NetworkMissing)
+            innerDone.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        connections.openSftp(outer, "p1").await().opened()
+        connections.openSftp(inner, "p2").await().opened()
+        val telling = daemon { connections.notifyEach(ownerSet(setOf(outer)), SshNotice.NetworkMissing) }
+        assertTrue(innerDone.await(5, TimeUnit.SECONDS))
+        val releasing = daemon { connections.release(outer) }
+        // It waits for the outer notice, which still runs, unless the inner one took its mark.
+        waitFor { !releasing.isAlive || connections.releaseWaits >= 1 }
+        val waited = releasing.isAlive
+        go.countDown()
+        telling.join(5000)
+        releasing.join(5000)
+        assertTrue(waited)
+        assertEquals(listOf<SshNotice>(SshNotice.NetworkMissing), inner.heard)
     }
 }
