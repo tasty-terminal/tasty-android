@@ -5,9 +5,6 @@ import androidx.annotation.WorkerThread
 import dev.tasty.android.AppNet
 import dev.tasty.android.core.filePeerKeyStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
@@ -47,9 +44,7 @@ class NetworkEntry private constructor(
     override fun close() = net.close()
 
     companion object {
-        private val appLock = Mutex()
-
-        @Volatile private var app: NetworkEntry? = null
+        private val app = ProcessOnce<NetworkEntry>(Dispatchers.IO)
 
         private val random = SecureRandom()
 
@@ -92,24 +87,22 @@ class NetworkEntry private constructor(
          * no-backup files folder, with the process's question broker and local network gate
          * ([AppNet.prompts], [AppNet.gate]; the gate's wait is taken from the library's settings).
          * The first call opens it on [Dispatchers.IO] and starts its event pump ([AppNet.events]);
-         * later calls return the same entry. A failed open is not kept, so the next call tries again.
+         * later calls return the same entry. The entry and its pump are kept together also when that
+         * first caller is cancelled meanwhile ([ProcessOnce]). A failed open is not kept, so the next
+         * call tries again.
          *
          * @throws SetupFailure when the device key cannot be made or read, or the library refuses
          *   the SSH setup.
          */
-        suspend fun forApp(context: Context): NetworkEntry {
-            app?.let { return it }
-            return appLock.withLock {
-                app ?: withContext(Dispatchers.IO) {
-                    val parts = AppNet.of(context)
-                    open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME), parts.prompts, parts.gate)
-                        .also { entry ->
-                            parts.gate.useSettings(entry.net.settings())
-                            parts.entryOpened(entry)
-                        }
-                }.also { app = it }
+        suspend fun forApp(context: Context): NetworkEntry =
+            app.get {
+                val parts = AppNet.of(context)
+                open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME), parts.prompts, parts.gate)
+                    .also { entry ->
+                        parts.gate.useSettings(entry.net.settings())
+                        parts.entryOpened(entry)
+                    }
             }
-        }
 
         /**
          * The setup of an entry over [keyDir].
