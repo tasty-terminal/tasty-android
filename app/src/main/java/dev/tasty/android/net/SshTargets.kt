@@ -30,12 +30,14 @@ import uniffi.tasty_net.TastyNet
  *   are removed in the vault's change lock, so an open that starts after the change registers
  *   again. An attempt that already holds the old registration can still finish with the old key.
  * - New keys are made outside the lock (a passphrase may be asked meanwhile). Then, in the lock,
- *   the profile is read again and compared with the one the keys were made from, with the change
- *   counts; when anything changed, the made keys are closed and the work starts over, so a key
- *   deleted meanwhile is never registered.
+ *   the stored profile is read again and compared with the one the keys were made from, with the
+ *   change counts, and registered in the same hold of the lock; when anything changed, the made
+ *   keys are closed and the work starts over, so a key deleted meanwhile is never registered.
  * - A profile that keeps its alias is replaced in one [TastyNet.setSshTarget]; when making its
  *   keys fails, the old registration stays. A renamed profile's old alias is removed. [forget]
- *   removes a profile that is gone.
+ *   removes a profile that is gone; it takes the change lock too, so a caller that removes the
+ *   stored profile and then calls [forget] leaves no registration of it, also when an [ensure]
+ *   of it runs meanwhile.
  * - An alias belongs to the profile that registered it last: registering it takes it from the
  *   registration of another profile, and an alias is removed from the library only while no
  *   registration of this object uses it, so an alias another profile took over stays.
@@ -140,16 +142,16 @@ class SshTargets internal constructor(
             val keys = mutableListOf<SshKey>()
             try {
                 for (name in current.keyNames) keys += makeKey(name, passphrase)
-                // The profile file is read outside the change lock; the key counts are compared in it.
-                val now = profiles.get(current.id) ?: throw SshTargetException(Kind.Changed, current.alias)
-                if (now == current) {
-                    val fingerprints =
-                        vault.withChangeLock {
-                            if (stampOf(current) == stamp) register(current, stamp, keys) else null
-                        }
-                    if (fingerprints != null) return fingerprints
-                }
-                current = now
+                val made = current
+                val fingerprints =
+                    vault.withChangeLock {
+                        // Read in the lock that forget takes, so a profile removed and forgotten
+                        // meanwhile is not registered again.
+                        val now = profiles.get(made.id) ?: throw SshTargetException(Kind.Changed, made.alias)
+                        current = now
+                        if (now == made && stampOf(made) == stamp) register(made, stamp, keys) else null
+                    }
+                if (fingerprints != null) return fingerprints
             } finally {
                 keys.forEach(keyMaker::close)
             }
@@ -157,7 +159,10 @@ class SshTargets internal constructor(
         throw SshTargetException(Kind.Changed, current.alias)
     }
 
-    /** Removes the registration of the profile [profileId]; true when there was one. */
+    /**
+     * Removes the registration of the profile [profileId]; true when there was one. The caller that
+     * removes a stored profile calls it after the removal.
+     */
     fun forget(profileId: String): Boolean =
         vault.withChangeLock {
             val stamp = registered.remove(profileId) ?: return@withChangeLock false
