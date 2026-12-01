@@ -668,13 +668,19 @@ class SshConnectionsTest {
 
     @Test
     fun thePassphraseWaitEndsAtTheQuestionTime() {
-        prompts.timeout = Duration.ofMillis(100)
-        connections.passphraseScreen = Passphrases()
+        val clock = FakeClock()
+        val timed = SshConnections(backend, prompts, turns, clock, timer)
+        timed.admit()
+        timed.passphraseScreen = Passphrases()
         backend.onEnsure = { profile, passphrase ->
             passphrase("k")
             profile.alias
         }
-        assertEquals(StopReason.PassphraseTimedOut, connections.openSftp(owner, "p1").await().stop())
+        val opening = run(timed.openSftp(owner, "p1"))
+        // Once it waits for the answer, the question's time passes on the fake clock.
+        waitFor { timed.passphraseWaits >= 1 }
+        clock.now.addAndGet(prompts.timeout.toNanos())
+        assertEquals(StopReason.PassphraseTimedOut, opening.result().stop())
     }
 
     @Test
