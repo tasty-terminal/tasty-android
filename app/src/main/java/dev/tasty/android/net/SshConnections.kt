@@ -23,7 +23,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-/** A screen that opens SSH handles through [SshConnections] and hears what happens to them. */
+/**
+ * A screen that opens SSH handles through [SshConnections] and hears what happens to them. Each
+ * screen instance makes a new owner object: a released owner stays gone ([SshConnections.release]),
+ * and a lambda that captures nothing can be one object for every screen made at its place.
+ */
 fun interface SshOwner {
     /**
      * A notice for this owner. Called on any thread, never under a lock of the connections; returns
@@ -877,7 +881,10 @@ class SshConnections internal constructor(
      * - A release inside a notice waits for no other notice, so it cannot deadlock. Outside a
      *   notice it returns once the notices other threads are telling [owner] have ended.
      * - A released owner is never registered again: a later open of it stops with
-     *   [StopReason.OwnerGone], and it hears no notice.
+     *   [StopReason.OwnerGone], and it hears no new notice. A notice another thread had already
+     *   begun to tell it can still arrive after a release made inside a notice.
+     * - A notice must not wait for another thread's release to complete: that release can be
+     *   waiting for this notice.
      * - Owners are told apart by identity, also in the marks of the notices under way.
      */
     @WorkerThread
@@ -1130,8 +1137,9 @@ class SshConnections internal constructor(
     }
 
     /**
-     * Tells [notice] to [owner] outside the lock when it is still an owner; [release] waits for it,
-     * so an owner released by then hears nothing more.
+     * Tells [notice] to [owner] outside the lock when it is still an owner. A [release] outside a
+     * notice waits for it, so an owner released by then hears nothing more; a release inside a
+     * notice does not wait.
      */
     private fun tell(
         owner: SshOwner,
