@@ -333,14 +333,14 @@ class SshTargetsTest {
 
     @Test
     fun aKeyStoredWhenItsPublicKeyFileCannotBeWrittenStillDropsTheRegistration() {
-        keys.make("k", "old")
+        val old = keys.make("k", "old").publicLine!!
         val profile = profiles.add("box", listOf("k"))
         targets.ensure(profile)
-        check(vault.delete("k"))
-        assertEquals(emptyMap<String, Any>(), registered())
+        // The key file goes behind the vault's back, so the registration stays until the next store.
+        check(File(File(parent, KeyVault.DIR_NAME), "k.wrapped").delete())
+        assertEquals(listOf(fingerprintOf(old)), registeredKeys("box"))
 
-        // A folder where the public key file goes makes its write fail after the key is stored. The
-        // vault's delete leaves the old public key file, so it goes first.
+        // A folder where the public key file goes makes its write fail after the key is stored.
         check(entry.sshFolder.publicKeyFile("k").delete())
         check(entry.sshFolder.publicKeyFile("k").mkdirs())
         val before = vault.generation("k")
@@ -348,6 +348,8 @@ class SshTargetsTest {
         Log.i(TAG, "public key file: $refused")
         assertTrue(refused != null)
         assertEquals(before + 1, vault.generation("k"))
+        // The store dropped the registration of the old key, though the make failed after it.
+        assertEquals(emptyMap<String, Any>(), registered())
         val fingerprints = targets.ensure(profile)
         assertEquals(1, fingerprints.size)
         assertEquals(fingerprints.map { it.fingerprint }, registeredKeys("box"))
