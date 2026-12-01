@@ -394,6 +394,13 @@ class SshConnectionsTest {
         }
     }
 
+    /** Runs [body] on a daemon thread, so a thread a regression leaves stuck does not keep the test JVM. */
+    private fun daemon(body: () -> Unit): Thread =
+        Thread(body).apply {
+            isDaemon = true
+            start()
+        }
+
     @Test
     fun everyOpenRunsTheStepsInOrder() {
         val handle = connections.openSftp(owner, "p1").await().opened()
@@ -1730,5 +1737,54 @@ class SshConnectionsTest {
             profile.alias
         }
         assertEquals(StopReason.PassphraseTimedOut, timed.openSftp(owner, "p1").await().stop())
+    }
+
+    @Test
+    fun twoNoticesToOneOwnerThatEachReleaseItReturn() {
+        val bothIn = CountDownLatch(2)
+        lateinit var screen: SshOwner
+        // A screen that goes away on any notice, told on two threads at once.
+        screen =
+            SshOwner {
+                bothIn.countDown()
+                check(bothIn.await(5, TimeUnit.SECONDS))
+                connections.release(screen)
+            }
+        connections.openSftp(screen, "p1").await().opened()
+        val told = CountDownLatch(2)
+        repeat(2) {
+            daemon {
+                connections.notifyEach(ownerSet(setOf(screen)), SshNotice.NetworkMissing)
+                told.countDown()
+            }
+        }
+        assertTrue(told.await(5, TimeUnit.SECONDS))
+        assertTrue(connections.openHandles.isEmpty())
+    }
+
+    @Test
+    fun twoNoticesThatReleaseEachOthersOwnerOnTwoThreadsReturn() {
+        val bothIn = CountDownLatch(2)
+        val screens = arrayOfNulls<SshOwner>(2)
+        for (i in 0..1) {
+            screens[i] =
+                SshOwner {
+                    bothIn.countDown()
+                    check(bothIn.await(5, TimeUnit.SECONDS))
+                    connections.release(checkNotNull(screens[1 - i]))
+                }
+        }
+        val (a, b) = screens.map { checkNotNull(it) }
+        connections.openSftp(a, "p1").await().opened()
+        connections.openSftp(b, "p2").await().opened()
+        val told = CountDownLatch(2)
+        for (screen in listOf(a, b)) {
+            daemon {
+                connections.notifyEach(ownerSet(setOf(screen)), SshNotice.NetworkMissing)
+                told.countDown()
+            }
+        }
+        assertTrue(told.await(5, TimeUnit.SECONDS))
+        assertTrue(connections.openHandles.isEmpty())
     }
 }

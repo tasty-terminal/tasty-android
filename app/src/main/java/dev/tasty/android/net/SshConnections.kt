@@ -867,7 +867,9 @@ class SshConnections internal constructor(
                 owners.removeAll { it === owner }
                 for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
                 val me = Thread.currentThread()
-                while (telling.any { it.first === owner && it.second !== me }) {
+                // Inside a notice it waits for none: two notices could wait for each other.
+                val inNotice = telling.any { it.second === me }
+                while (!inNotice && telling.any { it.first === owner && it.second !== me }) {
                     releaseWaitCount++
                     changed.awaitUninterruptibly()
                 }
