@@ -1854,4 +1854,29 @@ class SshConnectionsTest {
         assertTrue(waited)
         assertEquals(listOf<SshNotice>(SshNotice.NetworkMissing), inner.heard)
     }
+
+    @Test
+    fun twoRemovesOfOneProfileTellTheCloseOnce() {
+        val heard = CopyOnWriteArrayList<SshNotice>()
+        val screen = SshOwner { heard += it }
+        connections.openSftp(screen, "p1").await().opened()
+        val inClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.sftps.single().onForceClose = {
+            inClose.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+        }
+        val store = Store(ProfileSave.Published)
+        val first = threads.submit<ProfileRemoval> { connections.removeProfile(store, "p1") }
+        assertTrue(inClose.await(5, TimeUnit.SECONDS))
+        val handle = connections.openHandles.single()
+        val second = threads.submit<ProfileRemoval> { connections.removeProfile(store, "p1") }
+        // The second remove waits for the release the first one runs.
+        waitFor { handle.releaseAwaits >= 1 }
+        go.countDown()
+        first.get(5, TimeUnit.SECONDS)
+        second.get(5, TimeUnit.SECONDS)
+        assertEquals(1, log.count { it == "sftp1 forceClose" })
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.ProfileRemoved)), heard)
+    }
 }

@@ -1041,6 +1041,8 @@ class SshConnections internal constructor(
         removing: Boolean = false,
         save: () -> ProfileSave,
     ): ProfileSave {
+        // The handles this change marked: another removal of the profile may have marked some first.
+        var marked: List<SshHandle> = emptyList()
         val closing =
             lock.withLock {
                 changing[id] = (changing[id] ?: 0) + 1
@@ -1051,12 +1053,18 @@ class SshConnections internal constructor(
                         cancelLocked(entry, StopReason.ProfileChanged)
                     }
                 }
-                if (removing) takeHandlesLocked(CloseReason.ProfileRemoved) { it.profileId == id } else emptyList()
+                if (removing) {
+                    handles.filter { it.profileId == id }.also { found ->
+                        marked = found.filter { it.markClosing(CloseReason.ProfileRemoved) }
+                    }
+                } else {
+                    emptyList()
+                }
             }
         try {
             releaseAll(closing)
-            val removed = CloseReason.ProfileRemoved
-            notifyEach(ownersClosedFor(closing, removed), SshNotice.Closed(removed))
+            // Told by the change that marked them, so a handle's close is told once.
+            notifyEach(marked.mapTo(ownerSet()) { it.owner }, SshNotice.Closed(CloseReason.ProfileRemoved))
             return save()
         } finally {
             lock.withLock {
