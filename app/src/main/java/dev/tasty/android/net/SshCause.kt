@@ -314,18 +314,15 @@ fun sshCause(failure: SftpFailure): SshCause? =
     }
 
 /**
- * What to show for an SFTP call that ran when the app force-closed its session: a result, or
- * the `AlreadyClosed` and `SessionLost` the close causes, is [SshCause.Closed], not an error.
- * Another failure is placed as [sshCause] places it. A throwable that is not an SFTP failure is
- * thrown again.
+ * What to show for an SFTP call that returns after the app force-closed its session: whatever it
+ * returns, a value or any SFTP failure (a call already running can still end with the server's
+ * answer), is thrown away as [SshCause.Closed], not shown as an error. A throwable that is not an
+ * SFTP failure is thrown again.
  */
-fun sshCauseAfterForceClose(result: Result<*>): SshCause? {
+fun sshCauseAfterForceClose(result: Result<*>): SshCause {
     val failure = result.exceptionOrNull() ?: return SshCause.Closed
-    return when (failure) {
-        is SftpFailure.AlreadyClosed, is SftpFailure.SessionLost -> SshCause.Closed
-        is SftpFailure -> sshCause(failure)
-        else -> throw failure
-    }
+    if (failure !is SftpFailure) throw failure
+    return SshCause.Closed
 }
 
 private fun tunnelCause(failure: TunnelFailure): SshCause =

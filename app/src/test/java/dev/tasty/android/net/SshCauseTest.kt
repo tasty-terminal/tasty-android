@@ -2,6 +2,7 @@ package dev.tasty.android.net
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.DiscoveryFailureKind
@@ -253,11 +254,15 @@ class SshCauseTest {
         assertEquals(SshCause.Closed, sshCauseAfterForceClose(Result.success(ByteArray(4))))
         assertEquals(SshCause.Closed, sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.AlreadyClosed())))
         assertEquals(SshCause.Closed, sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.SessionLost())))
-        assertNull(sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.PermissionDenied())))
-        val auth = sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.Ssh(authFailed)))
-        assertTrue(auth is SshCause.AuthFailed)
+        // A call already running can still end with the server's answer; it is thrown away too.
+        assertEquals(SshCause.Closed, sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.PermissionDenied())))
+        assertEquals(SshCause.Closed, sshCauseAfterForceClose(Result.failure<Unit>(SftpFailure.Ssh(authFailed))))
+        assertThrows(IllegalStateException::class.java) {
+            sshCauseAfterForceClose(Result.failure<Unit>(IllegalStateException("not SFTP")))
+        }
         // Without a close by the app the same failures are not placed as closed.
         assertNull(sshCause(SftpFailure.SessionLost()))
         assertNull(sshCause(SftpFailure.AlreadyClosed()))
+        assertTrue(sshCause(SftpFailure.Ssh(authFailed)) is SshCause.AuthFailed)
     }
 }
