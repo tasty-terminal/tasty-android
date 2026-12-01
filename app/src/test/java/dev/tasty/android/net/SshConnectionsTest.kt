@@ -200,8 +200,12 @@ class SshConnectionsTest {
             onPrepare()
         }
 
+        /** Runs inside profile, after it logged. */
+        @Volatile var onProfile: () -> Unit = {}
+
         override fun profile(id: String): SshProfile? {
             log += "profile $id"
+            onProfile()
             profileFailure?.let { throw it }
             return profiles[id]?.copy()
         }
@@ -1878,5 +1882,12 @@ class SshConnectionsTest {
         second.get(5, TimeUnit.SECONDS)
         assertEquals(1, log.count { it == "sftp1 forceClose" })
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.ProfileRemoved)), heard)
+    }
+
+    @Test
+    fun aCleanupThatBeginsWhileTheProfileIsReadRegistersNothing() {
+        backend.onProfile = { connections.beginCleanup() }
+        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        assertTrue(log.none { it.startsWith("ensure") })
     }
 }

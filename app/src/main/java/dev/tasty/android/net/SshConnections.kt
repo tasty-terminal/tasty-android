@@ -603,6 +603,8 @@ class SshConnections internal constructor(
             } catch (e: SshProfileException) {
                 return failed(entry, OpenFailure.ProfileStore(e))
             } ?: return failed(entry, OpenFailure.ProfileMissing)
+        // A stop that came while the profile was read: nothing is registered for it.
+        stopped(entry)?.let { return it }
         val started = clock.nanoTime()
         val registered =
             try {
