@@ -119,15 +119,16 @@ class SshQuestionHandle internal constructor(
  * last running attempt ends or the screen goes away, it takes back the questions it holds. A
  * question that comes in late from an earlier attempt while a newer one runs can still be shown.
  *
- * How the app uses it:
- * - Every call that opens an SSH connection runs inside [attempt]. The number of running attempts
- *   goes down once when the call returns or throws, also when its result is thrown away after a
- *   cancel. Each time it reaches zero the generation goes up and every question is taken back.
- *   A question is shown only in the generation it came in, while an attempt runs.
- * - The screen [attach]es itself and [detach]es when it goes; detaching takes back its questions.
+ * How the app is to use it (no app code opens an SSH connection, attaches a screen or follows the
+ * app events yet):
+ * - Every call that opens an SSH connection is to run inside [attempt]. The number of running
+ *   attempts goes down once when the call returns or throws, also when its result is thrown away
+ *   after a cancel. Each time it reaches zero the generation goes up and every question is taken
+ *   back. A question is shown only in the generation it came in, while an attempt runs.
+ * - The screen is to [attach] itself and [detach] when it goes; detaching takes back its questions.
  * - On [AppEvent.Background] ([follow]) every question is answered at once (no answer, a host key
- *   refused) until [AppEvent.Foreground]. The opener also cancels its own `CancelHandle`.
- * - When the opener cancels an attempt for any reason, it calls [withdraw] too: taking the
+ *   refused) until [AppEvent.Foreground]. The opener is to cancel its own `CancelHandle` too.
+ * - When the opener cancels an attempt for any reason, it is to call [withdraw] too: taking the
  *   questions back does not wait for the opening call to return. A callback the library already
  *   made stays until it returns, and the library drops a late answer.
  * - One question is shown at a time, in the order they came in. Each one waits up to [timeout]

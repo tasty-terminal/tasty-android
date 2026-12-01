@@ -20,7 +20,8 @@ import uniffi.tasty_net.TastyNet
  * Registers the SSH profiles as SSH targets of the library ([TastyNet.setSshTarget]), each under
  * its Host alias, with the alias as the destination (so `ssh/config` decides user, host and port),
  * the profile's port discovery with the Tasty defaults filled in, and its [KeyVault] keys in
- * memory. Every call that opens an SSH connection calls [ensure] first.
+ * memory. Every call that opens an SSH connection is to call [ensure] first; no app code opens
+ * one yet.
  *
  * Reuse and invalidation:
  * - A registration is kept for the process and reused while its profile (alias, key names,
