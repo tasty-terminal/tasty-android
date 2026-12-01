@@ -401,7 +401,10 @@ class SshPromptBroker(
         }
     }
 
-    /** Shows [entry] on [target] unless it got its answer or the screen changed since it was in line. */
+    /**
+     * Shows [entry] on [target] unless it got its answer, its time is up or the screen changed
+     * since it was put in line. A question whose time ran out meanwhile ends with no answer.
+     */
     private fun showIfWaiting(
         target: SshQuestionScreen,
         entry: Entry,
@@ -409,9 +412,21 @@ class SshPromptBroker(
     ) {
         val waiting =
             lock.withLock {
-                val applies = shown === entry && entry.answer == null && screen === target
-                if (applies) entry.onScreen = true
-                applies
+                when {
+                    shown !== entry || entry.answer != null || screen !== target -> {
+                        false
+                    }
+
+                    isPastDeadline(entry) -> {
+                        finishLocked(entry, Answer.None)
+                        false
+                    }
+
+                    else -> {
+                        entry.onScreen = true
+                        true
+                    }
+                }
             }
         if (!waiting) return
         try {

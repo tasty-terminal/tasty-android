@@ -323,6 +323,33 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun aQuestionWhoseTimeRanOutBeforeItsShowRunsIsNotShown() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        broker.timeout = Duration.ofSeconds(30)
+        val first = later { broker.password("a", "h") }
+        val firstHandle = screen.nextStarted()
+        val answered = later { firstHandle.answer("1".toCharArray()) }
+        awaitState { broker.shownQuestion == null }
+        broker.timeout = Duration.ofSeconds(10)
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
+        // The second is picked to be shown and waits behind the first show; its time runs out there.
+        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        release.countDown()
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        answered.get(WAIT_S, TimeUnit.SECONDS)
+        val a = SshQuestion.Password("a", "h")
+        assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
+        assertTrue(screen.started.isEmpty())
+        open.countDown()
+    }
+
+    @Test
     fun aQuestionWithdrawnBeforeItsShowRunsIsNeverShown() {
         val release = CountDownLatch(1)
         val screen = SlowScreen(release)
