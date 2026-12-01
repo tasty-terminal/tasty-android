@@ -361,14 +361,37 @@ class AppSignalHubTest {
     }
 
     @Test
-    fun theSameNetworkBackWithinTheGraceClosesNothing() {
+    fun theSameNetworkBackWithinTheGraceClosesNothingAndSaysItReturned() {
         started()
         source.network(null)
         scheduler.runReady()
         source.network(1)
         scheduler.runReady()
         scheduler.advance(Duration.ofSeconds(10))
-        assertEquals(listOf("notify NetworkMissing"), log)
+        assertEquals(listOf("notify NetworkMissing", "notify CanReopen(reason=NetworkReturned)"), log)
+        // The same network reported again with no loss says nothing.
+        source.network(1)
+        scheduler.runReady()
+        assertEquals(2, log.size)
+    }
+
+    @Test
+    fun aSettleWithNoNetworkSaysNothing() {
+        started()
+        source.network(2)
+        scheduler.runReady()
+        // The new network is lost just before it settled.
+        scheduler.advance(AppSignalHub.SETTLE.minusMillis(500))
+        source.network(null)
+        scheduler.runReady()
+        scheduler.advance(Duration.ofMillis(600))
+        assertTrue(log.none { it.contains("NetworkSettled") })
+        scheduler.advance(AppSignalHub.GRACE)
+        assertEquals(listOf("cancelAll NetworkLost", "closeAll NetworkLost"), log.takeLast(2))
+        source.network(3)
+        scheduler.runReady()
+        assertEquals("notify CanReopen(reason=NetworkAppeared)", log.last())
+        assertTrue(log.none { it.contains("NetworkSettled") })
     }
 
     @Test

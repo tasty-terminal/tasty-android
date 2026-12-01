@@ -47,12 +47,14 @@ import java.util.concurrent.TimeUnit
  *   58 ms (API 29) apart, so a grace of [GRACE] lets such a switch count as one change. When the
  *   grace ends with no network, every attempt stops and every handle closes for
  *   [CloseReason.NetworkLost]; when another network comes within it, that is a change; when the
- *   same network comes back, nothing is closed.
+ *   same network comes back, nothing is closed and every owner hears [SshNotice.CanReopen] with
+ *   [ReopenReason.NetworkReturned].
  * - When the network changes to another one, every attempt stops and every handle closes at once
  *   for [CloseReason.NetworkChanged]: an open socket may or may not survive the change, and the
  *   library is not told about it. The owners hear [SshNotice.CanReopen] with
- *   [ReopenReason.NetworkSettled] once no other change followed for [settle]. Turning flight mode
- *   off reported cellular, then Wi-Fi 2.968 s and 4.396 s later, so [SETTLE] waits longer than both.
+ *   [ReopenReason.NetworkSettled] once no other change followed for [settle], unless the network
+ *   is gone by then (a loss tells its own end). Turning flight mode off reported cellular, then
+ *   Wi-Fi 2.968 s and 4.396 s later, so [SETTLE] waits longer than both.
  *
  * Starting: [start] runs in `Application.onCreate`. When the signals cannot start, the hub keeps the
  * cause's name ([startFailure]) and tells the connections that the signals are missing, so no
@@ -180,7 +182,10 @@ class AppSignalHub internal constructor(
 
             handle == appliedNetwork -> {
                 // The same network came back within the grace: nothing was closed.
-                endGrace()
+                if (graceEnd != null) {
+                    endGrace()
+                    connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkReturned))
+                }
             }
 
             appliedNetwork == null -> {
@@ -219,6 +224,8 @@ class AppSignalHub internal constructor(
 
     private fun settled() {
         settleEnd = null
+        // A loss under way tells its own end: the same network back, or the close after the grace.
+        if (graceEnd != null || signals.currentNetwork() == null) return
         connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkSettled))
     }
 

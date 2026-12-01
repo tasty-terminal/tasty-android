@@ -52,6 +52,9 @@ enum class ReopenReason {
 
     /** The default network changed, and no other change followed within the settle time. */
     NetworkSettled,
+
+    /** The same default network came back within the grace time after [SshNotice.NetworkMissing]. */
+    NetworkReturned,
 }
 
 /** A cancel handle of one open, as [SshOpenBackend] makes it. */
