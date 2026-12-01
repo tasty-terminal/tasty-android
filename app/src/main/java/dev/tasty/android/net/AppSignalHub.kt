@@ -105,6 +105,9 @@ class AppSignalHub internal constructor(
     // Touched on the scheduler's thread only.
     private var appliedBackground = 0L
     private var appliedForeground = false
+
+    // The side the hub applied last; before any, the background the followers start in.
+    private var appliedSide: AppEvent = AppEvent.Background(0)
     private var networkKnown = false
     private var appliedNetwork: Long? = null
     private var graceEnd: (() -> Unit)? = null
@@ -171,6 +174,12 @@ class AppSignalHub internal constructor(
 
     private fun post() = scheduler.execute(::applyNow)
 
+    /**
+     * Runs [task] on the hub's thread with the side the hub applied last, so a switch the hub
+     * applies later comes after it; a test that set a follower's side puts it back with this.
+     */
+    internal fun withAppliedSide(task: (AppEvent) -> Unit) = scheduler.execute { task(appliedSide) }
+
     /** Applies the side, then the network, as the source reports them now. */
     private fun applyNow() {
         val side = signals.current()
@@ -189,6 +198,7 @@ class AppSignalHub internal constructor(
     }
 
     private fun background(event: AppEvent.Background) {
+        appliedSide = event
         val concerned = connections.beginCleanup()
         followers.forEach { it(event) }
         val stopped = connections.cancelAll(StopReason.Background)
@@ -198,6 +208,7 @@ class AppSignalHub internal constructor(
     }
 
     private fun foreground(event: AppEvent.Foreground) {
+        appliedSide = event
         followers.forEach { it(event) }
         connections.admit()
         // Read before the notice: when false, an owner may still have met the missing signals.

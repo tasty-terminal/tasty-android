@@ -606,6 +606,24 @@ class AppSignalHubTest {
     }
 
     @Test
+    fun theSideTheHubAppliedIsGivenOnItsThread() {
+        val seen = mutableListOf<AppEvent>()
+        hub.withAppliedSide { seen += it }
+        scheduler.runReady()
+        // Before any apply: the background the followers start in.
+        assertEquals(listOf<AppEvent>(AppEvent.Background(0)), seen)
+        started()
+        hub.withAppliedSide { seen += it }
+        assertEquals(1, seen.size)
+        scheduler.runReady()
+        assertEquals(AppEvent.Foreground(1), seen.last())
+        source.switchTo(foreground = false)
+        hub.withAppliedSide { seen += it }
+        scheduler.runReady()
+        assertEquals(AppEvent.Background(2), seen.last())
+    }
+
+    @Test
     fun anEventWhoseApplyWasRefusedLeavesTheCollectorCollecting() {
         source.network(1, send = false)
         // The foreground the start replays is the first task handed to the hub's thread, and the
