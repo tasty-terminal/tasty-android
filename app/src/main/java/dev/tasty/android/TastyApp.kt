@@ -10,6 +10,7 @@ import dev.tasty.android.net.AppSignals
 import dev.tasty.android.net.LocalNetworkGate
 import dev.tasty.android.net.NetEvents
 import dev.tasty.android.net.NetworkEntry
+import dev.tasty.android.net.NetworkSignalSource
 import dev.tasty.android.net.SshConnections
 import dev.tasty.android.net.SshOpenBackendNet
 import dev.tasty.android.net.SshPromptBroker
@@ -41,7 +42,13 @@ class TastyApp : Application() {
 class AppNet private constructor(
     context: Context,
 ) {
-    private val signals = AppSignals.forApp(context)
+    private val appSignals = AppSignals.forApp(context)
+
+    /**
+     * The app signals of this process, to read only: the side, the default network and their
+     * events. The hub starts them; a reader cannot start or stop them.
+     */
+    val signals: NetworkSignalSource = object : NetworkSignalSource by appSignals {}
 
     /** Answers the questions of SSH connections. */
     val prompts = SshPromptBroker()
@@ -53,7 +60,7 @@ class AppNet private constructor(
     val connections = SshConnections(SshOpenBackendNet(context), prompts, gate)
 
     /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
-    val hub = AppSignalHub(signals, prompts, gate, connections)
+    val hub = AppSignalHub(appSignals, prompts, gate, connections)
 
     /** The event pump of the app's entry; null until the entry is open. */
     @Volatile var events: NetEvents? = null

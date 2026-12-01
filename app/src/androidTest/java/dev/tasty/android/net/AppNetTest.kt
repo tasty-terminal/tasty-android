@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,5 +25,14 @@ class AppNetTest {
         assertSame(net.prompts, entry.prompts)
         assertSame(net.gate, entry.localNetworkCheck)
         assertSame(net, AppNet.of(context))
+    }
+
+    @Test
+    fun theSignalsAreTheProcessOnesAndReadOnly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val signals = AppNet.of(context).signals
+        assertSame(signals, AppNet.of(context).signals)
+        // Not the signals themselves: a reader cannot start or stop them.
+        assertFalse(signals is AppSignals)
     }
 }
