@@ -670,27 +670,7 @@ class SshConnections internal constructor(
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
         // The check before the hand-over.
-        val late =
-            lock.withLock {
-                val reason =
-                    entry.stop
-                        ?: StopReason.Background.takeIf { !foreground }
-                        ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
-                        ?: StopReason.RegistrationChanged.takeIf {
-                            backend.currentStamp(entry.profileId) !== registered.stamp
-                        }
-                if (reason == null) {
-                    attempts.remove(entry)
-                    handles += handle
-                    // Handed over: a cancel from now on must not reach the cancel handle, which an
-                    // open command still follows.
-                    entry.done = true
-                    null
-                } else {
-                    handle.markClosing(CloseReason.Late)
-                    reason
-                }
-            }
+        val late = handOver(entry, registered, handle)
         if (late == null) {
             onHandOver()
             return OpenResult.Opened(handle)
@@ -698,6 +678,33 @@ class SshConnections internal constructor(
         handle.releaseOnce()
         return OpenResult.Stopped(late)
     }
+
+    /** Hands [handle] over in the lock and returns null, or marks it late and returns why. */
+    private fun handOver(
+        entry: Entry,
+        registered: Registered,
+        handle: SshHandle,
+    ): StopReason? =
+        lock.withLock {
+            val reason =
+                entry.stop
+                    ?: StopReason.Background.takeIf { !foreground }
+                    ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
+                    ?: StopReason.RegistrationChanged.takeIf {
+                        backend.currentStamp(entry.profileId) !== registered.stamp
+                    }
+            if (reason == null) {
+                attempts.remove(entry)
+                handles += handle
+                // Handed over: a cancel from now on must not reach the cancel handle, which an
+                // open command still follows.
+                entry.done = true
+                null
+            } else {
+                handle.markClosing(CloseReason.Late)
+                reason
+            }
+        }
 
     /**
      * Why [entry] stops now: its own stop, or the background once a cleanup began (the cancel of
