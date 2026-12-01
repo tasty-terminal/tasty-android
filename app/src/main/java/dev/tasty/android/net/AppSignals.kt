@@ -178,6 +178,9 @@ class AppSignals internal constructor(
     // Guarded by lock: a callback whose release threw, so it may still be registered.
     private var leftover: ConnectivityManager.NetworkCallback? = null
 
+    // Guarded by lock: the network the latest start found.
+    private var startedOn: AppEvent.NetworkChanged? = null
+
     // Written under lock, before the event of its switch is sent; read without it.
     @Volatile
     private var side = AppSide.NotStarted
@@ -249,7 +252,8 @@ class AppSignals internal constructor(
                 throw e
             }
             // The callback's own first report waits for this lock, so the network is still unknown here.
-            startNetwork()?.let {
+            startedOn = startNetwork()
+            startedOn?.let {
                 network = it
                 flow.tryEmit(it)
             }
@@ -260,6 +264,12 @@ class AppSignals internal constructor(
             }
         }
     }
+
+    /**
+     * The network the latest [start] found and sent, or null when it found none; a later change
+     * does not move it, so the hub can tell a change right after the start from the start.
+     */
+    internal fun networkAtStart(): AppEvent.NetworkChanged? = synchronized(lock) { startedOn }
 
     /** The default network the system reports now; null when there is none or it cannot be read. */
     private fun startNetwork(): AppEvent.NetworkChanged? =

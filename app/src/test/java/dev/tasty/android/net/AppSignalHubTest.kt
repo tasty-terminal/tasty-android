@@ -173,6 +173,7 @@ class AppSignalHubTest {
                     throw IllegalStateException("over the limit of network requests")
                 }
                 onStart()
+                source.network?.handle
             },
             listOf({ event -> log += "broker $event" }, { event -> log += "gate $event" }),
             connections,
@@ -210,8 +211,8 @@ class AppSignalHubTest {
         source.network(1, send = false)
         hub.start()
         assertEquals(1, source.flow.subscriptionCount.value)
-        // One apply for the event sent inside start, one after start.
-        assertEquals(2, scheduler.ready.size)
+        // One apply for the event sent inside start, the start network, and one apply after start.
+        assertEquals(3, scheduler.ready.size)
         scheduler.runReady()
         assertEquals(
             listOf(
@@ -332,7 +333,10 @@ class AppSignalHubTest {
             val slow =
                 AppSignalHub(
                     source,
-                    { onStart() },
+                    {
+                        onStart()
+                        source.network?.handle
+                    },
                     emptyList(),
                     connections,
                     scheduler,
@@ -501,5 +505,24 @@ class AppSignalHubTest {
         source.switchTo(foreground = false)
         scheduler.runReady()
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
+    }
+
+    @Test
+    fun aFirstNetworkRightAfterAStartWithNoneIsNew() {
+        source.network(null, send = false)
+        assertTrue(hub.start())
+        // The network appears after start returned, before the hub ran anything.
+        source.network(5, send = false)
+        scheduler.runReady()
+        assertTrue(log.contains("notify CanReopen(reason=NetworkAppeared)"))
+    }
+
+    @Test
+    fun aChangeRightAfterTheStartIsAChange() {
+        source.network(1, send = false)
+        assertTrue(hub.start())
+        source.network(2, send = false)
+        scheduler.runReady()
+        assertTrue(log.contains("closeAll NetworkChanged"))
     }
 }

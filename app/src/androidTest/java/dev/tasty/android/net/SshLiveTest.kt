@@ -103,7 +103,10 @@ class SshLiveTest {
         private val hub =
             AppSignalHub(
                 signals,
-                signals::start,
+                {
+                    signals.start()
+                    signals.networkAtStart()?.handle
+                },
                 listOf(prompts::follow, gate::follow),
                 HubConnections.of(connections),
                 HubScheduler.thread(),

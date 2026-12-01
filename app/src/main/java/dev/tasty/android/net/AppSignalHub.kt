@@ -34,9 +34,10 @@ import java.util.concurrent.TimeUnit
  * `AppSignalHubTest` checks it.
  *
  * The network (the times come from measurements on the API 29 and 37 emulators):
- * - At the start the first network the source reports is the one the app starts on. With none, the
- *   first network that appears later is new: nothing is closed, and every owner hears
- *   [SshNotice.CanReopen] with [ReopenReason.NetworkAppeared].
+ * - The network the signals found when they started is the one the app starts on, also when
+ *   another one is reported before the hub ran anything. With none, the first network that appears
+ *   later is new: nothing is closed, and every owner hears [SshNotice.CanReopen] with
+ *   [ReopenReason.NetworkAppeared].
  * - When the network is lost, every owner hears [SshNotice.NetworkMissing] and the handles stay for
  *   [grace]. Turning Wi-Fi off reported the loss and the next network (cellular) 39 ms (API 37) and
  *   58 ms (API 29) apart, so a grace of [GRACE] lets such a switch count as one change. When the
@@ -58,7 +59,8 @@ import java.util.concurrent.TimeUnit
  */
 class AppSignalHub internal constructor(
     private val signals: NetworkSignalSource,
-    private val startSignals: () -> Unit,
+    // Starts the signals and returns the handle of the network they started on (null: none).
+    private val startSignals: () -> Long?,
     private val followers: List<(AppEvent) -> Unit>,
     private val connections: HubConnections,
     private val scheduler: HubScheduler,
@@ -73,7 +75,10 @@ class AppSignalHub internal constructor(
         connections: SshConnections,
     ) : this(
         signals,
-        signals::start,
+        {
+            signals.start()
+            signals.networkAtStart()?.handle
+        },
         listOf(prompts::follow, gate::follow),
         HubConnections.of(connections),
         HubScheduler.thread(),
@@ -112,10 +117,12 @@ class AppSignalHub internal constructor(
             scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { post() } }
         }
         return try {
-            startSignals()
+            val first = startSignals()
             started = true
             startFailure = null
             connections.signalsMissing(false)
+            // Taken here, not from the first apply: a change right after the start is a change.
+            scheduler.execute { knowStart(first) }
             post()
             true
         } catch (e: Throwable) {
@@ -163,12 +170,17 @@ class AppSignalHub internal constructor(
         connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
     }
 
+    /** The signals started on the network [first]; what differs now is applied as a change. */
+    private fun knowStart(first: Long?) {
+        if (networkKnown) return
+        networkKnown = true
+        appliedNetwork = first
+        network(signals.currentNetwork()?.handle)
+    }
+
     private fun network(handle: Long?) {
-        if (!networkKnown) {
-            networkKnown = true
-            appliedNetwork = handle
-            return
-        }
+        // An apply before the start network is known leaves the network to knowStart.
+        if (!networkKnown) return
         when {
             handle == null && appliedNetwork != null -> {
                 if (graceEnd == null) {
