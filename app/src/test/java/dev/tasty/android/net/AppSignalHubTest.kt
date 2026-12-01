@@ -457,4 +457,19 @@ class AppSignalHubTest {
         scheduler.advance(Duration.ofMillis(1))
         assertEquals(1, log.count { it.contains("NetworkSettled") })
     }
+
+    @Test
+    fun theSameNetworkBackBeforeItsEventStillSaysItReturnedWhenTheGraceEndsFirst() {
+        started()
+        source.network(null)
+        scheduler.runReady()
+        // The source has the network back, but its event has not reached the hub when the grace ends.
+        source.network(1, send = false)
+        scheduler.advance(AppSignalHub.GRACE)
+        assertEquals(listOf("notify NetworkMissing", "notify CanReopen(reason=NetworkReturned)"), log)
+        // The late event changes nothing.
+        source.flow.tryEmit(AppEvent.NetworkChanged(1, NetworkKind.Wifi))
+        scheduler.runReady()
+        assertEquals(2, log.size)
+    }
 }

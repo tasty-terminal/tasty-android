@@ -96,6 +96,10 @@ class AppSignalHub internal constructor(
     private var networkKnown = false
     private var appliedNetwork: Long? = null
     private var graceEnd: (() -> Unit)? = null
+
+    // True from the NetworkMissing notice until the loss has its end told: the same network back, a
+    // change, or the close after the grace. Kept apart from graceEnd, whose timer may end first.
+    private var missingTold = false
     private var settleEnd: (() -> Unit)? = null
 
     /** Starts the signals once; true when they run. */
@@ -168,6 +172,7 @@ class AppSignalHub internal constructor(
         when {
             handle == null && appliedNetwork != null -> {
                 if (graceEnd == null) {
+                    missingTold = true
                     connections.notifyOwners(SshNotice.NetworkMissing)
                     graceEnd = scheduler.schedule(grace) { graceEnded() }
                 }
@@ -177,20 +182,23 @@ class AppSignalHub internal constructor(
 
             handle == appliedNetwork -> {
                 // The same network came back within the grace: nothing was closed.
-                if (graceEnd != null) {
+                if (missingTold) {
                     endGrace()
+                    missingTold = false
                     connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkReturned))
                 }
             }
 
             appliedNetwork == null -> {
                 endGrace()
+                missingTold = false
                 appliedNetwork = handle
                 connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkAppeared))
             }
 
             else -> {
                 endGrace()
+                missingTold = false
                 appliedNetwork = handle
                 closeEverything(StopReason.NetworkChanged, CloseReason.NetworkChanged)
                 settleEnd?.invoke()
@@ -207,11 +215,13 @@ class AppSignalHub internal constructor(
     private fun graceEnded() {
         graceEnd = null
         if (signals.currentNetwork() != null) {
-            // A network came, and its event is on its way; that apply decides.
+            // A network came, and its event may still be on its way: the apply decides, and the
+            // same network back still tells NetworkReturned (missingTold).
             post()
             return
         }
         appliedNetwork = null
+        missingTold = false
         settleEnd?.invoke()
         settleEnd = null
         closeEverything(StopReason.NetworkLost, CloseReason.NetworkLost)
