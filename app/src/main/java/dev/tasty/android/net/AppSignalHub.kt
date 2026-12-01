@@ -105,6 +105,10 @@ class AppSignalHub internal constructor(
     private var missingTold = false
     private var settleEnd: (() -> Unit)? = null
 
+    // True when a settle found another network than the applied one and left it to an apply: an
+    // apply that finds the applied network back settles anew, as the change still has no end told.
+    private var settleOwed = false
+
     /** Starts the signals once; true when they run. */
     @MainThread
     fun start(): Boolean {
@@ -191,17 +195,23 @@ class AppSignalHub internal constructor(
             handle == null -> {}
 
             handle == appliedNetwork -> {
-                // The same network came back within the grace: nothing was closed.
                 if (missingTold) {
+                    // The same network came back within the grace: nothing was closed.
                     endGrace()
                     missingTold = false
+                    settleOwed = false
                     connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkReturned))
+                } else if (settleOwed) {
+                    settleOwed = false
+                    settleEnd?.invoke()
+                    settleEnd = scheduler.schedule(settle) { settled() }
                 }
             }
 
             appliedNetwork == null -> {
                 endGrace()
                 missingTold = false
+                settleOwed = false
                 appliedNetwork = handle
                 connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkAppeared))
             }
@@ -209,6 +219,7 @@ class AppSignalHub internal constructor(
             else -> {
                 endGrace()
                 missingTold = false
+                settleOwed = false
                 appliedNetwork = handle
                 closeEverything(StopReason.NetworkChanged, CloseReason.NetworkChanged)
                 settleEnd?.invoke()
@@ -232,6 +243,7 @@ class AppSignalHub internal constructor(
         }
         appliedNetwork = null
         missingTold = false
+        settleOwed = false
         settleEnd?.invoke()
         settleEnd = null
         closeEverything(StopReason.NetworkLost, CloseReason.NetworkLost)
@@ -243,7 +255,9 @@ class AppSignalHub internal constructor(
         if (graceEnd != null) return
         val now = signals.currentNetwork() ?: return
         if (now.handle != appliedNetwork) {
-            // Another change came, and its event may still be on its way: that apply settles anew.
+            // Another change came, and its event may still be on its way: that apply settles anew,
+            // also when the applied network is back by then.
+            settleOwed = true
             post()
             return
         }

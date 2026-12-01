@@ -36,7 +36,16 @@ class AppSignalHubTest {
 
         override fun current(): AppSide = side
 
-        override fun currentNetwork(): AppEvent.NetworkChanged? = network
+        /** Runs once, right after the next query of the network. */
+        @Volatile var afterQuery: (() -> Unit)? = null
+
+        override fun currentNetwork(): AppEvent.NetworkChanged? =
+            network.also {
+                afterQuery?.let {
+                    afterQuery = null
+                    it()
+                }
+            }
 
         /** A switch as the real source makes it: the side first, then its event. */
         fun switchTo(
@@ -524,5 +533,22 @@ class AppSignalHubTest {
         source.network(2, send = false)
         scheduler.runReady()
         assertTrue(log.contains("closeAll NetworkChanged"))
+    }
+
+    @Test
+    fun theAppliedNetworkBackRightAfterTheSettleSawAnotherStillSettles() {
+        started()
+        source.network(2)
+        scheduler.runReady()
+        scheduler.advance(AppSignalHub.SETTLE.minusMillis(1))
+        // When the settle ends the source is on a third network; right after that query it is back
+        // on the applied one, and neither switch sent an event.
+        source.network(3, send = false)
+        source.afterQuery = { source.network(2, send = false) }
+        scheduler.advance(Duration.ofMillis(1))
+        assertTrue(log.none { it.contains("NetworkSettled") })
+        assertEquals(1, log.count { it == "closeAll NetworkChanged" })
+        scheduler.advance(AppSignalHub.SETTLE)
+        assertEquals(1, log.count { it.contains("NetworkSettled") })
     }
 }
