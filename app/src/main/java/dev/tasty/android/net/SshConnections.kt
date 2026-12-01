@@ -417,12 +417,18 @@ class SshConnections internal constructor(
 
         /**
          * Cancels the attempt that holds the turn, when it is still [ahead] (the one this attempt's
-         * status showed) and this attempt has not ended. A stale [ahead] cancels nothing.
+         * status showed) and this attempt has neither ended nor been stopped. A stale [ahead]
+         * cancels nothing.
          */
         fun cancelAhead(ahead: AttemptInfo) =
             lock.withLock {
                 val running = turn
-                if (!entry.done && running != null && running !== entry && running.number == ahead.number) {
+                if (!entry.done &&
+                    entry.stop == null &&
+                    running != null &&
+                    running !== entry &&
+                    running.number == ahead.number
+                ) {
                     cancelLocked(running, StopReason.UserCancel)
                 }
             }

@@ -218,7 +218,13 @@ class SshConnectionsTest {
             return Registered(alias, stamp, emptyList())
         }
 
-        override fun currentStamp(profileId: String): RegistrationStamp? = synchronized(stamps) { stamps[profileId] }
+        /** Runs inside currentStamp, which the connections call in their lock. */
+        @Volatile var onCurrentStamp: () -> Unit = {}
+
+        override fun currentStamp(profileId: String): RegistrationStamp? {
+            onCurrentStamp()
+            return synchronized(stamps) { stamps[profileId] }
+        }
 
         override fun forget(profileId: String): Boolean {
             log += "forget $profileId"
@@ -964,10 +970,19 @@ class SshConnectionsTest {
         val opening = run(first)
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         val second = connections.openSftp(other, "p2")
-        val behind = run(second)
-        waitFor { second.status.value == AttemptStatus.Waiting(first.info) }
+        val behindResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
+        val awaiting = CountDownLatch(1)
+        val waiter =
+            Thread {
+                awaiting.countDown()
+                behindResult.put(second.await())
+            }.apply { start() }
+        // Its thread runs the await and waits there, not only its status from the admission.
+        assertTrue(awaiting.await(5, TimeUnit.SECONDS))
+        assertTrue(waiter.parks())
+        assertEquals(AttemptStatus.Waiting(first.info), second.status.value)
         second.cancel()
-        assertEquals(StopReason.UserCancel, behind.result().stop())
+        assertEquals(StopReason.UserCancel, checkNotNull(behindResult.poll(5, TimeUnit.SECONDS)).stop())
         assertSame(AttemptStatus.Running, first.status.value)
         backend.onOpen = { _, _ -> }
         release.countDown()
@@ -1565,5 +1580,44 @@ class SshConnectionsTest {
         connections.notifyOwners(SshNotice.NetworkMissing)
         assertEquals(listOf<SshNotice>(SshNotice.NetworkMissing), second.heard)
         assertEquals(emptyList<SshNotice>(), first.heard)
+    }
+
+    @Test
+    fun aStoppedAttemptWhoseThreadHasNotEndedCancelsNothingAhead() {
+        val inEnsure = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.onEnsure = { profile, _ ->
+            if (profile.id == "p1") {
+                inEnsure.countDown()
+                check(go.await(5, TimeUnit.SECONDS))
+            }
+            profile.alias
+        }
+        val first = connections.openSftp(owner, "p1")
+        val opening = run(first)
+        assertTrue(inEnsure.await(5, TimeUnit.SECONDS))
+        val behind = connections.openSftp(other, "p2")
+        val behindResult = LinkedBlockingQueue<OpenResult<SftpHandle>>()
+        val awaiting = CountDownLatch(1)
+        val waiter =
+            Thread {
+                awaiting.countDown()
+                behindResult.put(behind.await())
+            }.apply { start() }
+        assertTrue(awaiting.await(5, TimeUnit.SECONDS))
+        assertTrue(waiter.parks())
+        // In the connections' lock, so the waiting thread cannot end between the two calls.
+        var once = true
+        backend.onCurrentStamp = {
+            if (once) {
+                once = false
+                behind.cancel()
+                behind.cancelAhead(first.info)
+            }
+        }
+        go.countDown()
+        opening.result().opened()
+        assertEquals(0, backend.tokens[0].cancels.get())
+        assertEquals(StopReason.UserCancel, checkNotNull(behindResult.poll(5, TimeUnit.SECONDS)).stop())
     }
 }
