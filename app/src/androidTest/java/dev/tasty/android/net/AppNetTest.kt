@@ -1,14 +1,19 @@
 package dev.tasty.android.net
 
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
+import dev.tasty.android.MainActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 
 /** The network objects of the app process and the app's entry. */
 @RunWith(AndroidJUnit4::class)
@@ -42,5 +47,28 @@ class AppNetTest {
         val entry = runBlocking { NetworkEntry.forApp(context) }
         // The pump of the process reads the app's entry, not one of its own.
         assertSame(entry.net, AppNet.of(context).events?.net)
+    }
+
+    @Test
+    fun theReadOnlySignalsAreTheOnesTheHubStarted() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val signals = AppNet.of(context).signals
+        val before = signals.current()
+        // Only the hub starts signals in this process: signals that nobody started see no switch.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertTrue(waitFor { signals.current().foreground && signals.current().transition > before.transition })
+            val inFront = signals.current()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            assertTrue(waitFor { signals.current().backgroundTransition > inFront.transition })
+        }
+    }
+
+    private fun waitFor(condition: () -> Boolean): Boolean {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!condition()) {
+            if (System.nanoTime() > end) return false
+            Thread.sleep(50)
+        }
+        return true
     }
 }
