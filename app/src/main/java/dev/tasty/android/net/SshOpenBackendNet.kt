@@ -22,9 +22,9 @@ import java.time.Duration
  * and profile store, and the library's SSH calls. It holds no rule of its own; the rules are in
  * [SshConnections], which is the only caller.
  *
- * The entry is taken on the first [prepare] (the thread of an attempt, never the UI thread); tests
- * give an entry of their own. Until then there is no registration, so [currentStamp] is null and
- * [forget] has nothing to remove.
+ * The entry is taken on the first call that needs it ([prepare], or [inspect] before any attempt),
+ * on that call's worker thread, never the UI thread; tests give an entry of their own. Until then
+ * there is no registration, so [currentStamp] is null and [forget] has nothing to remove.
  */
 class SshOpenBackendNet internal constructor(
     private val openEntry: () -> NetworkEntry,
