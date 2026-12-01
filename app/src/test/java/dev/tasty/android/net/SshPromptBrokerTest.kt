@@ -360,7 +360,7 @@ class SshPromptBrokerTest {
         screen.nextStarted().answer("1".toCharArray())
         assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
         // The second comes in and is picked; its thread hands its show over behind the first's hide
-        // and calls the screen itself for nothing.
+        // and does not call the screen itself.
         val second = later { broker.password("b", "h") }
         awaitState { broker.shownQuestion == b }
         assertEquals(listOf("show $a"), screen.events.toList())
