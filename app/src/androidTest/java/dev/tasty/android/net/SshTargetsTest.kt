@@ -229,6 +229,30 @@ class SshTargetsTest {
     }
 
     @Test
+    fun anAliasChangedWhileTheKeyNamesAreReadIsNotRegistered() {
+        keys.make("k", "k")
+        val stored = profiles.add("me@box", listOf("k"))
+        // The caller's copy reads box when its alias is checked and me@box, the stored alias,
+        // from the first read of its key names on.
+        lateinit var caller: SshProfile
+        val names =
+            object : AbstractList<String>() {
+                override val size = 1
+
+                override fun get(index: Int): String {
+                    caller.alias = "me@box"
+                    return "k"
+                }
+            }
+        caller = stored.copy(alias = "box", keyNames = names)
+        val refused = failure { targets.ensure(caller) }
+        assertEquals(SshTargetException.Kind.AliasNotDestination, refused.kind)
+        assertEquals("me@box", refused.subject)
+        assertEquals(emptyMap<String, Any>(), registered())
+        maker.checkClosed()
+    }
+
+    @Test
     fun aLockedKeyKeepsTheOldRegistrationUntilItsPassphraseOpensIt() {
         val plain = keys.make("k", "plain").publicLine!!
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
