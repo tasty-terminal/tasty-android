@@ -189,14 +189,13 @@ class SshTargets internal constructor(
     }
 
     /**
-     * Removes the registration of the profile [profileId]; true when there was one. The caller that
-     * removes a stored profile calls it after the removal.
+     * Removes the registration of the profile [profileId]; true when the library still had it. The
+     * caller that removes a stored profile calls it after the removal.
      */
     fun forget(profileId: String): Boolean =
         vault.withChangeLock {
             val stamp = registered.remove(profileId) ?: return@withChangeLock false
             removeUnused(stamp.alias)
-            true
         }
 
     /** Registers [keys] for [profile] in the change lock; the caller closes its handles after. */
@@ -240,10 +239,12 @@ class SshTargets internal constructor(
 
     private fun isInLibrary(alias: String) = net.sshTargets().any { it.alias == alias }
 
-    /** Removes the library's target [alias] unless a registration uses it; in the change lock. */
-    private fun removeUnused(alias: String) {
-        if (registered.values.none { it.alias == alias }) net.removeSshTarget(alias)
-    }
+    /**
+     * Removes the library's target [alias] unless a registration uses it; in the change lock. True
+     * when the library had it and it was removed.
+     */
+    private fun removeUnused(alias: String): Boolean =
+        registered.values.none { it.alias == alias } && net.removeSshTarget(alias)
 
     private fun stampOf(profile: SshProfile) =
         Stamp(

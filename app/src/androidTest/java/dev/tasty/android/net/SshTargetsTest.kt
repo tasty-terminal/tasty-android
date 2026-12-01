@@ -357,6 +357,18 @@ class SshTargetsTest {
     }
 
     @Test
+    fun forgettingATargetTheLibraryNoLongerHasIsFalse() {
+        val profile = profiles.add("box")
+        targets.ensure(profile)
+        entry.net.shutdown()
+        assertTrue(!targets.forget(profile.id))
+        // Registered again, it is forgotten with true.
+        targets.ensure(profile)
+        assertTrue(targets.forget(profile.id))
+        assertEquals(emptyMap<String, Any>(), registered())
+    }
+
+    @Test
     fun anEnsureThatRunsWhileTheObjectClosesRegistersNothing() {
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
         val profile = profiles.add("box", listOf("locked"))
