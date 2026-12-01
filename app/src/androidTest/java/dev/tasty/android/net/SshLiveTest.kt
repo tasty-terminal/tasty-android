@@ -72,17 +72,6 @@ class SshLiveTest {
         assumeTrue("no SSH server given", host != null && port != null && user != null && knownHosts != null)
     }
 
-    /**
-     * One call of the local network check as the library made it, without the host, the address
-     * or the user: only whether they were given, so a log of it carries no value of the run.
-     */
-    private data class Check(
-        val addrGiven: Boolean,
-        val thread: String,
-        val looper: Boolean,
-        val userSet: Boolean,
-    )
-
     /** The device's permission, or a refusal the test makes while [refuse] holds. */
     private class TestPermission(
         private val real: LocalNetworkPermission,
@@ -243,7 +232,7 @@ class SshLiveTest {
 
     @Test
     fun aLocalNetworkCheckRunsOnTheFirstHop() {
-        val checks = CopyOnWriteArrayList<Check>()
+        val checks = CopyOnWriteArrayList<LiveText.Check>()
         val recording = { gate: LocalNetworkGate ->
             object : LocalNetworkCheck {
                 override fun allow(
@@ -251,8 +240,9 @@ class SshLiveTest {
                     addr: String?,
                 ): Boolean {
                     checks +=
-                        Check(
-                            addr != null,
+                        LiveText.check(
+                            host,
+                            addr,
                             Thread.currentThread().name,
                             Looper.myLooper() != null,
                             System.getenv().containsKey("USER"),
@@ -481,34 +471,9 @@ class SshLiveTest {
         return true
     }
 
-    /** The result's kind only; an [SftpResult.Ok] can hold a path the server sent. */
-    private fun kind(result: SftpResult<*>): String =
-        when (result) {
-            is SftpResult.Ok -> "Ok"
-            is SftpResult.Failed -> "Failed ${result.failure.javaClass.simpleName}"
-            is SftpResult.Closed -> "Closed ${result.reason}"
-        }
+    private fun kind(result: SftpResult<*>): String = LiveText.kind(result)
 
-    private fun describe(result: OpenResult<*>): String =
-        when (result) {
-            is OpenResult.Opened -> "opened"
-            is OpenResult.Stopped -> "stopped ${result.reason}"
-            is OpenResult.Failed -> "failed ${describe(result.failure)}"
-        }
-
-    /** The failure's class names only: a library message can carry what the server sent. */
-    private fun describe(failure: OpenFailure): String =
-        when (failure) {
-            is OpenFailure.Ssh -> "Ssh ${failure.cause.javaClass.simpleName}"
-            is OpenFailure.Sftp -> "Sftp ${failure.failure.javaClass.simpleName}"
-            is OpenFailure.Exec -> "Exec ${failure.failure.javaClass.simpleName}"
-            is OpenFailure.Setup -> "Setup ${failure.failure.javaClass.simpleName}"
-            is OpenFailure.Files -> "Files ${failure.failure.javaClass.simpleName}"
-            is OpenFailure.Target -> "Target ${failure.failure.kind}"
-            is OpenFailure.ProfileStore -> "ProfileStore ${failure.failure.javaClass.simpleName}"
-            OpenFailure.ProfileMissing -> "ProfileMissing"
-            OpenFailure.NoSignals -> "NoSignals"
-        }
+    private fun describe(result: OpenResult<*>): String = LiveText.describe(result)
 
     private companion object {
         const val TAG = "SshLive"
