@@ -104,7 +104,8 @@ class NetworkEntry private constructor(
          *   `net.request` to offer.
          * - There is no P2P path, so `openAttach` and `openRequest` (P2P only) fail with `NoPath`.
          *   The app is to connect over SSH (`openSshAttach`, `openSshRequest`, set up by
-         *   [sshSetup]); no app code opens such a connection yet.
+         *   [sshSetup]); it opens SSH sessions for its own reads through [SshConnections], and no
+         *   app code opens such a connection yet.
          *   Without P2P no `p2p.lock` is made in the key folder.
          */
         fun config(keyDir: File): TastyNetConfig =
@@ -120,9 +121,10 @@ class NetworkEntry private constructor(
          * The SSH setup of an entry with the SSH home [home] and the SSH folder [folder].
          *
          * - The SSH folder is the app's `ssh` folder under the no-backup files folder, read as
-         *   `~/.ssh`. The SSH home is an empty folder of its own under the same folder, so `~/` and
-         *   `%d` in the configuration do not lead to the app's key folders. It moves only the base of
-         *   those paths: absolute paths in the configuration are read as given.
+         *   `~/.ssh`. The SSH home is a folder of its own under the same folder, in which the app
+         *   puts no file, so `~/` and `%d` in the configuration do not lead to the app's key
+         *   folders. It moves only the base of those paths: absolute paths in the configuration are
+         *   read as given.
          * - The library adds no system configuration and no global known hosts file, so host keys
          *   come only from the user's known hosts list: `known_hosts` and `known_hosts2` in the SSH
          *   folder, or instead the files the configuration names in `UserKnownHostsFile`. The app sets
