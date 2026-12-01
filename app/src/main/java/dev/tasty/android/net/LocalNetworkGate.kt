@@ -1,0 +1,270 @@
+package dev.tasty.android.net
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.annotation.MainThread
+import uniffi.tasty_net.LocalNetworkCheck
+import uniffi.tasty_net.SettingEntry
+import java.time.Duration
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/** Whether the local network permission applies to this app on this device, and its state. */
+interface LocalNetworkPermission {
+    /** Whether connections to the local network need the permission here. */
+    fun required(): Boolean
+
+    /** Whether the app holds the permission now. */
+    fun granted(): Boolean
+}
+
+/**
+ * The local network permission `ACCESS_LOCAL_NETWORK` of Android 17 (API 37): it applies on a
+ * device of API 37 or later to an app whose target SDK is 37 or later (the SDK's own words, in the
+ * documentation of `NsdManager`). It came in API 37, so on an older device nothing is asked.
+ */
+class AndroidLocalNetworkPermission(
+    context: Context,
+) : LocalNetworkPermission {
+    private val context = context.applicationContext
+
+    override fun required(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.CINNAMON_BUN
+
+    override fun granted(): Boolean = context.checkSelfPermission(NAME) == PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        /** `Manifest.permission.ACCESS_LOCAL_NETWORK`, spelled out: the field came in API 37. */
+        const val NAME = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}
+
+/**
+ * Shows the system request for the local network permission. The activity that is in front
+ * implements it and [LocalNetworkGate.attach]es itself; the answer goes back through
+ * [LocalNetworkGate.onRequestResult] with the same generation. Called on the main thread.
+ */
+fun interface LocalNetworkRequester {
+    /**
+     * Starts the request of [generation]. It returns at once; throwing ends the waits of that
+     * request with no.
+     */
+    @MainThread
+    fun request(generation: Long)
+}
+
+/**
+ * The app's answer to the library's local network check ([LocalNetworkCheck]), for the whole
+ * process: one object, made by the app at start and given to every [NetworkEntry] of the app. It
+ * holds no [uniffi.tasty_net.TastyNet] and no entry.
+ *
+ * [allow]:
+ * - Any throwable is caught and taken as no.
+ * - When the permission does not apply ([LocalNetworkPermission.required]) or is held, yes,
+ *   without asking.
+ * - When the app is in the background ([follow]) or no requester is attached, no, without asking.
+ * - Otherwise it asks the requester and waits for the answer.
+ *
+ * Requests and generations: each request the gate starts takes the next generation number. A
+ * check that comes while a request is open joins it, so checks that come together are answered
+ * by one request with one answer. An answer ends only the waits of the generation it names; a
+ * late answer of an earlier generation is dropped (the permission state, which the next check
+ * reads from the system, is all it changes).
+ *
+ * A finite wait on the app's side: the library does not tell the app that a check stopped
+ * mattering, and a check holds one of its four places until it returns. So the gate ends the open
+ * request with no at whichever comes first: the end of the connection attempt that holds the turn
+ * ([endWaits], called by [SshConnections]), the background ([follow]), the requester going away
+ * ([detach]), or the app's own limit ([timeout], the library's `embedded.local_network_check_timeout`,
+ * [useSettings]). The check carries no attempt number, so a late check of an earlier attempt can
+ * join the request of a later one; its answer depends only on the permission, so it is the same.
+ *
+ * Whether the app can close the system's request window when it ends a wait is not known; the
+ * window may stay and its answer then comes as a late answer.
+ */
+class LocalNetworkGate internal constructor(
+    private val permission: LocalNetworkPermission,
+    private val mainThread: Executor,
+    private val clock: SshPromptBroker.Clock,
+) : LocalNetworkCheck {
+    constructor(permission: LocalNetworkPermission, mainThread: Executor) :
+        this(permission, mainThread, SshPromptBroker.Clock.SYSTEM)
+
+    /** One request to the requester and the checks that wait for its answer. */
+    private class Request(
+        val generation: Long,
+    ) {
+        /** The answer; null while it is open. In [lock]. */
+        var answer: Boolean? = null
+    }
+
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+
+    // Guarded by lock.
+    private var requester: LocalNetworkRequester? = null
+    private var background = true
+    private var open: Request? = null
+    private var generation = 0L
+
+    /** How long one check waits for an answer. */
+    @Volatile var timeout: Duration = DEFAULT_TIMEOUT
+
+    /** The generation of the latest request; for tests and logs. */
+    val latestGeneration: Long get() = lock.withLock { generation }
+
+    /** Takes [timeout] from the library's `embedded.local_network_check_timeout` row; keeps it when unreadable. */
+    fun useSettings(settings: List<SettingEntry>) {
+        settings
+            .firstOrNull { it.key == TIMEOUT_KEY }
+            ?.let { SshPromptBroker.parseDuration(it.value) }
+            ?.let { timeout = it }
+    }
+
+    override fun allow(
+        host: String,
+        addr: String?,
+    ): Boolean =
+        try {
+            decide()
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun decide(): Boolean {
+        if (!permission.required() || permission.granted()) return true
+        val deadline = clock.nanoTime() + timeout.toNanos()
+        var started: Request? = null
+        val request =
+            lock.withLock {
+                if (background || requester == null) return false
+                open ?: Request(++generation).also {
+                    open = it
+                    started = it
+                }
+            }
+        started?.let(::startRequest)
+        lock.withLock {
+            try {
+                while (request.answer == null) {
+                    val left = deadline - clock.nanoTime()
+                    if (left <= 0) return false
+                    changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+            return request.answer == true
+        }
+    }
+
+    /** Hands [request] to the requester on the main thread, unless it ended meanwhile. */
+    private fun startRequest(request: Request) {
+        try {
+            mainThread.execute {
+                val to = lock.withLock { requester.takeIf { open === request } }
+                if (to == null) {
+                    finish(request, false)
+                } else {
+                    try {
+                        to.request(request.generation)
+                    } catch (_: Throwable) {
+                        finish(request, false)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            finish(request, false)
+        }
+    }
+
+    /**
+     * The answer of the request [generation]: whether the permission was granted. Only the open
+     * request of that generation is ended; a late answer is dropped.
+     */
+    fun onRequestResult(
+        generation: Long,
+        granted: Boolean,
+    ) {
+        lock.withLock {
+            val request = open?.takeIf { it.generation == generation } ?: return
+            finish(request, granted)
+        }
+    }
+
+    /** Ends the open request with no; the connection attempt that holds the turn ended. */
+    fun endWaits() {
+        lock.withLock { open?.let { finish(it, false) } }
+    }
+
+    /** Takes requests from [requester], in place of the one attached before; the open request ends with no. */
+    @MainThread
+    fun attach(requester: LocalNetworkRequester) {
+        lock.withLock {
+            open?.let { finish(it, false) }
+            this.requester = requester
+        }
+    }
+
+    /** Detaches [requester] when it is the one attached; the open request ends with no. */
+    @MainThread
+    fun detach(requester: LocalNetworkRequester) {
+        lock.withLock {
+            if (this.requester !== requester) return
+            this.requester = null
+            open?.let { finish(it, false) }
+        }
+    }
+
+    /**
+     * Follows the app's side: in the background every check is no and the open request ends with
+     * no, until the foreground.
+     */
+    fun follow(event: AppEvent) {
+        when (event) {
+            is AppEvent.Background -> {
+                lock.withLock {
+                    background = true
+                    open?.let { finish(it, false) }
+                }
+            }
+
+            is AppEvent.Foreground -> {
+                lock.withLock { background = false }
+            }
+
+            is AppEvent.NetworkChanged, AppEvent.NetworkLost -> {}
+        }
+    }
+
+    /** Ends [request] with [answer] unless it has one. */
+    private fun finish(
+        request: Request,
+        answer: Boolean,
+    ) {
+        lock.withLock {
+            if (request.answer != null) return
+            request.answer = answer
+            if (open === request) open = null
+            changed.signalAll()
+        }
+    }
+
+    override fun toString(): String = "LocalNetworkGate"
+
+    companion object {
+        /** The library's default of `embedded.local_network_check_timeout`, used until [useSettings]. */
+        val DEFAULT_TIMEOUT: Duration = Duration.ofMinutes(5)
+
+        /** The library's setting of the check's wait. */
+        const val TIMEOUT_KEY = "embedded.local_network_check_timeout"
+
+        /** The waiting thread looks at the clock at least this often. */
+        private val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
+    }
+}
