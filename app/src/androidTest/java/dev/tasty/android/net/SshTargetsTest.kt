@@ -188,8 +188,9 @@ class SshTargetsTest {
         keys.make("k2", "k2")
         val names = mutableListOf("locked", "k")
         val profile = profiles.add("box", names)
-        // The caller's list names k2 while the keys are made and k again before they are compared.
-        maker.afterMake = { if (names[1] == "k2") names[1] = "k" }
+        // The caller's list names k2 while the keys are made and k again once the second handle is
+        // made, before the keys are compared.
+        maker.afterMake = { if (maker.made.size == 2) names[1] = "k" }
         targets.ensure(profile) {
             names[1] = "k2"
             "test passphrase".toCharArray()
