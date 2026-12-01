@@ -125,7 +125,7 @@ class SshLiveTest {
     private inner class Rig(
         closer: Closer,
         checkOf: (LocalNetworkGate) -> LocalNetworkCheck,
-        failAfterEntry: Boolean,
+        afterEntry: (NetworkEntry) -> Unit,
     ) {
         val dir = closer.add(File(context.cacheDir, "ssh-live-${System.nanoTime()}")) { it.deleteRecursively() }
         val vaultAlias =
@@ -138,7 +138,7 @@ class SshLiveTest {
         val entry = closer.add(NetworkEntry.open(File(dir, "keys"), prompts, checkOf(gate))) { it.close() }
 
         init {
-            if (failAfterEntry) throw IllegalStateException("the rig fails here for the test")
+            afterEntry(entry)
         }
 
         val vault = KeyVault(File(dir, "vault"), vaultAlias)
@@ -198,14 +198,14 @@ class SshLiveTest {
      */
     private fun <T> rig(
         check: (LocalNetworkGate) -> LocalNetworkCheck = { it },
-        failAfterEntry: Boolean = false,
+        afterEntry: (NetworkEntry) -> Unit = {},
         test: (Rig) -> T,
     ): T {
         val appKeyBefore = keyStore().containsAlias(KeyVault.APP_ALIAS)
         val closer = Closer()
         var made: Rig? = null
         try {
-            made = Rig(closer, check, failAfterEntry)
+            made = Rig(closer, check, afterEntry)
             return test(made)
         } finally {
             closer.closeAll()
@@ -433,10 +433,19 @@ class SshLiveTest {
                 .toSet()
         }
         val before = dirs()
-        val thrown = runCatching { rig(failAfterEntry = true) { } }.exceptionOrNull()
+        var made: NetworkEntry? = null
+        val thrown =
+            runCatching {
+                rig(afterEntry = {
+                    made = it
+                    throw IllegalStateException("the rig fails here for the test")
+                }) { }
+            }.exceptionOrNull()
         assertEquals("the rig fails here for the test", thrown?.message)
-        // Its folder is gone: the entry over it was closed and the folder removed.
+        // Its folder is gone, and the entry it made was closed: its library object is freed.
         assertEquals(before, dirs())
+        val entry = checkNotNull(made)
+        assertTrue(runCatching { entry.net.settings() }.exceptionOrNull() is IllegalStateException)
     }
 
     private class Opened(
