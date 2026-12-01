@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -543,16 +544,38 @@ class AppSignalsTest {
         override fun removeObserver(observer: LifecycleObserver) = Unit
     }
 
-    /** Refuses the first release before it releases anything, then passes the calls on. */
+    /**
+     * Refuses the first release before it releases anything, then passes the calls on. It
+     * registers a stand-in for each callback that passes the system's calls on to it and records
+     * which callback a system call reached.
+     */
     private class FailingFirstReleaseSource(
         private val real: DefaultNetworkSource,
         private var refusals: Int = 1,
     ) : DefaultNetworkSource {
         val attempts = mutableListOf<ConnectivityManager.NetworkCallback>()
         val released = mutableListOf<ConnectivityManager.NetworkCallback>()
+        val reached = LinkedBlockingQueue<ConnectivityManager.NetworkCallback>()
+        private val standIns = HashMap<ConnectivityManager.NetworkCallback, ConnectivityManager.NetworkCallback>()
 
         override fun register(callback: ConnectivityManager.NetworkCallback) {
-            real.register(callback)
+            val standIn =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        capabilities: NetworkCapabilities,
+                    ) {
+                        reached.put(callback)
+                        callback.onCapabilitiesChanged(network, capabilities)
+                    }
+
+                    override fun onLost(network: Network) {
+                        reached.put(callback)
+                        callback.onLost(network)
+                    }
+                }
+            real.register(standIn)
+            standIns[callback] = standIn
             attempts += callback
         }
 
@@ -561,7 +584,7 @@ class AppSignalsTest {
                 refusals--
                 throw IllegalStateException("release refused for the test")
             }
-            real.unregister(callback)
+            real.unregister(checkNotNull(standIns[callback]))
             released += callback
         }
 
@@ -607,6 +630,18 @@ class AppSignalsTest {
         val first = events.next()
         assertTrue("first event $first", first is AppEvent.NetworkChanged)
         assertEquals(systemDefaultNetwork(), (first as AppEvent.NetworkChanged).handle)
+        // The system calls the new callback after the start; the released one may have had calls before.
+        var reached: ConnectivityManager.NetworkCallback?
+        do {
+            reached = source.reached.poll(10, TimeUnit.SECONDS)
+        } while (reached != null && reached !== source.attempts[1])
+        assertSame(source.attempts[1], reached)
+        // A call of the released one sends nothing; a call of the new one sends its change, and it
+        // is the next event, so the released one sent nothing before it.
+        val (network, capabilities) = systemDefaultReport()
+        source.attempts[0].onLost(network)
+        source.attempts[1].onCapabilitiesChanged(Network.fromNetworkHandle(OTHER_NETWORK), capabilities)
+        assertEquals(OTHER_NETWORK, (events.next() as? AppEvent.NetworkChanged)?.handle)
         stop(signals)
         assertEquals(source.attempts, source.released)
     }
@@ -719,6 +754,9 @@ class AppSignalsTest {
 
     private companion object {
         const val TAG = "AppSignalsTest"
+
+        /** A network handle the emulator does not have: net id 4242 in the form `Network.getNetworkHandle` gives. */
+        const val OTHER_NETWORK = 18222656966669L
         const val ROUNDS = 150
         const val LIMIT_WAIT_MS = 5_000L
     }
