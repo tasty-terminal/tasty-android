@@ -195,9 +195,10 @@ class SshPromptBroker(
     private val lock = ReentrantLock()
 
     /**
-     * Held by the thread that runs the screen calls, taken before [lock] and never under it. The
-     * calls are put in [calls] in [lock], in the order the state changed, and run from the front
-     * one at a time; each checks in [lock] that it still applies.
+     * Held by the thread that runs the screen calls, taken before [lock] and never under it, and
+     * only tried: no thread waits for it. The calls are put in [calls] in [lock], in the order the
+     * state changed, and run from the front one at a time; each checks in [lock] that it still
+     * applies.
      */
     private val screenLock = ReentrantLock()
 
@@ -474,20 +475,27 @@ class SshPromptBroker(
     }
 
     /**
-     * Runs the screen calls in line, from the front, one at a time. A call made from inside a
-     * screen call on the same thread only puts its calls in line; the loop below runs them after
-     * the current one returns.
+     * Runs the screen calls in line, from the front, one at a time. It does not wait for another
+     * thread's screen call: when another thread holds the screen lock, that thread runs the calls,
+     * and it looks at the line again after it lets the lock go. A call made from inside a screen
+     * call on the same thread only puts its calls in line; the loop runs them after the current
+     * one returns.
      */
     private fun runCalls() {
         if (screenLock.isHeldByCurrentThread) return
-        screenLock.withLock {
-            while (true) {
-                val call = lock.withLock { calls.removeFirstOrNull() } ?: break
-                try {
-                    call()
-                } catch (_: Throwable) {
-                    // A failing hide does not stop the others; a failing show ended its question.
+        while (lock.withLock { calls.isNotEmpty() }) {
+            if (!screenLock.tryLock()) return
+            try {
+                while (true) {
+                    val call = lock.withLock { calls.removeFirstOrNull() } ?: break
+                    try {
+                        call()
+                    } catch (_: Throwable) {
+                        // A failing hide does not stop the others; a failing show ended its question.
+                    }
                 }
+            } finally {
+                screenLock.unlock()
             }
         }
     }
