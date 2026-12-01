@@ -19,11 +19,14 @@ import org.junit.runner.RunWith
 import uniffi.tasty_net.PortDiscoveryInput
 import uniffi.tasty_net.PortModeKind
 import uniffi.tasty_net.SshKey
+import uniffi.tasty_net.SshTargetFailure
+import uniffi.tasty_net.TastyNet
 import java.io.File
 import java.lang.reflect.Modifier
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.IdentityHashMap
+import java.util.concurrent.CancellationException
 
 /**
  * Registers SSH profiles with the library through [SshTargets] on a device: the target values,
@@ -248,6 +251,40 @@ class SshTargetsTest {
         check(profiles.update(two))
         assertEquals(2, targets.ensure(two).size)
         assertEquals(4, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aCancelInALaterKeysQuestionClosesTheHandlesMadeBefore() {
+        keys.make("k", "plain")
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("k", "locked"))
+        assertThrows(CancellationException::class.java) {
+            targets.ensure(profile) { throw CancellationException("open cancelled") }
+        }
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(1, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aLibraryThatRefusesTheTargetLeavesEveryHandleClosed() {
+        keys.make("a", "a")
+        keys.make("b", "b")
+        val profile = profiles.add("box", listOf("a", "b"))
+        // The library without an SSH setup refuses every target, after the keys are made.
+        TastyNet(NetworkEntry.config(File(parent, "plain-net")), null).use { plain ->
+            val refusing = SshTargets(plain, vault, profiles, maker)
+            try {
+                val refused = failure { refusing.ensure(profile) }
+                Log.i(TAG, "refused: ${refused.cause}")
+                assertEquals(SshTargetException.Kind.Refused, refused.kind)
+                assertTrue(refused.cause is SshTargetFailure.NoSshSetup)
+            } finally {
+                refusing.close()
+            }
+        }
+        assertEquals(2, maker.made.size)
         maker.checkClosed()
     }
 

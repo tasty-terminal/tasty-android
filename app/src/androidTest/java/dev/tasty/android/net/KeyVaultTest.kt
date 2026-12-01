@@ -212,6 +212,20 @@ class KeyVaultTest {
     }
 
     @Test
+    fun useSecretClearsTheBytesAlsoWhenTheBlockThrows() {
+        val vault = vault()
+        vault.store(NAME, byteArrayOf(5, 6, 7))
+        var seen: ByteArray? = null
+        assertThrows(IllegalStateException::class.java) {
+            vault.useSecret(NAME) { bytes ->
+                seen = bytes
+                throw IllegalStateException("stopped")
+            }
+        }
+        assertArrayEquals(ByteArray(3), seen)
+    }
+
+    @Test
     fun theFolderAndTheFileArePrivate() {
         vault().store(NAME, byteArrayOf(1))
         val folderMode = Os.stat(keysDir.path).st_mode and 0b111_111_111
