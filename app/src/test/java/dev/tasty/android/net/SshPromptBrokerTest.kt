@@ -653,6 +653,46 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun anAnswerGivenWhileTheShowRunsReachesTheLibraryOnlyOnceTheShowReturns() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val key = later { broker.confirmHostKey(HostKeyQuestionRecord("h", "t", "f")) }
+        val hostKey = SshQuestion.HostKey("h", "t", "f")
+        // Answered from the test's thread while the show runs on the screen thread: the answer is
+        // held, and the question stays on the screen.
+        screen.nextStarted().confirm(true)
+        assertEquals(hostKey, broker.shownQuestion)
+        assertFalse(key.isDone)
+        release.countDown()
+        assertTrue(key.get(WAIT_S, TimeUnit.SECONDS))
+        awaitState { screen.events.size == 2 }
+        assertEquals(listOf("show $hostKey", "hide $hostKey"), screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
+    fun anAnswerGivenWhileTheShowRunsIsDroppedWhenTheShowThrows() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release) { throw IllegalStateException("posted, then failed") }
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val key = later { broker.confirmHostKey(HostKeyQuestionRecord("h", "t", "f")) }
+        // The screen posted the question and the UI accepts it before the show throws.
+        screen.nextStarted().confirm(true)
+        release.countDown()
+        assertFalse(key.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(1, broker.runningAttempts)
+        val hostKey = SshQuestion.HostKey("h", "t", "f")
+        awaitState { screen.events.size == 2 }
+        assertEquals(listOf("show $hostKey", "hide $hostKey"), screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
     fun theQuestionModelHasOnlyWhatTheCallbackGaveAndNoAnswer() {
         val screen = Screen()
         broker.attach(screen)
