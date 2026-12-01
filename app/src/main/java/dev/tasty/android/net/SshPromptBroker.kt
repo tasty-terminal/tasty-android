@@ -50,9 +50,14 @@ sealed interface SshQuestion {
 /**
  * The screen that shows SSH questions. [show] and [hide] are called on the library thread that
  * asks, or on the thread that answered or withdrew another question, never under the broker's lock.
- * They are called one at a time and in order: a question is shown only while it still waits, and
- * [hide] comes only for a question that was shown, after its [show] returned. The screen moves to
- * its own thread. After [hide] the question's answer calls do nothing.
+ * They are called one at a time and in the order the questions changed: a question is shown only
+ * while it still waits, and [hide] comes only for a question whose [show] was called, after it
+ * returned. After [hide] the question's answer calls do nothing.
+ *
+ * What the screen must do (the broker does not check it): [show] and [hide] return soon and do
+ * not wait for another thread, since the other screen calls wait for them; and they do not call
+ * the broker or the question (an answer, [SshPromptBroker.withdraw], [SshPromptBroker.detach] and
+ * the like) on the same thread. They hand the question to the UI thread, which answers later.
  */
 interface SshQuestionScreen {
     fun show(question: SshQuestionHandle)
