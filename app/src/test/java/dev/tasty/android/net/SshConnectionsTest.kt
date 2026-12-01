@@ -1541,4 +1541,29 @@ class SshConnectionsTest {
         releasing.join(5000)
         assertEquals(listOf("notice returned", "release returned"), events)
     }
+
+    /** An owner equal to any other of the same name. */
+    private data class Named(
+        val name: String,
+    ) : SshOwner {
+        val heard = CopyOnWriteArrayList<SshNotice>()
+
+        override fun onNotice(notice: SshNotice) {
+            heard += notice
+        }
+    }
+
+    @Test
+    fun twoEqualOwnersAreStillTwo() {
+        val first = Named("screen")
+        val second = Named("screen")
+        connections.openSftp(first, "p1").await().opened()
+        connections.openSftp(second, "p2").await().opened()
+        assertEquals(2, connections.closeAll(CloseReason.Background).size)
+        // Releasing one keeps the other's notices.
+        connections.release(first)
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertEquals(listOf<SshNotice>(SshNotice.NetworkMissing), second.heard)
+        assertEquals(emptyList<SshNotice>(), first.heard)
+    }
 }

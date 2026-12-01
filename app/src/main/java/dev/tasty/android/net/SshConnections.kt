@@ -13,6 +13,8 @@ import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshInspectionRecord
 import uniffi.tasty_net.SshPurposeInput
 import java.time.Duration
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -383,7 +385,10 @@ class SshConnections internal constructor(
     private var cleaning = false
     private var signalsMissing = false
     private val changing = HashMap<String, Int>()
-    private val owners = LinkedHashSet<SshOwner>()
+
+    // By identity, as the handles and attempts are matched to their owners: two owners that are
+    // equal are still two.
+    private val owners = ArrayList<SshOwner>()
 
     // The owners a notice is being told to, with the thread that tells it; release waits for them.
     private val telling = ArrayList<Pair<SshOwner, Thread>>()
@@ -475,7 +480,7 @@ class SshConnections internal constructor(
         val cancel = backend.newCancel()
         return lock
             .withLock {
-                owners += owner
+                if (owners.none { it === owner }) owners += owner
                 val entry = Entry(++nextNumber, owner, profileId, purpose, command, limit, closeStdin, cancel)
                 // A change of the profile under way refuses before the cleanup could keep it.
                 val refused: OpenResult<Any>? =
@@ -798,7 +803,7 @@ class SshConnections internal constructor(
     fun release(owner: SshOwner) {
         val closing =
             lock.withLock {
-                owners.remove(owner)
+                owners.removeAll { it === owner }
                 for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
                 val me = Thread.currentThread()
                 while (telling.any { it.first === owner && it.second !== me }) changed.awaitUninterruptibly()
@@ -820,7 +825,7 @@ class SshConnections internal constructor(
         lock.withLock {
             cleaning = true
             foreground = false
-            val concerned = LinkedHashSet<SshOwner>()
+            val concerned = ownerSet()
             for (entry in attempts) if (!entry.held && !entry.done && entry.stop == null) concerned += entry.owner
             for (handle in handles) if (handle.markClosing(CloseReason.Background)) concerned += handle.owner
             // A passphrase wait looks again.
@@ -831,7 +836,7 @@ class SshConnections internal constructor(
     /** Stops every attempt for [reason]; returns the owners of the attempts it stopped. */
     internal fun cancelAll(reason: StopReason): Set<SshOwner> =
         lock.withLock {
-            val stopped = LinkedHashSet<SshOwner>()
+            val stopped = ownerSet()
             for (entry in attempts.toList()) {
                 if (entry.held || entry.done || entry.stop != null) continue
                 cancelLocked(entry, reason)
@@ -1004,7 +1009,7 @@ class SshConnections internal constructor(
     private fun ownersClosedFor(
         closing: List<SshHandle>,
         reason: CloseReason,
-    ): Set<SshOwner> = closing.filter { it.closedFor == reason }.mapTo(LinkedHashSet()) { it.owner }
+    ): Set<SshOwner> = closing.filter { it.closedFor == reason }.mapTo(ownerSet()) { it.owner }
 
     /**
      * Tells [notice] to each of [owners] that is still an owner when its turn comes ([release]
@@ -1027,7 +1032,7 @@ class SshConnections internal constructor(
     ) {
         val mark = owner to Thread.currentThread()
         lock.withLock {
-            if (owner !in owners) return
+            if (owners.none { it === owner }) return
             telling += mark
         }
         try {
@@ -1102,6 +1107,10 @@ internal fun interface SshTimer {
         }
     }
 }
+
+/** A set of owners by identity, holding each of [parts]: two owners that are equal are still two. */
+internal fun ownerSet(vararg parts: Set<SshOwner>): MutableSet<SshOwner> =
+    Collections.newSetFromMap(IdentityHashMap<SshOwner, Boolean>()).apply { parts.forEach(::addAll) }
 
 /** Where a handle asks to be closed. */
 internal interface HandleTable {

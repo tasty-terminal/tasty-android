@@ -153,7 +153,7 @@ class AppSignalHub internal constructor(
         followers.forEach { it(event) }
         val stopped = connections.cancelAll(StopReason.Background)
         val closed = connections.closeAll(CloseReason.Background)
-        connections.notifyEach(concerned + stopped + closed, SshNotice.Closed(CloseReason.Background))
+        connections.notifyEach(ownerSet(concerned, stopped, closed), SshNotice.Closed(CloseReason.Background))
         connections.endCleanup(signals.current().foreground)
     }
 
@@ -246,7 +246,7 @@ class AppSignalHub internal constructor(
     ) {
         val stopped = connections.cancelAll(stop)
         val closed = connections.closeAll(close)
-        connections.notifyEach(stopped + closed, SshNotice.Closed(close))
+        connections.notifyEach(ownerSet(stopped, closed), SshNotice.Closed(close))
     }
 
     companion object {
