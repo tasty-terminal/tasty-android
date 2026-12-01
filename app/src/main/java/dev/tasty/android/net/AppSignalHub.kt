@@ -29,7 +29,8 @@ import java.util.concurrent.TimeUnit
  * 3. the gate ends its open request with no,
  * 4. every attempt stops,
  * 5. every handle closes,
- * 6. the owners that had a handle hear [SshNotice.Closed] with [CloseReason.Background],
+ * 6. the owners whose attempt stopped or whose handle closed hear [SshNotice.Closed] with
+ *    [CloseReason.Background] (an owner released meanwhile hears nothing),
  * 7. the cleanup ends; the kept attempts wait for the foreground, or end when the app is still in
  *    the background.
  * Then, when the app is in the foreground and that is not applied yet, the foreground stage: the
@@ -149,9 +150,9 @@ class AppSignalHub internal constructor(
     private fun background(event: AppEvent.Background) {
         connections.beginCleanup()
         followers.forEach { it(event) }
-        connections.cancelAll(StopReason.Background)
-        val owners = connections.closeAll(CloseReason.Background)
-        tell(owners, SshNotice.Closed(CloseReason.Background))
+        val stopped = connections.cancelAll(StopReason.Background)
+        val closed = connections.closeAll(CloseReason.Background)
+        connections.notifyEach(stopped + closed, SshNotice.Closed(CloseReason.Background))
         connections.endCleanup(signals.current().foreground)
     }
 
@@ -225,21 +226,9 @@ class AppSignalHub internal constructor(
         stop: StopReason,
         close: CloseReason,
     ) {
-        connections.cancelAll(stop)
-        tell(connections.closeAll(close), SshNotice.Closed(close))
-    }
-
-    private fun tell(
-        owners: Set<SshOwner>,
-        notice: SshNotice,
-    ) {
-        for (owner in owners) {
-            try {
-                owner.onNotice(notice)
-            } catch (_: Exception) {
-                // The other owners still hear it.
-            }
-        }
+        val stopped = connections.cancelAll(stop)
+        val closed = connections.closeAll(close)
+        connections.notifyEach(stopped + closed, SshNotice.Closed(close))
     }
 
     companion object {
@@ -255,7 +244,7 @@ class AppSignalHub internal constructor(
 internal interface HubConnections {
     fun beginCleanup()
 
-    fun cancelAll(reason: StopReason)
+    fun cancelAll(reason: StopReason): Set<SshOwner>
 
     fun closeAll(reason: CloseReason): Set<SshOwner>
 
@@ -266,6 +255,11 @@ internal interface HubConnections {
     fun signalsMissing(missing: Boolean)
 
     fun notifyOwners(notice: SshNotice)
+
+    fun notifyEach(
+        owners: Set<SshOwner>,
+        notice: SshNotice,
+    )
 
     companion object {
         fun of(connections: SshConnections): HubConnections =
@@ -283,6 +277,11 @@ internal interface HubConnections {
                 override fun signalsMissing(missing: Boolean) = connections.signalsMissing(missing)
 
                 override fun notifyOwners(notice: SshNotice) = connections.notifyOwners(notice)
+
+                override fun notifyEach(
+                    owners: Set<SshOwner>,
+                    notice: SshNotice,
+                ) = connections.notifyEach(owners, notice)
             }
     }
 }

@@ -809,10 +809,16 @@ class SshConnections internal constructor(
             for (handle in handles) handle.markClosing(CloseReason.Background)
         }
 
-    /** Stops every attempt for [reason]. */
-    internal fun cancelAll(reason: StopReason) =
+    /** Stops every attempt for [reason]; returns the owners of the attempts it stopped. */
+    internal fun cancelAll(reason: StopReason): Set<SshOwner> =
         lock.withLock {
-            for (entry in attempts.toList()) if (!entry.held) cancelLocked(entry, reason)
+            val stopped = LinkedHashSet<SshOwner>()
+            for (entry in attempts.toList()) {
+                if (entry.held || entry.done || entry.stop != null) continue
+                cancelLocked(entry, reason)
+                stopped += entry.owner
+            }
+            stopped
         }
 
     /**
@@ -946,7 +952,8 @@ class SshConnections internal constructor(
             }
         try {
             releaseAll(closing)
-            notify(ownersClosedFor(closing, CloseReason.ProfileRemoved), SshNotice.Closed(CloseReason.ProfileRemoved))
+            val removed = CloseReason.ProfileRemoved
+            notifyEach(ownersClosedFor(closing, removed), SshNotice.Closed(removed))
             return save()
         } finally {
             lock.withLock {
@@ -986,11 +993,16 @@ class SshConnections internal constructor(
         reason: CloseReason,
     ): Set<SshOwner> = closing.filter { it.closedFor == reason }.mapTo(LinkedHashSet()) { it.owner }
 
-    private fun notify(
+    /**
+     * Tells [notice] to each of [owners] that is still an owner when its turn comes ([release]
+     * takes an owner out), outside the lock.
+     */
+    internal fun notifyEach(
         owners: Set<SshOwner>,
         notice: SshNotice,
     ) {
         for (owner in owners) {
+            if (lock.withLock { owner !in this.owners }) continue
             try {
                 owner.onNotice(notice)
             } catch (_: Exception) {

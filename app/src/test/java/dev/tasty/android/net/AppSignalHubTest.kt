@@ -52,12 +52,16 @@ class AppSignalHubTest {
     ) : HubConnections {
         var owners: Set<SshOwner> = emptySet()
 
+        /** The owners whose attempts [cancelAll] stops. */
+        var stopped: Set<SshOwner> = emptySet()
+
         override fun beginCleanup() {
             log += "beginCleanup"
         }
 
-        override fun cancelAll(reason: StopReason) {
+        override fun cancelAll(reason: StopReason): Set<SshOwner> {
             log += "cancelAll $reason"
+            return stopped
         }
 
         override fun closeAll(reason: CloseReason): Set<SshOwner> {
@@ -79,6 +83,19 @@ class AppSignalHubTest {
 
         override fun notifyOwners(notice: SshNotice) {
             log += "notify $notice"
+        }
+
+        override fun notifyEach(
+            owners: Set<SshOwner>,
+            notice: SshNotice,
+        ) {
+            for (owner in owners) {
+                try {
+                    owner.onNotice(notice)
+                } catch (_: Exception) {
+                    // The others still hear it.
+                }
+            }
         }
     }
 
@@ -290,6 +307,24 @@ class AppSignalHubTest {
         source.switchTo(foreground = false)
         scheduler.runReady()
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
+    }
+
+    @Test
+    fun theOwnersOfStoppedAttemptsHearTheCloseToo() {
+        started()
+        val heard = mutableListOf<SshNotice>()
+        val waiting = SshOwner { heard += it }
+        connections.stopped = setOf(waiting)
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
+        // An owner with a stopped attempt and a closed handle hears it once.
+        heard.clear()
+        connections.owners = setOf(waiting)
+        source.switchTo(foreground = true)
+        source.network(2)
+        scheduler.runReady()
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.NetworkChanged)), heard)
     }
 
     @Test

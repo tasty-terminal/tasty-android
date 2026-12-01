@@ -1308,6 +1308,34 @@ class SshConnectionsTest {
         assertTrue((failing.next(null) as ExecRead.Failed).failure is ExecFailure.Cancelled)
     }
 
+    @Test
+    fun cancelAllReturnsTheOwnersOfTheStoppedAttempts() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val opening = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val waiting = connections.openSftp(other, "p2")
+        assertEquals(setOf(owner, other), connections.cancelAll(StopReason.NetworkChanged))
+        release.countDown()
+        assertEquals(StopReason.NetworkChanged, opening.result().stop())
+        assertEquals(StopReason.NetworkChanged, waiting.await().stop())
+        // Nothing left to stop.
+        assertEquals(emptySet<SshOwner>(), connections.cancelAll(StopReason.Background))
+    }
+
+    @Test
+    fun aReleasedOwnerHearsNoLaterNotice() {
+        val heard = CopyOnWriteArrayList<SshNotice>()
+        val screen = SshOwner { heard += it }
+        connections.openSftp(screen, "p1").await().opened()
+        connections.openSftp(owner, "p1").await().opened()
+        connections.release(screen)
+        connections.notifyEach(setOf(screen, owner), SshNotice.Closed(CloseReason.Background))
+        assertTrue(heard.isEmpty())
+        assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), notices.toList())
+    }
+
     private companion object {
         /** The limit of the commands in these tests; only the fake timer sees it. */
         val LIMIT: Duration = Duration.ofMinutes(1)
