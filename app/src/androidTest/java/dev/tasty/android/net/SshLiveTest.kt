@@ -66,13 +66,14 @@ class SshLiveTest {
         assumeTrue("no SSH server given", host != null && port != null && user != null && knownHosts != null)
     }
 
-    /** One call of the local network check as the library made it. */
+    /**
+     * One call of the local network check as the library made it, without the host, the address
+     * or the user: only whether they were given, so a log of it carries no value of the run.
+     */
     private data class Check(
-        val host: String,
-        val addr: String?,
+        val addrGiven: Boolean,
         val thread: String,
         val looper: Boolean,
-        val user: String?,
         val userSet: Boolean,
     )
 
@@ -237,15 +238,12 @@ class SshLiveTest {
                     host: String,
                     addr: String?,
                 ): Boolean {
-                    val env = System.getenv()
                     checks +=
                         Check(
-                            host,
-                            addr,
+                            addr != null,
                             Thread.currentThread().name,
                             Looper.myLooper() != null,
-                            env["USER"],
-                            env.containsKey("USER"),
+                            System.getenv().containsKey("USER"),
                         )
                     return gate.allow(host, addr)
                 }
@@ -287,7 +285,9 @@ class SshLiveTest {
                 notices.clear()
                 scenario.moveToState(Lifecycle.State.CREATED)
                 assertEquals(SshNotice.Closed(CloseReason.Background), notices.poll(10, TimeUnit.SECONDS))
-                assertEquals(SftpResult.Closed(CloseReason.Background), handle.canonicalize("."))
+                // Compared without printing the result: a regression would return the server's home.
+                val after = handle.canonicalize(".")
+                assertTrue("after the background: ${kind(after)}", after == SftpResult.Closed(CloseReason.Background))
                 assertTrue(rig.connections.openHandles.none { it.owner === owner })
                 // Opening in the background is refused.
                 assertEquals(
@@ -394,6 +394,14 @@ class SshLiveTest {
         }
         return true
     }
+
+    /** The result's kind only; an [SftpResult.Ok] can hold a path the server sent. */
+    private fun kind(result: SftpResult<*>): String =
+        when (result) {
+            is SftpResult.Ok -> "Ok"
+            is SftpResult.Failed -> "Failed ${result.failure.javaClass.simpleName}"
+            is SftpResult.Closed -> "Closed ${result.reason}"
+        }
 
     private fun describe(result: OpenResult<*>): String =
         when (result) {
