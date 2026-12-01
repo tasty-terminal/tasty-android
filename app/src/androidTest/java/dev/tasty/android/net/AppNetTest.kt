@@ -46,7 +46,10 @@ class AppNetTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val entry = runBlocking { NetworkEntry.forApp(context) }
         // The pump of the process reads the app's entry, not one of its own.
-        assertSame(entry.net, AppNet.of(context).events?.net)
+        val events = checkNotNull(AppNet.of(context).events)
+        assertSame(entry.net, events.net)
+        // And it runs: it read the lists at least once.
+        assertTrue(waitFor { events.snapshots >= 1 })
     }
 
     @Test
