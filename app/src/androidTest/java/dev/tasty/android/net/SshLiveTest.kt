@@ -35,6 +35,7 @@ import uniffi.tasty_net.SshTargetInput
 import java.io.File
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -49,8 +50,9 @@ import java.util.concurrent.TimeUnit
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
  * tests its own signals, hub and hub thread; [rig] ends them all and checks that nothing is left.
- * Nothing of the app's own SSH files, keys or profiles is read or written. The local network
- * permission is granted where a test needs it; a refusal is made with a permission of the test's.
+ * Nothing of the app's own SSH files, keys or profiles is written, and only the app entry gate test
+ * reads the app's SSH configuration. The local network permission is granted where a test needs
+ * it; a refusal is made with a permission of the test's.
  *
  * The logs and failure messages carry class names, counts, lengths and states only, never text
  * the server sent (messages, paths).
@@ -354,7 +356,9 @@ class SshLiveTest {
      * permission applies and is not held: API 37 on a fresh install, before any grant. Its name
      * sorts first ([FixMethodOrder]), so it runs before the tests here that grant the permission;
      * elsewhere it is skipped. The open uses a target in the library's memory with no key, and the
-     * gate answers no, so no socket is opened and no file is written.
+     * gate answers no, so no socket is opened and no file is written. The library reads the app's
+     * SSH configuration before the first hop, so the test needs it as a fresh install has it; the
+     * gate's side goes back on the hub's thread, and the requester attached before goes back too.
      */
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
@@ -368,7 +372,11 @@ class SshLiveTest {
                 app.gate.onRequestResult(generation, false)
             }
         val alias = "tasty-gate-check-${System.nanoTime()}"
-        instrumentation.runOnMainSync { app.gate.attach(requester) }
+        var before: LocalNetworkRequester? = null
+        instrumentation.runOnMainSync {
+            before = app.gate.attachedRequester
+            app.gate.attach(requester)
+        }
         try {
             // The side and the turn an attempt of the app's connections would give.
             app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
@@ -401,16 +409,18 @@ class SshLiveTest {
                 }
             }
         } finally {
-            // Back to the side the hub applied, and the requester taken away.
-            val side = app.signals.current()
-            app.gate.follow(
-                if (side.foreground) {
-                    AppEvent.Foreground(side.transition)
-                } else {
-                    AppEvent.Background(side.backgroundTransition)
-                },
-            )
-            instrumentation.runOnMainSync { app.gate.detach(requester) }
+            // Back to the side the hub applied, on the hub's thread: a switch the hub applies
+            // meanwhile comes after it, so the hub and the gate end on the same side.
+            val back = CountDownLatch(1)
+            app.hub.withAppliedSide { side ->
+                app.gate.follow(side)
+                back.countDown()
+            }
+            check(back.await(5, TimeUnit.SECONDS)) { "the hub's thread did not run" }
+            instrumentation.runOnMainSync {
+                val previous = before
+                if (previous != null) app.gate.attach(previous) else app.gate.detach(requester)
+            }
         }
     }
 
