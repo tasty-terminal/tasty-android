@@ -426,8 +426,16 @@ class SshConnections internal constructor(
         /** How long its registration took, in nanoseconds, once known; -1 before. */
         val ensureNanos: Long get() = entry.ensureNanos
 
-        /** Cancels it as the user. */
-        fun cancel() = lock.withLock { cancelLocked(entry, StopReason.UserCancel) }
+        /**
+         * Cancels it as the user. Once a cleanup began, an attempt it concerns (one not held) is
+         * left to the cleanup, which stops it for the background after the broker and the gate;
+         * an attempt held during the cleanup is cancelled as the user.
+         */
+        fun cancel() =
+            lock.withLock {
+                if (!entry.held && !foreground) return@withLock
+                cancelLocked(entry, StopReason.UserCancel)
+            }
 
         /**
          * Cancels the attempt that holds the turn, when it is still [ahead] (the one this attempt's

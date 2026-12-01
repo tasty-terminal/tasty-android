@@ -1921,6 +1921,27 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun anOwnCancelAfterTheCleanupBeganKeepsTheBackground() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val attempt = connections.openSftp(owner, "p1")
+        val running = run(attempt)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        connections.beginCleanup()
+        // The screen's own cancel comes after the cleanup began and before it stops the attempts.
+        attempt.cancel()
+        assertEquals(0, backend.tokens[0].cancels.get())
+        // An attempt that came during the cleanup is held, and its own cancel is the user's.
+        val held = connections.openSftp(other, "p2")
+        held.cancel()
+        assertEquals(StopReason.UserCancel, held.await().stop())
+        connections.cancelAll(StopReason.Background)
+        release.countDown()
+        assertEquals(StopReason.Background, running.result().stop())
+    }
+
+    @Test
     fun theLimitRunsWhileTheHandOverWaits() {
         val inCheck = CountDownLatch(1)
         val go = CountDownLatch(1)
