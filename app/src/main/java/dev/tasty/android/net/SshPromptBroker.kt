@@ -6,6 +6,8 @@ import uniffi.tasty_net.KeyboardInteractiveRecord
 import uniffi.tasty_net.SettingEntry
 import uniffi.tasty_net.SshPrompt
 import java.time.Duration
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -48,16 +50,22 @@ sealed interface SshQuestion {
 }
 
 /**
- * The screen that shows SSH questions. [show] and [hide] are called on the library thread that
- * asks, or on the thread that answered or withdrew another question, never under the broker's lock.
- * They are called one at a time and in the order the questions changed: a question is shown only
- * while it still waits, and [hide] comes only for a question whose [show] was called, after it
- * returned. After [hide] the question's answer calls do nothing.
+ * The screen that shows SSH questions. [show] and [hide] are called only on the broker's screen
+ * thread, never under the broker's lock, one at a time and in the order the questions changed: a
+ * question is shown only while it still waits, and [hide] comes only for a question whose [show]
+ * was called, after it returned. After [hide] the question's answer calls do nothing.
+ *
+ * The broker checks just before each [show] that the question still waits on this screen. A
+ * [SshPromptBroker.detach] or a withdrawal that comes after that check returns without waiting
+ * for the screen thread, so a detached screen can still get that one [show], and then its [hide].
+ * A screen may ignore the calls it gets after it was detached.
+ *
+ * An answer given while the question's [show] runs, also one given inside it, is held until the
+ * [show] returns: only then does it reach the library, and not at all when the [show] throws.
  *
  * What the screen must do (the broker does not check it): [show] and [hide] return soon and do
- * not wait for another thread, since the other screen calls wait for them; and they do not call
- * the broker or the question (an answer, [SshPromptBroker.withdraw], [SshPromptBroker.detach] and
- * the like) on the same thread. They hand the question to the UI thread, which answers later.
+ * not wait for another thread, since the later screen calls wait for them. They hand the question
+ * to the UI thread, which answers later.
  */
 interface SshQuestionScreen {
     fun show(question: SshQuestionHandle)
@@ -79,7 +87,10 @@ class SshQuestionHandle internal constructor(
     fun answer(text: CharArray) {
         val ok = question is SshQuestion.Passphrase || question is SshQuestion.Password
         try {
-            broker.finish(entry, if (ok) SshPromptBroker.Answer.Text(String(text)) else SshPromptBroker.Answer.None)
+            broker.answerFromScreen(
+                entry,
+                if (ok) SshPromptBroker.Answer.Text(String(text)) else SshPromptBroker.Answer.None,
+            )
         } finally {
             text.fill('\u0000')
         }
@@ -98,7 +109,7 @@ class SshQuestionHandle internal constructor(
                 } else {
                     SshPromptBroker.Answer.None
                 }
-            broker.finish(entry, answer)
+            broker.answerFromScreen(entry, answer)
         } finally {
             lines.forEach { it.fill('\u0000') }
         }
@@ -107,11 +118,11 @@ class SshQuestionHandle internal constructor(
     /** Accepts or refuses a [SshQuestion.HostKey]. */
     fun confirm(accept: Boolean) {
         val ok = question is SshQuestion.HostKey && accept
-        broker.finish(entry, if (ok) SshPromptBroker.Answer.Accept else SshPromptBroker.Answer.None)
+        broker.answerFromScreen(entry, if (ok) SshPromptBroker.Answer.Accept else SshPromptBroker.Answer.None)
     }
 
     /** Gives no answer. */
-    fun dismiss() = broker.finish(entry, SshPromptBroker.Answer.None)
+    fun dismiss() = broker.answerFromScreen(entry, SshPromptBroker.Answer.None)
 
     override fun toString(): String = "SshQuestionHandle($question)"
 }
@@ -147,13 +158,25 @@ class SshQuestionHandle internal constructor(
  * keyboard-interactive answers and passphrases pass to the library as Kotlin strings, which the
  * Java heap keeps until they are collected and which cannot be wiped; the typed arrays are cleared.
  *
+ * The screen calls run on one thread of the broker's own, a daemon thread made on first use. The
+ * threads that ask, answer, withdraw, attach, detach, follow or end an attempt hand the calls to it
+ * in the order the state changed and neither run them nor wait for them; a question's own thread
+ * waits only for its answer, its withdrawal or its time.
+ *
  * The callbacks catch every exception of their own and give no answer. They do not call the
- * library back. The broker lives as long as the process, like [NetworkEntry].
+ * library back. The broker lives as long as the process, like [NetworkEntry], and so does its
+ * screen thread.
  */
-class SshPromptBroker(
-    private val clock: Clock = Clock.SYSTEM,
-    private val isMainThread: () -> Boolean = { Looper.myLooper() == Looper.getMainLooper() },
+class SshPromptBroker internal constructor(
+    private val clock: Clock,
+    private val isMainThread: () -> Boolean,
+    runner: Executor?,
 ) : SshPrompt {
+    constructor(
+        clock: Clock = Clock.SYSTEM,
+        isMainThread: () -> Boolean = { Looper.myLooper() == Looper.getMainLooper() },
+    ) : this(clock, isMainThread, null)
+
     /** A monotonic clock; tests put in their own. */
     fun interface Clock {
         fun nanoTime(): Long
@@ -190,20 +213,26 @@ class SshPromptBroker(
 
         /** Whether [SshQuestionScreen.show] was called for it and no hide yet; in [lock]. */
         var onScreen = false
+
+        /** Whether its [SshQuestionScreen.show] runs now; in [lock]. */
+        var inShow = false
+
+        /** The screen's answer that came while its show ran, handed on once the show returns. */
+        var held: Answer? = null
     }
 
     private val lock = ReentrantLock()
 
     /**
-     * Held by the thread that runs the screen calls, taken before [lock] and never under it, and
-     * only tried: no thread waits for it. The calls are put in [calls] in [lock], in the order the
-     * state changed, and run from the front one at a time; each checks in [lock] that it still
-     * applies.
+     * Runs the screen calls one at a time in the order they are handed to it, which is the order
+     * the state changed: they are handed to it in [lock]. Each call checks in [lock] that it still
+     * applies. Tests put in their own.
      */
-    private val screenLock = ReentrantLock()
-
-    /** The screen calls not run yet, in the order the state changed; in [lock]. */
-    private val calls = ArrayDeque<() -> Unit>()
+    private val screenRunner: Executor by lazy {
+        runner ?: Executors.newSingleThreadExecutor { task ->
+            Thread(task, SCREEN_THREAD_NAME).apply { isDaemon = true }
+        }
+    }
     private val changed = lock.newCondition()
     private val queue = ArrayDeque<Entry>()
     private var shown: Entry? = null
@@ -248,14 +277,12 @@ class SshPromptBroker(
                     withdrawAllLocked()
                 }
             }
-            runCalls()
         }
     }
 
     /** Takes back every question on the screen and in line: no answer, a host key refused. */
     fun withdraw() {
         lock.withLock { withdrawAllLocked() }
-        runCalls()
     }
 
     /** Shows the next questions on [screen], in place of the screen attached before. */
@@ -264,7 +291,6 @@ class SshPromptBroker(
             withdrawAllLocked()
             this.screen = screen
         }
-        runCalls()
     }
 
     /** Detaches [screen] when it is the one attached and takes back its questions. */
@@ -274,7 +300,6 @@ class SshPromptBroker(
             withdrawAllLocked()
             this.screen = null
         }
-        runCalls()
     }
 
     /** Follows the app's foreground and background. */
@@ -285,7 +310,6 @@ class SshPromptBroker(
                     background = true
                     withdrawAllLocked()
                 }
-                runCalls()
             }
 
             is AppEvent.Foreground -> {
@@ -339,40 +363,48 @@ class SshPromptBroker(
                     added
                 }
             } ?: return Answer.None
-        runCalls()
-        var timedOut = false
         lock.withLock {
             try {
                 while (entry.answer == null) {
                     val left = entry.deadline - clock.nanoTime()
-                    if (left <= 0) {
-                        timedOut = true
-                        break
-                    }
+                    if (left <= 0) break
                     changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
                 }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                timedOut = true
             }
-        }
-        if (timedOut) finish(entry, Answer.None)
-        return lock.withLock {
+            // Ends it with no answer when its time ran out or the wait was interrupted.
+            finishLocked(entry, Answer.None)
             val answer = entry.answer ?: Answer.None
             entry.answer = Answer.None
-            answer
+            return answer
         }
     }
 
-    /** Ends [entry] with [answer] unless it has one, and shows the next question. */
-    internal fun finish(
+    /**
+     * An answer from the screen. While the question's show runs it is held, and the show's end
+     * hands it on or drops it; otherwise it ends the question and shows the next one. Only the
+     * first answer counts.
+     */
+    internal fun answerFromScreen(
         entry: Entry,
         answer: Answer,
-    ) {
-        lock.withLock { finishLocked(entry, answer) }
-        runCalls()
+    ) = lock.withLock {
+        when {
+            entry.answer != null || entry.held != null -> {}
+
+            // An answer that comes once the question's time is up is no answer.
+            entry.inShow -> {
+                entry.held = if (isPastDeadline(entry)) Answer.None else answer
+            }
+
+            else -> {
+                finishLocked(entry, answer)
+            }
+        }
     }
 
+    /** Ends [entry] with [answer] unless it has one, and shows the next question; in [lock]. */
     private fun finishLocked(
         entry: Entry,
         answer: Answer,
@@ -380,6 +412,7 @@ class SshPromptBroker(
         if (entry.answer != null) return
         // An answer that comes once the question's time is up is no answer.
         entry.answer = if (isPastDeadline(entry)) Answer.None else answer
+        entry.held = null
         changed.signalAll()
         queue.remove(entry)
         if (shown === entry) {
@@ -403,16 +436,17 @@ class SshPromptBroker(
             }
             shown = next
             val handle = next.handle ?: return
-            calls.addLast { showIfWaiting(target, next, handle) }
+            screenCallLocked { showIfWaiting(target, next, handle) }
             return
         }
     }
 
     /**
      * Shows [entry] on [target] unless it got its answer, its time is up or the screen changed
-     * since it was put in line. A question whose time ran out meanwhile ends with no answer. A
-     * show that throws, with any throwable, ends the question with no answer, also one given
-     * inside the show, and its hide still comes, since the screen may have shown it in part.
+     * since it was put in line; on the screen thread. A question whose time ran out meanwhile ends
+     * with no answer. The answer the screen gave while the show ran is handed on when the show
+     * returns. A show that throws, with any throwable, ends the question with no answer and drops
+     * that answer, and its hide still comes, since the screen may have shown it in part.
      */
     private fun showIfWaiting(
         target: SshQuestionScreen,
@@ -433,17 +467,26 @@ class SshPromptBroker(
 
                     else -> {
                         entry.onScreen = true
+                        entry.inShow = true
                         true
                     }
                 }
             }
         if (!waiting) return
-        try {
-            target.show(handle)
-        } catch (_: Throwable) {
-            lock.withLock {
-                if (entry.answer == null) finishLocked(entry, Answer.None) else entry.answer = Answer.None
-                changed.signalAll()
+        val returned =
+            try {
+                target.show(handle)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        lock.withLock {
+            entry.inShow = false
+            val held = entry.held
+            entry.held = null
+            when {
+                !returned -> finishLocked(entry, Answer.None)
+                held != null -> finishLocked(entry, held)
             }
         }
     }
@@ -455,17 +498,18 @@ class SshPromptBroker(
         queue.clear()
         shown?.let { entry ->
             entry.answer = Answer.None
+            entry.held = null
             shown = null
             hideLocked(entry)
         }
         changed.signalAll()
     }
 
-    /** Puts the hide of [entry] in line; it runs only when the show of [entry] was called. */
+    /** Hands the hide of [entry] to the screen thread; it runs only when the show of [entry] was called. */
     private fun hideLocked(entry: Entry) {
         val target = screen ?: return
         val handle = entry.handle ?: return
-        calls.addLast {
+        screenCallLocked {
             val wasShown =
                 lock.withLock {
                     entry.onScreen.also { entry.onScreen = false }
@@ -474,28 +518,13 @@ class SshPromptBroker(
         }
     }
 
-    /**
-     * Runs the screen calls in line, from the front, one at a time. It does not wait for another
-     * thread's screen call: when another thread holds the screen lock, that thread runs the calls,
-     * and it looks at the line again after it lets the lock go. A call made from inside a screen
-     * call on the same thread only puts its calls in line; the loop runs them after the current
-     * one returns.
-     */
-    private fun runCalls() {
-        if (screenLock.isHeldByCurrentThread) return
-        while (lock.withLock { calls.isNotEmpty() }) {
-            if (!screenLock.tryLock()) return
+    /** Hands [call] to the screen thread, in [lock] so the calls keep the order of the changes. */
+    private fun screenCallLocked(call: () -> Unit) {
+        screenRunner.execute {
             try {
-                while (true) {
-                    val call = lock.withLock { calls.removeFirstOrNull() } ?: break
-                    try {
-                        call()
-                    } catch (_: Throwable) {
-                        // A failing hide does not stop the others; a failing show ended its question.
-                    }
-                }
-            } finally {
-                screenLock.unlock()
+                call()
+            } catch (_: Throwable) {
+                // A failing hide does not stop the others; a failing show ended its question.
             }
         }
     }
@@ -508,6 +537,9 @@ class SshPromptBroker(
 
         /** The library's setting of the question wait. */
         const val PROMPT_TIMEOUT_KEY = "embedded.prompt_timeout"
+
+        /** The name of the broker's screen thread. */
+        const val SCREEN_THREAD_NAME = "tasty-ssh-question-screen"
 
         /** The waiting thread looks at the clock at least this often. */
         private val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
