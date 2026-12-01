@@ -400,6 +400,9 @@ class SshConnections internal constructor(
     /** Runs right after a hand-over, before the attempt ends; tests use it to cancel in between. */
     @Volatile internal var onHandOver: () -> Unit = {}
 
+    /** Runs right after an admission left the lock; tests use it to cancel in between. */
+    @Volatile internal var onAdmitted: () -> Unit = {}
+
     /** An attempt in the table. */
     inner class Attempt<T> internal constructor(
         private val entry: Entry,
@@ -506,7 +509,10 @@ class SshConnections internal constructor(
                     entry.status.value = AttemptStatus.Done
                 }
                 entry
-            }.also { if (it.done) closeQuietly(it.cancel) }
+            }.also {
+                onAdmitted()
+                if (it.done) closeQuietly(it.cancel)
+            }
     }
 
     private fun run(entry: Entry): OpenResult<Any> {
