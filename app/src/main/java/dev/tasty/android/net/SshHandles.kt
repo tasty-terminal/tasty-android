@@ -10,6 +10,7 @@ import uniffi.tasty_net.SftpMetadataRecord
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -130,6 +131,10 @@ abstract class SshHandle internal constructor(
     private val closing = AtomicReference<CloseReason?>(null)
     private val releasing = AtomicBoolean(false)
     private val released = CountDownLatch(1)
+    private val awaitCount = AtomicInteger()
+
+    /** How many times a closer began to wait for another closer's release; for tests. */
+    internal val releaseAwaits: Int get() = awaitCount.get()
 
     /** Why the app closed it, or null while it is open. */
     val closedFor: CloseReason? get() = closing.get()
@@ -152,6 +157,7 @@ abstract class SshHandle internal constructor(
     /** Waits until the release that another closer runs has ended. */
     @WorkerThread
     internal fun awaitReleased() {
+        awaitCount.incrementAndGet()
         var interrupted = false
         while (true) {
             try {

@@ -115,11 +115,23 @@ class LocalNetworkGate internal constructor(
     private var generation = 0L
     private var inTurn = false
 
+    // For tests: how many times a check began to wait for a request's answer.
+    private var joinCount = 0L
+
     /** How long one check waits for an answer. */
     @Volatile var timeout: Duration = DEFAULT_TIMEOUT
 
     /** The generation of the latest request; for tests and logs. */
     val latestGeneration: Long get() = lock.withLock { generation }
+
+    /** The generation of the open request, or null; for tests. */
+    internal val openGeneration: Long? get() = lock.withLock { open?.generation }
+
+    /** How many times a check began to wait for an answer; tests see that a check joined a request. */
+    internal val joins: Long get() = lock.withLock { joinCount }
+
+    /** Whether [thread] waits to take the gate's lock; for tests. */
+    internal fun waitsForLock(thread: Thread): Boolean = lock.hasQueuedThread(thread)
 
     /** Takes [timeout] from the library's `embedded.local_network_check_timeout` row; keeps it when unreadable. */
     fun useSettings(settings: List<SettingEntry>) {
@@ -152,6 +164,7 @@ class LocalNetworkGate internal constructor(
             }
         started?.let(::startRequest)
         lock.withLock {
+            if (request.answer == null) joinCount++
             try {
                 while (request.answer == null) {
                     val left = request.deadline - clock.nanoTime()

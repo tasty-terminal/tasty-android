@@ -390,6 +390,12 @@ class SshConnections internal constructor(
     private val telling = ArrayList<Pair<SshOwner, Thread>>()
     private val handles = ArrayList<SshHandle>()
 
+    // For tests: how many times a thread began to wait in line, for a notice a release waits for,
+    // and for a passphrase. Guarded by lock.
+    private var lineWaitCount = 0L
+    private var releaseWaitCount = 0L
+    private var passphraseWaitCount = 0L
+
     /** The screen for passphrases; with none, a locked key is not opened. */
     @Volatile var passphraseScreen: PassphraseScreen? = null
 
@@ -528,6 +534,7 @@ class SshConnections internal constructor(
                     // A cleanup began while it waited: it does not start.
                     if (!entry.held && !foreground) return OpenResult.Stopped(StopReason.Background)
                     if (!entry.held && turn == null && attempts.firstOrNull { !it.held } === entry) break
+                    lineWaitCount++
                     changed.await()
                 }
                 turn = entry
@@ -793,6 +800,7 @@ class SshConnections internal constructor(
                         throw CancellationException("no passphrase in time")
                     }
                     if (request.answered) break
+                    passphraseWaitCount++
                     changed.awaitNanos(minOf(left, MAX_WAIT_SLICE))
                 }
                 val text = request.text
@@ -852,7 +860,10 @@ class SshConnections internal constructor(
                 owners.removeAll { it === owner }
                 for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
                 val me = Thread.currentThread()
-                while (telling.any { it.first === owner && it.second !== me }) changed.awaitUninterruptibly()
+                while (telling.any { it.first === owner && it.second !== me }) {
+                    releaseWaitCount++
+                    changed.awaitUninterruptibly()
+                }
                 takeHandlesLocked(CloseReason.Owner) { it.owner === owner }
             }
         releaseAll(closing)
@@ -950,6 +961,18 @@ class SshConnections internal constructor(
 
     /** The attempts in the table; for tests. */
     internal val attemptCount: Int get() = lock.withLock { attempts.size }
+
+    /** How many times an attempt began to wait in line; tests see that a thread reached that wait. */
+    internal val lineWaits: Long get() = lock.withLock { lineWaitCount }
+
+    /** How many times a release began to wait for a notice; for tests. */
+    internal val releaseWaits: Long get() = lock.withLock { releaseWaitCount }
+
+    /** How many times an attempt began to wait for a passphrase; for tests. */
+    internal val passphraseWaits: Long get() = lock.withLock { passphraseWaitCount }
+
+    /** Whether the calling thread holds the lock; tests check where a call is made from. */
+    internal val lockHeld: Boolean get() = lock.isHeldByCurrentThread
 
     /** Renames the profile [id] through [store], with the profile marked as changing meanwhile. */
     @WorkerThread
