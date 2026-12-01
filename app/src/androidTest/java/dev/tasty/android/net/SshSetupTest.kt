@@ -76,8 +76,8 @@ class SshSetupTest {
         // The entry of the process stays open for the rest of the run, so its folders are not removed.
         val entry = runBlocking { NetworkEntry.forApp(context) }
         val rows = entry.net.settings().associateBy { it.key }
-        val home = File(context.noBackupFilesDir, NetworkEntry.SSH_HOME_DIR_NAME)
-        val ssh = File(context.noBackupFilesDir, SshFolder.DIR_NAME)
+        val home = File(context.noBackupFilesDir, "ssh-home")
+        val ssh = File(context.noBackupFilesDir, "ssh")
         Log.i(TAG, "forApp: home=${rows["embedded.home"]?.value} ssh_dir=${rows["embedded.ssh_dir"]?.value}")
         assertEquals(home.absolutePath, rows.getValue("embedded.home").value)
         assertEquals(ssh.absolutePath, rows.getValue("embedded.ssh_dir").value)
