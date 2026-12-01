@@ -35,4 +35,12 @@ class AppNetTest {
         // Not the signals themselves: a reader cannot start or stop them.
         assertFalse(signals is AppSignals)
     }
+
+    @Test
+    fun theAppEntryHasThePumpOfTheProcess() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val entry = runBlocking { NetworkEntry.forApp(context) }
+        // The pump of the process reads the app's entry, not one of its own.
+        assertSame(entry.net, AppNet.of(context).events?.net)
+    }
 }

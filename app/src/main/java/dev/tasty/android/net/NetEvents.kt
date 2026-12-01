@@ -33,7 +33,13 @@ class NetEvents internal constructor(
     private val source: EventSource,
     private val scope: CoroutineScope,
 ) {
-    constructor(net: TastyNet) : this(EventSource.of(net), CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    constructor(net: TastyNet) : this(EventSource.of(net), CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+        this.net = net
+    }
+
+    /** The library object it reads, when it was made from one; tests check the app's wiring with it. */
+    internal var net: TastyNet? = null
+        private set
 
     /** What [NetEvents] reads from the library; tests give a fake. */
     internal interface EventSource {
