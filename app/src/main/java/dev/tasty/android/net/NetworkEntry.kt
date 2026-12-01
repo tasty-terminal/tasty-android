@@ -39,6 +39,8 @@ class NetworkEntry private constructor(
     val sshFolder: SshFolder,
     /** The broker that answers the questions of SSH connections; it lives as long as the entry. */
     val prompts: SshPromptBroker,
+    /** The local network check the library was given, or null; for the tests of [forApp]. */
+    internal val localNetworkCheck: LocalNetworkCheck?,
 ) : AutoCloseable {
     /** Frees the library object. The app's entry from [forApp] lives as long as the process. */
     override fun close() = net.close()
@@ -79,7 +81,7 @@ class NetworkEntry private constructor(
                     localNetworkCheck,
                 )
             prompts.useSettings(net.settings())
-            return NetworkEntry(net, store, sshHome, sshFolder, prompts)
+            return NetworkEntry(net, store, sshHome, sshFolder, prompts, localNetworkCheck)
         }
 
         /**
