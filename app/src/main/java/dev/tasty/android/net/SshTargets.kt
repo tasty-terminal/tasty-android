@@ -192,7 +192,7 @@ class SshTargets internal constructor(
                         if (closed) throw SshTargetException(Kind.Closed, stamp.alias)
                         val now = profiles.get(id) ?: throw SshTargetException(Kind.Changed, stamp.alias)
                         current = now
-                        if (stampOf(now) == stamp) register(now, stamp, keys) else null
+                        if (stampOf(now, now.alias) == stamp) register(now, stamp, keys) else null
                     }
                 if (fingerprints != null) return fingerprints
             } finally {
@@ -266,7 +266,7 @@ class SshTargets internal constructor(
      */
     private fun stampOf(
         profile: SshProfile,
-        alias: String = profile.alias,
+        alias: String,
     ): Stamp {
         val names = profile.keyNames.toList()
         return Stamp(
