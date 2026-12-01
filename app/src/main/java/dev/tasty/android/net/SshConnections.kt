@@ -27,7 +27,9 @@ import kotlin.concurrent.withLock
 fun interface SshOwner {
     /**
      * A notice for this owner. Called on any thread, never under a lock of the connections; returns
-     * soon. It may release an owner or open again; [SshConnections.release] has the rule for both.
+     * soon. It may release an owner or open again: a release in it does not deadlock, a released
+     * owner is not registered again, and the marks of notices go by identity
+     * ([SshConnections.release] has the rule).
      */
     fun onNotice(notice: SshNotice)
 }
