@@ -106,6 +106,9 @@ internal interface DefaultNetworkSource {
     fun register(callback: ConnectivityManager.NetworkCallback)
 
     fun unregister(callback: ConnectivityManager.NetworkCallback)
+
+    /** The default network the system reports now, or null when there is none. */
+    fun current(): AppEvent.NetworkChanged?
 }
 
 internal class ConnectivityDefaultNetworkSource(
@@ -116,6 +119,12 @@ internal class ConnectivityDefaultNetworkSource(
 
     override fun unregister(callback: ConnectivityManager.NetworkCallback) =
         connectivity.unregisterNetworkCallback(callback)
+
+    override fun current(): AppEvent.NetworkChanged? {
+        val network = connectivity.activeNetwork ?: return null
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
+        return AppEvent.NetworkChanged(network.networkHandle, AppSignals.kindOf(capabilities))
+    }
 }
 
 /**
@@ -136,12 +145,14 @@ internal class ConnectivityDefaultNetworkSource(
  * switches while stopped are not seen. A [start] that finds the lifecycle below started while the
  * side kept is the foreground sends [AppEvent.Background] for it, with the next number.
  *
- * The network comes from `registerDefaultNetworkCallback`. Right after registration the system
- * reports the current default network, if there is one. That first report is sent as
- * [AppEvent.NetworkChanged], so a collector learns which network it starts on and can tell a
- * later switch from it; nothing was open before [start], so treating it as a change closes nothing.
- * With no default network at [start] nothing is sent until one appears. [stop] forgets the
- * network, so the next [start] sends the then-current network again.
+ * The network comes from `registerDefaultNetworkCallback`. At [start], right after the
+ * registration, the default network the system reports now (`activeNetwork`) is taken and sent as
+ * [AppEvent.NetworkChanged], before the callback's first report: so [currentNetwork] already has
+ * the network the app starts on when [start] returns, and a collector can tell a later switch from
+ * it. The callback's first report then names the same network (nothing more is sent) or a later
+ * one. Nothing was open before [start], so treating it as a change closes nothing. With no default
+ * network at [start] nothing is sent until one appears. [stop] forgets the network, so the next
+ * [start] sends the then-current network again.
  *
  * Events are not kept for later collectors: collect [events] before calling [start]. A collector
  * that falls more than [BUFFER] events behind loses the oldest ones.
@@ -223,6 +234,11 @@ class AppSignals internal constructor(
                 }
                 throw e
             }
+            // The callback's own first report waits for this lock, so the network is still unknown here.
+            startNetwork()?.let {
+                network = it
+                flow.tryEmit(it)
+            }
             // Stopped while in the foreground and now in the background: the lifecycle replays no
             // ON_STOP, so the switch missed while stopped is sent here.
             if (side.foreground && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -230,6 +246,15 @@ class AppSignals internal constructor(
             }
         }
     }
+
+    /** The default network the system reports now; null when there is none or it cannot be read. */
+    private fun startNetwork(): AppEvent.NetworkChanged? =
+        try {
+            networks.current()
+        } catch (_: Exception) {
+            // The callback reports it soon.
+            null
+        }
 
     /** Stops reporting and releases the network callback. Calling it while stopped does nothing. */
     @MainThread
@@ -289,7 +314,7 @@ class AppSignals internal constructor(
                 ConnectivityDefaultNetworkSource(context.getSystemService(ConnectivityManager::class.java)),
             )
 
-        private fun kindOf(capabilities: NetworkCapabilities): NetworkKind =
+        internal fun kindOf(capabilities: NetworkCapabilities): NetworkKind =
             when {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkKind.Wifi
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkKind.Cellular

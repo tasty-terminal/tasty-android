@@ -52,6 +52,8 @@ class AppSignalsTest {
             unregistered += callback
             real.unregister(callback)
         }
+
+        override fun current(): AppEvent.NetworkChanged? = real.current()
     }
 
     /** A source with no network, for the lifecycle checks. */
@@ -59,10 +61,17 @@ class AppSignalsTest {
         override fun register(callback: ConnectivityManager.NetworkCallback) = Unit
 
         override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
+
+        override fun current(): AppEvent.NetworkChanged? = null
     }
 
-    /** Keeps the callbacks it is given without registering them, so only the test calls them. */
-    private class HeldSource : DefaultNetworkSource {
+    /**
+     * Keeps the callbacks it is given without registering them, so only the test calls them, and
+     * answers [now] as the current network, as the system does before the first callback came.
+     */
+    private class HeldSource(
+        private val now: AppEvent.NetworkChanged? = null,
+    ) : DefaultNetworkSource {
         val registered = mutableListOf<ConnectivityManager.NetworkCallback>()
 
         override fun register(callback: ConnectivityManager.NetworkCallback) {
@@ -70,6 +79,8 @@ class AppSignalsTest {
         }
 
         override fun unregister(callback: ConnectivityManager.NetworkCallback) = Unit
+
+        override fun current(): AppEvent.NetworkChanged? = now
     }
 
     /** Fails the first registration, as the system does over its request limit, then passes on. */
@@ -89,6 +100,8 @@ class AppSignalsTest {
             unregistered += callback
             real.unregister(callback)
         }
+
+        override fun current(): AppEvent.NetworkChanged? = real.current()
     }
 
     @After
@@ -113,9 +126,8 @@ class AppSignalsTest {
     private fun stop(signals: AppSignals) = instrumentation.runOnMainSync { signals.stop() }
 
     /**
-     * The handle of the default network as the system's own default network callback reports it.
-     * `activeNetwork` is not used: on the API 37 emulator it returned null to this app (which has
-     * no INTERNET permission yet) while the default network callback reported the network.
+     * The handle of the default network as the system's own default network callback reports it: a
+     * reference that does not go through the code under test, which reads `activeNetwork` at start.
      */
     private fun systemDefaultNetwork(): Long {
         val handles = LinkedBlockingQueue<Long>()
@@ -548,6 +560,8 @@ class AppSignalsTest {
             real.unregister(callback)
             throw IllegalStateException("release refused for the test")
         }
+
+        override fun current(): AppEvent.NetworkChanged? = real.current()
     }
 
     @Test
@@ -587,6 +601,24 @@ class AppSignalsTest {
         assertEquals(network, signals.currentNetwork())
         stop(signals)
         assertNull(signals.currentNetwork())
+    }
+
+    @Test
+    fun theStartNetworkIsKnownBeforeItsFirstCallback() {
+        val now = AppEvent.NetworkChanged(42, NetworkKind.Wifi)
+        val signals = AppSignals(TestLifecycleOwner(Lifecycle.State.CREATED).lifecycle, HeldSource(now))
+        val events = collect(signals)
+        start(signals)
+        // No callback came, and the query already has the network the system reports as the default.
+        assertEquals(now, signals.currentNetwork())
+        assertEquals(now, events.next())
+        stop(signals)
+        assertNull(signals.currentNetwork())
+
+        // The real source answers the system's default network.
+        val real = ConnectivityDefaultNetworkSource(connectivity).current()
+        Log.i(TAG, "current network handle=${real?.handle} kind=${real?.kind}")
+        assertEquals(systemDefaultNetwork(), real?.handle)
     }
 
     private companion object {
