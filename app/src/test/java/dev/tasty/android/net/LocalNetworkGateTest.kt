@@ -370,4 +370,14 @@ class LocalNetworkGateTest {
         assertEquals(listOf("request returned", "endTurn returned"), events)
         assertFalse(waiting.answer())
     }
+
+    @Test
+    fun aRequesterThatThrowsAfterAYesEndsItsRequestWithNo() {
+        gate.attach { generation ->
+            gate.onRequestResult(generation, true)
+            throw IllegalStateException("for the test")
+        }
+        foreground()
+        assertFalse(check().answer())
+    }
 }

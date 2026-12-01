@@ -51,8 +51,9 @@ class AndroidLocalNetworkPermission(
 fun interface LocalNetworkRequester {
     /**
      * Starts the request of [generation]. It returns at once; throwing ends the waits of that
-     * request with no. The gate calls it with its lock held, so it must not wait for another
-     * thread that uses the gate; calling [LocalNetworkGate.onRequestResult] from it is fine.
+     * request with no, also after an answer it gave. The gate calls it with its lock held, so it
+     * must not wait for another thread that uses the gate; calling
+     * [LocalNetworkGate.onRequestResult] from it is fine.
      */
     @MainThread
     fun request(generation: Long)
@@ -198,7 +199,7 @@ class LocalNetworkGate internal constructor(
                         try {
                             to.request(request.generation)
                         } catch (_: Throwable) {
-                            finish(request, false)
+                            refuse(request)
                         }
                     }
                 }
@@ -284,6 +285,18 @@ class LocalNetworkGate internal constructor(
         lock.withLock {
             if (request.answer != null) return
             request.answer = answer && clock.nanoTime() < request.deadline
+            if (open === request) open = null
+            changed.signalAll()
+        }
+    }
+
+    /**
+     * Ends [request] with no, also when the requester answered it in the call that then threw: no
+     * waiting check read that answer, as the call runs in [lock].
+     */
+    private fun refuse(request: Request) {
+        lock.withLock {
+            request.answer = false
             if (open === request) open = null
             changed.signalAll()
         }
