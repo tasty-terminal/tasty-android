@@ -164,6 +164,47 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun anAnswerAfterTheTimeoutIsNoAnswerAlsoBeforeTheWaitSeesIt() {
+        val screen = Screen()
+        broker.attach(screen)
+        broker.timeout = Duration.ofSeconds(30)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        val question = screen.nextShown()
+        // The screen answers first, with the clock already past the question's time.
+        now.addAndGet(Duration.ofSeconds(31).toNanos())
+        question.answer("late".toCharArray())
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(question, screen.nextHidden())
+        release.countDown()
+    }
+
+    @Test
+    fun aQuestionWhoseTimeRanOutInLineIsNotShown() {
+        val screen = Screen()
+        broker.attach(screen)
+        broker.timeout = Duration.ofSeconds(30)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val first = later { broker.password("a", "h") }
+        val firstShown = screen.nextShown()
+        broker.timeout = Duration.ofSeconds(10)
+        val second = later { broker.password("b", "h") }
+        Thread.sleep(SETTLE_MS)
+        // Past the second's time and not the first's: the answer to the first makes the second
+        // next, before its own wait looks at the clock again.
+        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        firstShown.answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(firstShown, screen.nextHidden())
+        Thread.sleep(SETTLE_MS)
+        assertTrue(screen.shown.isEmpty())
+        release.countDown()
+    }
+
+    @Test
     fun noScreenNoAttemptOrTheMainThreadAnswerAtOnce() {
         val release = CountDownLatch(1)
         val attempt = holdAttempt(release)

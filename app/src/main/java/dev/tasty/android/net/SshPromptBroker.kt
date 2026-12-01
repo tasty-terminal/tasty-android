@@ -131,9 +131,10 @@ class SshQuestionHandle internal constructor(
  *   questions back does not wait for the opening call to return. A callback the library already
  *   made stays until it returns, and the library drops a late answer.
  * - One question is shown at a time, in the order they came in. Each one waits up to [timeout]
- *   (the library's `embedded.prompt_timeout`, [useSettings]); the library's own wait for it is
- *   separate, and either may end first. How the connection ended is read from the error the
- *   opening call returns, not from the questions.
+ *   (the library's `embedded.prompt_timeout`, [useSettings]), also while in line; an answer that
+ *   comes after that is no answer, and a question past it is not shown. The library's own wait
+ *   for it is separate, and either may end first. How the connection ended is read from the error
+ *   the opening call returns, not from the questions.
  *
  * Answers are not kept: the broker hands them to the library and keeps no reference once the
  * callback returns, and no answer is in a log, a [toString] or a state object. Passwords,
@@ -361,7 +362,8 @@ class SshPromptBroker(
         answer: Answer,
     ): List<() -> Unit> {
         if (entry.answer != null) return emptyList()
-        entry.answer = answer
+        // An answer that comes once the question's time is up is no answer.
+        entry.answer = if (isPastDeadline(entry)) Answer.None else answer
         changed.signalAll()
         val actions = mutableListOf<() -> Unit>()
         queue.remove(entry)
@@ -379,7 +381,8 @@ class SshPromptBroker(
         while (true) {
             val next = queue.removeFirstOrNull() ?: return emptyList()
             val target = screen
-            if (target == null || background || running == 0 || next.generation != generation) {
+            val stale = next.generation != generation || isPastDeadline(next)
+            if (target == null || background || running == 0 || stale) {
                 next.answer = Answer.None
                 changed.signalAll()
                 continue
@@ -402,6 +405,8 @@ class SshPromptBroker(
             target.show(handle)
         }
     }
+
+    private fun isPastDeadline(entry: Entry) = entry.deadline - clock.nanoTime() <= 0
 
     private fun withdrawAllLocked(): List<() -> Unit> {
         val actions = mutableListOf<() -> Unit>()
