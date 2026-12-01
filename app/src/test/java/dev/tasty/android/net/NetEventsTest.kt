@@ -6,6 +6,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.ConnectionRecord
@@ -30,6 +31,8 @@ class NetEventsTest {
 
         @Volatile var connectionReads = 0
 
+        @Volatile var connectionList: List<ConnectionRecord> = emptyList()
+
         /** With nothing queued it waits a little, as the real stream waits for its timeout. */
         override fun next(timeout: Duration): NetEvent? =
             synchronized(queued) { queued.removeFirstOrNull() } ?: run {
@@ -44,7 +47,7 @@ class NetEventsTest {
 
         override fun connections(): List<ConnectionRecord> {
             connectionReads++
-            return emptyList()
+            return connectionList
         }
     }
 
@@ -111,6 +114,17 @@ class NetEventsTest {
         // No event, no read.
         assertFalse(events.pumpOnce(Duration.ZERO))
         assertEquals(1, source.connectionReads)
+    }
+
+    @Test
+    fun theConnectionListIsTheSnapshot() {
+        // The pump never looks into a record, so a list that holds no real one stands in for it.
+        @Suppress("UNCHECKED_CAST")
+        val list = listOf<Any?>(null) as List<ConnectionRecord>
+        source.connectionList = list
+        source.queued += NetEvent.Removed(2u)
+        assertTrue(events.pumpOnce(Duration.ZERO))
+        assertSame(list, events.connections.value)
     }
 
     @Test

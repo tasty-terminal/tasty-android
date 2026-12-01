@@ -3,7 +3,9 @@ package dev.tasty.android.net
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -12,11 +14,20 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
+import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** The signal hub with a fake source, fake connections and a scheduler on a fake clock, all on the test thread. */
 class AppSignalHubTest {
     private class Source : NetworkSignalSource {
-        val flow = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
+        /** Made as [AppSignals] makes its own: a slow collector loses the oldest events. */
+        val flow =
+            MutableSharedFlow<AppEvent>(
+                extraBufferCapacity = AppSignals.BUFFER,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
         override val events = flow
 
         @Volatile var side = AppSide.NotStarted
@@ -107,7 +118,7 @@ class AppSignalHubTest {
         )
 
         var now = 0L
-        val ready = ArrayDeque<() -> Unit>()
+        val ready = ConcurrentLinkedDeque<() -> Unit>()
         private val timers = mutableListOf<Timer>()
 
         override fun execute(task: () -> Unit) = ready.addLast(task)
@@ -307,6 +318,43 @@ class AppSignalHubTest {
         source.switchTo(foreground = false)
         scheduler.runReady()
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)
+    }
+
+    @Test
+    fun moreEventsThanTheBufferApplyTheLatestNetwork() {
+        val executor = Executors.newSingleThreadExecutor()
+        val slowScope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
+        try {
+            val slow =
+                AppSignalHub(
+                    source,
+                    { onStart() },
+                    emptyList(),
+                    connections,
+                    scheduler,
+                    slowScope,
+                    AppSignalHub.GRACE,
+                    AppSignalHub.SETTLE,
+                )
+            source.network(1, send = false)
+            assertTrue(slow.start())
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            scheduler.runReady()
+            log.clear()
+            // The collector's thread is busy while twice the buffer of networks come and go.
+            val busy = CountDownLatch(1)
+            executor.execute { busy.await(5, TimeUnit.SECONDS) }
+            repeat(2 * AppSignals.BUFFER) { source.network(it + 2L) }
+            busy.countDown()
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+            // The oldest events were dropped; what was kept still applies the latest network once.
+            assertTrue(scheduler.ready.size in 1..AppSignals.BUFFER + 1)
+            scheduler.runReady()
+            assertEquals(listOf("cancelAll NetworkChanged", "closeAll NetworkChanged"), log)
+        } finally {
+            slowScope.cancel()
+            executor.shutdownNow()
+        }
     }
 
     @Test

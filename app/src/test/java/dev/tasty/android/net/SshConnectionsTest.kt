@@ -1336,6 +1336,44 @@ class SshConnectionsTest {
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), notices.toList())
     }
 
+    @Test
+    fun aCancelWithdrawsTheQuestionsBeforeTheOpenReturns() {
+        val screen = Screen()
+        prompts.attach(screen)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val answered = LinkedBlockingQueue<String>()
+        backend.onOpen = { _, _ ->
+            threads.submit { answered.put(prompts.password("me", "box") ?: "none") }
+            entered.countDown()
+            // This open does not end on the cancel of its handle.
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val attempt = connections.openSftp(owner, "p1")
+        val opening = run(attempt)
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        attempt.cancel()
+        // The question went back while the open still runs.
+        assertEquals("none", answered.poll(5, TimeUnit.SECONDS))
+        assertNull(prompts.shownQuestion)
+        assertFalse(opening.isDone)
+        release.countDown()
+        assertEquals(StopReason.UserCancel, opening.result().stop())
+    }
+
+    @Test
+    fun aRemoveWithAFailedSyncStillForgets() {
+        connections.openSftp(owner, "p1").await().opened()
+        val removal =
+            connections.removeProfile(Store(ProfileSave.PublishedSyncFailed(IllegalStateException("sync"))), "p1")
+        assertEquals("sync", (removal.save as ProfileSave.PublishedSyncFailed).failure.message)
+        assertNull(removal.forgetFailure)
+        assertEquals("forget p1", log.last())
+        assertNull(backend.currentStamp("p1"))
+        assertFalse(connections.isChanging("p1"))
+    }
+
     private companion object {
         /** The limit of the commands in these tests; only the fake timer sees it. */
         val LIMIT: Duration = Duration.ofMinutes(1)
