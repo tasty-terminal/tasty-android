@@ -103,7 +103,8 @@ class NetworkEntry private constructor(
          * - The capability list is empty: the app serves no request channel, so it has no handler for
          *   `net.request` to offer.
          * - There is no P2P path, so `openAttach` and `openRequest` (P2P only) fail with `NoPath`.
-         *   The app connects over SSH (`openSshAttach`, `openSshRequest`, set up by [sshSetup]).
+         *   The app is to connect over SSH (`openSshAttach`, `openSshRequest`, set up by
+         *   [sshSetup]); no app code opens such a connection yet.
          *   Without P2P no `p2p.lock` is made in the key folder.
          */
         fun config(keyDir: File): TastyNetConfig =

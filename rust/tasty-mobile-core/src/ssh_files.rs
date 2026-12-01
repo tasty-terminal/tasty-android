@@ -196,8 +196,10 @@ pub fn ssh_folder_prepare(dir: String) -> Result<(), SshFileError> {
 
 /// Creates the SSH home folder `dir` private to the app (0700) when missing, with its missing
 /// parents, and checks it like the SSH folder: not a link, a folder, the permissions 0700. An
-/// existing entry that fails is reported with [`SshFileError::Unsafe`] and left as it is. The
-/// folder holds no file: the SSH library only expands `~/` and `%d` against it.
+/// existing entry that fails is reported with [`SshFileError::Unsafe`] and left as it is. This
+/// step puts no file in it and does not look at what is inside: the SSH library expands `~/` and
+/// `%d` against it, so a file the configuration names there (a user known-hosts file, for one)
+/// can be written by the library.
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]

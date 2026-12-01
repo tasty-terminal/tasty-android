@@ -20,7 +20,10 @@ sealed interface SshCause {
     /** Cancelled by the app: no screen. */
     data object Cancelled : SshCause
 
-    /** The server refused every way of signing in that was tried. */
+    /**
+     * Signing in failed: the server refused every way that was tried, or a question of a way (a
+     * password, for one) got no answer from the app and the attempt ended there.
+     */
     data class AuthFailed(
         val failure: SshFailure.AuthFailed,
     ) : SshCause

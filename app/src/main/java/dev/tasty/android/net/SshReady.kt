@@ -5,10 +5,10 @@ import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.sshHomePrepare
 
 /**
- * The step before the first SSH connection of the process: every call that opens one (SSH reads,
- * the remote Tasty list) goes through [prepare] first. Making the [NetworkEntry] passes the paths
- * only, so the device key and the trust store do not depend on the state of the SSH files; this
- * step makes and checks them.
+ * The step before the first SSH connection of the process: every call that opens one (the SSH
+ * reads and the remote Tasty list, which are still to come) is to go through [prepare] first; no
+ * app code opens one yet. Making the [NetworkEntry] passes the paths only, so the device key and
+ * the trust store do not depend on the state of the SSH files; this step makes and checks them.
  */
 object SshReady {
     /**
