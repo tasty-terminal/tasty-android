@@ -8,6 +8,7 @@ import org.junit.Test
 import uniffi.tasty_net.SettingEntry
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -318,5 +319,55 @@ class LocalNetworkGateTest {
         }
         foreground()
         assertFalse(check().answer())
+    }
+
+    @Test
+    fun aRequestWhoseDeadlinePassedBeforeTheMainThreadRanItIsNotStarted() {
+        val late =
+            LocalNetworkGate(
+                permission,
+                {
+                    clock.now.addAndGet(Duration.ofSeconds(11).toNanos())
+                    it.run()
+                },
+                clock,
+            )
+        late.timeout = Duration.ofSeconds(10)
+        late.attach(requester)
+        late.follow(AppEvent.Foreground(1))
+        late.beginTurn()
+        assertFalse(threads.submit<Boolean> { late.allow("box", null) }.answer())
+        assertTrue(requester.asked.isEmpty())
+    }
+
+    @Test
+    fun anEndThatComesWhileTheRequesterRunsWaitsForItsCall() {
+        val posted = LinkedBlockingQueue<Runnable>()
+        val queued = LocalNetworkGate(permission, { posted.put(it) }, clock)
+        val inRequest = CountDownLatch(1)
+        val leave = CountDownLatch(1)
+        val events = CopyOnWriteArrayList<String>()
+        queued.attach {
+            inRequest.countDown()
+            leave.await(5, TimeUnit.SECONDS)
+            events += "request returned"
+        }
+        queued.follow(AppEvent.Foreground(1))
+        queued.beginTurn()
+        val waiting = threads.submit<Boolean> { queued.allow("box", null) }
+        val main = Thread(checkNotNull(posted.poll(5, TimeUnit.SECONDS))).apply { start() }
+        assertTrue(inRequest.await(5, TimeUnit.SECONDS))
+        val ending =
+            Thread {
+                queued.endTurn()
+                events += "endTurn returned"
+            }.apply { start() }
+        // The end reached the gate's lock and waits there, while the requester still runs.
+        assertTrue(ending.parks())
+        leave.countDown()
+        main.join(5000)
+        ending.join(5000)
+        assertEquals(listOf("request returned", "endTurn returned"), events)
+        assertFalse(waiting.answer())
     }
 }
