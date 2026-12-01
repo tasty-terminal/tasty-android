@@ -23,4 +23,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        // The app signals start with the process; when that failed, each start tries again.
+        AppNet.of(this).hub.restart()
+    }
 }

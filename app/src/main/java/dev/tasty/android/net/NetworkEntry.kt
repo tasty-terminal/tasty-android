@@ -2,11 +2,13 @@ package dev.tasty.android.net
 
 import android.content.Context
 import androidx.annotation.WorkerThread
+import dev.tasty.android.AppNet
 import dev.tasty.android.core.filePeerKeyStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SshSetup
@@ -21,8 +23,9 @@ import java.security.SecureRandom
  * or reads the device key in the key folder. The handshakes of [net] check and record peers in
  * [peerStore]; the app reads records for display through the same object.
  *
- * The library wants one [TastyNet] per app process, so the app takes its entry from [forApp].
- * Tests open entries over their own folders with [open].
+ * The library wants one [TastyNet] per app process, so the app takes its entry from [forApp], which
+ * always gives it the process's question broker and local network gate ([AppNet]). Tests open
+ * entries over their own folders with [open].
  *
  * The entry is made with the embedded SSH backend set up over two folders next to the key folder:
  * the SSH home [sshHome] and the SSH folder [sshFolder] ([sshSetup]). Making the entry passes their
@@ -52,9 +55,11 @@ class NetworkEntry private constructor(
 
         /**
          * Opens an entry over [keyDir], with the SSH home [SSH_HOME_DIR_NAME] and the SSH folder
-         * [SshFolder.DIR_NAME] in the same parent folder, and [prompts] answering the questions of
-         * SSH connections. The broker's wait for an answer is taken from the library's settings. It
-         * blocks on file I/O, so it must not run on the UI thread.
+         * [SshFolder.DIR_NAME] in the same parent folder, [prompts] answering the questions of SSH
+         * connections and [localNetworkCheck] the library's local network check (with none, the
+         * library connects without asking; the defaults are for tests' own entries). The broker's
+         * wait for an answer is taken from the library's settings. It blocks on file I/O, so it
+         * must not run on the UI thread.
          *
          * @throws SetupFailure when the device key cannot be made or read, and
          *   [SetupFailure.InvalidSshHome] or [SetupFailure.InvalidSshSetting] when the library
@@ -64,20 +69,30 @@ class NetworkEntry private constructor(
         fun open(
             keyDir: File,
             prompts: SshPromptBroker = SshPromptBroker(),
+            localNetworkCheck: LocalNetworkCheck? = null,
         ): NetworkEntry {
             val parent = keyDir.absoluteFile.parentFile ?: keyDir.absoluteFile
             val sshHome = File(parent, SSH_HOME_DIR_NAME)
             val sshFolder = SshFolder(File(parent, SshFolder.DIR_NAME))
             val store = filePeerKeyStore(File(keyDir, PEERS_DIR_NAME).absolutePath)
-            val net = TastyNet.newWithSsh(config(keyDir), sshSetup(sshHome, sshFolder), store, prompts)
+            val net =
+                TastyNet.newWithSsh(
+                    config(keyDir),
+                    sshSetup(sshHome, sshFolder),
+                    store,
+                    prompts,
+                    localNetworkCheck,
+                )
             prompts.useSettings(net.settings())
             return NetworkEntry(net, store, sshHome, sshFolder, prompts)
         }
 
         /**
          * The entry of this app process over the key folder of [DeviceIdentity.KEY_DIR_NAME] under the
-         * no-backup files folder. The first call opens it on [Dispatchers.IO]; later calls return the
-         * same entry. A failed open is not kept, so the next call tries again.
+         * no-backup files folder, with the process's question broker and local network gate
+         * ([AppNet.prompts], [AppNet.gate]; the gate's wait is taken from the library's settings).
+         * The first call opens it on [Dispatchers.IO] and starts its event pump ([AppNet.events]);
+         * later calls return the same entry. A failed open is not kept, so the next call tries again.
          *
          * @throws SetupFailure when the device key cannot be made or read, or the library refuses
          *   the SSH setup.
@@ -86,7 +101,12 @@ class NetworkEntry private constructor(
             app?.let { return it }
             return appLock.withLock {
                 app ?: withContext(Dispatchers.IO) {
-                    open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME))
+                    val parts = AppNet.of(context)
+                    open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME), parts.prompts, parts.gate)
+                        .also { entry ->
+                            parts.gate.useSettings(entry.net.settings())
+                            parts.entryOpened(entry)
+                        }
                 }.also { app = it }
             }
         }

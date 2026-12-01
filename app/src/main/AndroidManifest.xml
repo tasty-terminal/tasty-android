@@ -2,8 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- The local network permission of API 37; older systems do not know it and ignore it. -->
+  <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
   <application
+    android:name=".TastyApp"
     android:allowBackup="false"
     android:dataExtractionRules="@xml/data_extraction_rules"
     android:fullBackupContent="@xml/backup_rules"

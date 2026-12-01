@@ -1,0 +1,79 @@
+package dev.tasty.android
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import androidx.core.content.ContextCompat
+import dev.tasty.android.net.AndroidLocalNetworkPermission
+import dev.tasty.android.net.AppSignalHub
+import dev.tasty.android.net.AppSignals
+import dev.tasty.android.net.LocalNetworkGate
+import dev.tasty.android.net.NetEvents
+import dev.tasty.android.net.NetworkEntry
+import dev.tasty.android.net.SshConnections
+import dev.tasty.android.net.SshOpenBackendNet
+import dev.tasty.android.net.SshPromptBroker
+
+/** The app process: it makes the process's network objects ([AppNet]) and starts the app signals. */
+class TastyApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val net = AppNet.of(this)
+        if (!net.hub.start()) {
+            // Only the cause's name: the activity's next start tries again.
+            Log.w(TAG, "app signals did not start: ${net.hub.startFailure}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "TastyApp"
+    }
+}
+
+/**
+ * The network objects of the app process, one each: the app signals, the question broker, the
+ * local network gate, the SSH connections and the hub that applies the signals to them. The app's
+ * [NetworkEntry] ([NetworkEntry.forApp]) is made with this broker and gate, whoever asks for it
+ * first; once it is open, [events] reads its event stream.
+ *
+ * Making them opens no file and no connection; [TastyApp] makes them at the start of the process.
+ */
+class AppNet private constructor(
+    context: Context,
+) {
+    private val signals = AppSignals.forApp(context)
+
+    /** Answers the questions of SSH connections. */
+    val prompts = SshPromptBroker()
+
+    /** Answers the library's local network check. */
+    val gate = LocalNetworkGate(AndroidLocalNetworkPermission(context), ContextCompat.getMainExecutor(context))
+
+    /** The one way the app opens SSH. */
+    val connections = SshConnections(SshOpenBackendNet(context), prompts, gate)
+
+    /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
+    val hub = AppSignalHub(signals, prompts, gate, connections)
+
+    /** The event pump of the app's entry; null until the entry is open. */
+    @Volatile var events: NetEvents? = null
+        private set
+
+    /** Starts the event pump of [entry], the app's entry, once. */
+    internal fun entryOpened(entry: NetworkEntry) {
+        synchronized(this) {
+            if (events != null) return
+            events = NetEvents(entry.net).also { it.start() }
+        }
+    }
+
+    companion object {
+        @Volatile private var app: AppNet? = null
+
+        /** The objects of this process; the first call makes them. */
+        fun of(context: Context): AppNet =
+            app ?: synchronized(this) {
+                app ?: AppNet(context.applicationContext).also { app = it }
+            }
+    }
+}
