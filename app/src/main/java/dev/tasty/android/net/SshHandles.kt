@@ -411,34 +411,42 @@ class ExecHandle internal constructor(
     /** How the library said the command ended, once it was read; null before. */
     val end: ExecEnd? get() = ended.get()
 
-    /** The next output or the end, waiting up to [timeout] (null: no limit). */
+    /**
+     * The next output or the end, waiting up to [timeout] (null: no limit). Once the app closed the
+     * handle, also while the read ran, it returns [ExecRead.Closed]: what the read brought is
+     * dropped and does not become [end].
+     */
     fun next(timeout: Duration?): ExecRead {
         closedFor?.let { return ExecRead.Closed(it) }
         val event: ExecEventRecord?
         try {
             event = port.next(timeout)
         } catch (e: ExecFailure) {
+            closedFor?.let { return ExecRead.Closed(it) }
             ended.compareAndSet(null, ExecEnd.Failed(e))
-            return closedFor?.let { ExecRead.Closed(it) } ?: ExecRead.Failed(e)
+            return ExecRead.Failed(e)
         } catch (e: IllegalStateException) {
             return ExecRead.Closed(closedFor ?: throw e)
         }
-        if (event == null) return closedFor?.let { ExecRead.Closed(it) } ?: ExecRead.Waiting
+        closedFor?.let { return ExecRead.Closed(it) }
+        if (event == null) return ExecRead.Waiting
         if (event is ExecEventRecord.Exit) ended.compareAndSet(null, ExecEnd.Exit(event.status))
         return ExecRead.Event(event)
     }
 
     /**
      * Stops the command for [reason] (the first reason counts) with the library's force close;
-     * the handle stays open so the end can still be read.
+     * the handle stays open so the end can still be read. An [IllegalStateException] of a handle
+     * the app did not close is a defect and goes on.
      */
     fun stop(reason: AppStopReason) {
         stop.compareAndSet(null, reason)
         if (closedFor != null) return
         try {
             port.forceClose()
-        } catch (_: IllegalStateException) {
-            // Closed meanwhile.
+        } catch (e: IllegalStateException) {
+            // Closed by the app meanwhile, or a defect.
+            if (closedFor == null) throw e
         }
     }
 

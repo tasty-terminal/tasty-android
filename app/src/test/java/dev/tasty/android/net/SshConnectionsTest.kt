@@ -1214,4 +1214,30 @@ class SshConnectionsTest {
         assertTrue(given.all { it == '\u0000' })
         assertNotNull(hidden.poll(5, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun outputThatComesAfterTheAppClosedTheCommandIsDropped() {
+        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        val port = backend.execs.single()
+        val inNext = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        port.onNext = {
+            inNext.countDown()
+            check(go.await(5, TimeUnit.SECONDS))
+            ExecEventRecord.Exit(ExitRecord.Code(0u))
+        }
+        val reading = threads.submit<ExecRead> { exec.next(null) }
+        assertTrue(inNext.await(5, TimeUnit.SECONDS))
+        exec.close()
+        go.countDown()
+        assertEquals(ExecRead.Closed(CloseReason.Owner), reading.get(5, TimeUnit.SECONDS))
+        assertNull(exec.end)
+    }
+
+    @Test
+    fun aStopFailureOfAnOpenCommandIsNotSwallowed() {
+        val exec = connections.openExec(owner, "p1", "git log").await().opened()
+        backend.execs.single().failForceClose = true
+        assertThrows(IllegalStateException::class.java) { exec.stop(AppStopReason.UserCancel) }
+    }
 }
