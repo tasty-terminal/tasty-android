@@ -487,6 +487,8 @@ class SshConnections internal constructor(
         closeStdin: Boolean,
     ): Entry {
         val cancel = backend.newCancel()
+        // Decided in the lock: once the admission leaves it, a cancel of the attempt closes the handle.
+        var refusedNow = false
         return lock
             .withLock {
                 if (owners.none { it === owner }) owners += owner
@@ -507,11 +509,12 @@ class SshConnections internal constructor(
                     entry.result = refused
                     entry.done = true
                     entry.status.value = AttemptStatus.Done
+                    refusedNow = true
                 }
                 entry
             }.also {
                 onAdmitted()
-                if (it.done) closeQuietly(it.cancel)
+                if (refusedNow) closeQuietly(cancel)
             }
     }
 

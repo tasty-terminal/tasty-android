@@ -1620,4 +1620,20 @@ class SshConnectionsTest {
         assertEquals(0, backend.tokens[0].cancels.get())
         assertEquals(StopReason.UserCancel, checkNotNull(behindResult.poll(5, TimeUnit.SECONDS)).stop())
     }
+
+    @Test
+    fun aCancelRightAfterTheAdmissionClosesTheCancelHandleOnce() {
+        lateinit var cancelNow: () -> Unit
+        connections.onAdmitted = { cancelNow() }
+        // The owner goes away after the admission left the lock, before it returned.
+        cancelNow = { connections.release(owner) }
+        val gone = connections.openSftp(owner, "p1")
+        assertEquals(StopReason.OwnerGone, gone.await().stop())
+        // A refused admission closes it once too.
+        cancelNow = {}
+        connections.beginCleanup()
+        connections.endCleanup(nextForeground = false)
+        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        assertEquals(listOf(1, 1), backend.tokens.map { it.closes.get() })
+    }
 }
