@@ -169,8 +169,11 @@ class AppSignals internal constructor(
 
     /**
      * Starts reporting. Calling it again while started does nothing. When the network callback
-     * cannot be registered (for example over the system's limit of network requests per app), the
-     * exception reaches the caller and the signals stay stopped, so a later call can try again.
+     * cannot be registered (for example over the system's limit of network requests per app), or
+     * the lifecycle refuses the observer, the exception reaches the caller and the signals stay
+     * stopped, so a later call can try again. In the second case the registered callback is
+     * released first; when that release throws too, its exception is added to the one thrown as
+     * suppressed.
      */
     @MainThread
     fun start() {
@@ -189,9 +192,16 @@ class AppSignals internal constructor(
             try {
                 lifecycle.addObserver(observer)
             } catch (e: Throwable) {
-                // The lifecycle refuses observers off the main thread.
-                networks.unregister(cb)
-                callback = null
+                // The lifecycle refuses observers off the main thread. The signals stay stopped
+                // also when the release fails: a late call of cb finds it is not the callback.
+                try {
+                    networks.unregister(cb)
+                } catch (release: Throwable) {
+                    e.addSuppressed(release)
+                } finally {
+                    callback = null
+                    network = null
+                }
                 throw e
             }
             // Stopped while in the foreground and now in the background: the lifecycle replays no

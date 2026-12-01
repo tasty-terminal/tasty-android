@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -515,6 +516,55 @@ class AppSignalsTest {
         assertEquals(systemDefaultNetwork(), seen.filterIsInstance<AppEvent.NetworkChanged>().single().handle)
         stop(signals)
         assertEquals(listOf(source.attempts[1]), source.unregistered)
+    }
+
+    /** A lifecycle that refuses every observer, as the real one does off the main thread. */
+    private class RefusingLifecycle : Lifecycle() {
+        override val currentState: State = State.CREATED
+
+        override fun addObserver(observer: LifecycleObserver): Unit =
+            throw IllegalStateException("refused for the test")
+
+        override fun removeObserver(observer: LifecycleObserver) = Unit
+    }
+
+    /** Releases on the real ConnectivityManager, then throws. */
+    private class FailingReleaseSource(
+        private val real: DefaultNetworkSource,
+    ) : DefaultNetworkSource {
+        val attempts = mutableListOf<ConnectivityManager.NetworkCallback>()
+        val unregistered = mutableListOf<ConnectivityManager.NetworkCallback>()
+
+        override fun register(callback: ConnectivityManager.NetworkCallback) {
+            real.register(callback)
+            attempts += callback
+        }
+
+        override fun unregister(callback: ConnectivityManager.NetworkCallback) {
+            unregistered += callback
+            real.unregister(callback)
+            throw IllegalStateException("release refused for the test")
+        }
+    }
+
+    @Test
+    fun aRefusedObserverWithAFailedReleaseLeavesTheSignalsStopped() {
+        val source = FailingReleaseSource(ConnectivityDefaultNetworkSource(connectivity))
+        val signals = AppSignals(RefusingLifecycle(), source)
+
+        var thrown: Throwable? = null
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertEquals("refused for the test", thrown?.message)
+        assertEquals(listOf("release refused for the test"), thrown!!.suppressed.map { it.message })
+        assertEquals(source.attempts, source.unregistered)
+
+        // Stopped: stop releases nothing, and the next start registers again.
+        stop(signals)
+        assertEquals(1, source.unregistered.size)
+        instrumentation.runOnMainSync { thrown = runCatching { signals.start() }.exceptionOrNull() }
+        assertEquals("refused for the test", thrown?.message)
+        assertEquals(2, source.attempts.size)
+        assertEquals(source.attempts, source.unregistered)
     }
 
     @Test
