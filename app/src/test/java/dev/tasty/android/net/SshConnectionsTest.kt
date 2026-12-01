@@ -1339,8 +1339,8 @@ class SshConnectionsTest {
     fun aCommandIsStoppedAtItsLimit() {
         val exec = connections.openExec(owner, "p1", "git log", Duration.ofSeconds(30)).await().opened()
         val task = timer.tasks.single()
-        // The limit counts from the open, so a little of it passed before the hand-over.
-        assertTrue(task.delay <= Duration.ofSeconds(30) && task.delay > Duration.ofSeconds(25))
+        // Started when the library's open returned, with the whole limit; no clock is read for it.
+        assertEquals(Duration.ofSeconds(30), task.delay)
         task.run()
         assertEquals(AppStopReason.AppTimeout, exec.appStop)
         assertEquals("exec1 forceClose", log.last())
@@ -1676,10 +1676,10 @@ class SshConnectionsTest {
         val clock = FakeClock()
         val timed = SshConnections(backend, prompts, turns, clock, timer)
         timed.admit()
-        // Ten seconds pass between the library's open and the hand-over.
+        // Ten seconds pass between the library's open and the hand-over: the limit started before.
         backend.onCurrentStamp = { if (backend.execs.isNotEmpty()) clock.now.set(Duration.ofSeconds(10).toNanos()) }
         timed.openExec(owner, "p1", "git log", Duration.ofSeconds(30)).await().opened()
-        assertEquals(Duration.ofSeconds(20), timer.tasks.single().delay)
+        assertEquals(Duration.ofSeconds(30), timer.tasks.single().delay)
     }
 
     @Test
@@ -1921,5 +1921,24 @@ class SshConnectionsTest {
         connections.cancelAll(StopReason.Background)
         release.countDown()
         assertEquals(StopReason.Background, running.result().stop())
+    }
+
+    @Test
+    fun theLimitRunsWhileTheHandOverWaits() {
+        val inCheck = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.onCurrentStamp = {
+            if (backend.execs.isNotEmpty() && inCheck.count > 0) {
+                inCheck.countDown()
+                check(go.await(5, TimeUnit.SECONDS))
+            }
+        }
+        val opening = run(connections.openExec(owner, "p1", "git log", LIMIT))
+        assertTrue(inCheck.await(5, TimeUnit.SECONDS))
+        // The check before the hand-over is held up, and the limit already runs.
+        timer.tasks.single().run()
+        assertEquals("exec1 forceClose", log.last())
+        go.countDown()
+        assertEquals(AppStopReason.AppTimeout, opening.result().opened().appStop)
     }
 }
