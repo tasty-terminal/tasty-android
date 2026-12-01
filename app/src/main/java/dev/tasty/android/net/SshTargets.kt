@@ -104,6 +104,9 @@ class SshTargets internal constructor(
     /** The registration of each profile ID, read and written in the vault's change lock. */
     private val registered = HashMap<String, Stamp>()
 
+    /** Set by [close]; read and written in the vault's change lock. */
+    private var closed = false
+
     private val onKeyChange: (String) -> Unit = { name ->
         // Called in the vault's change lock.
         val gone = registered.filterValues { name in it.keyNames }
@@ -117,9 +120,13 @@ class SshTargets internal constructor(
         vault.addChangeListener(onKeyChange)
     }
 
-    /** Stops following the key store and removes the registrations this object made. */
+    /**
+     * Stops following the key store and removes the registrations this object made. An [ensure]
+     * that runs meanwhile or comes after registers nothing and fails with [Kind.Closed].
+     */
     fun close() =
         vault.withChangeLock {
+            closed = true
             vault.removeChangeListener(onKeyChange)
             for (stamp in registered.values) net.removeSshTarget(stamp.alias)
             registered.clear()
@@ -146,6 +153,7 @@ class SshTargets internal constructor(
             }
             val stamp =
                 vault.withChangeLock {
+                    if (closed) throw SshTargetException(Kind.Closed, current.alias)
                     stampOf(current).takeUnless { registered[current.id] == it && isInLibrary(current.alias) }
                 } ?: return emptyList()
             // The keys are made from the stamp's own copy of the names: the caller's list can
@@ -156,8 +164,9 @@ class SshTargets internal constructor(
                 for (name in stamp.keyNames) keys += makeKey(name, passphrase)
                 val fingerprints =
                     vault.withChangeLock {
-                        // Read in the lock that forget takes, so a profile removed and forgotten
-                        // meanwhile is not registered again.
+                        // Read in the lock that forget and close take, so a profile removed and
+                        // forgotten, or this object closed, meanwhile is not registered again.
+                        if (closed) throw SshTargetException(Kind.Closed, stamp.alias)
                         val now = profiles.get(id) ?: throw SshTargetException(Kind.Changed, stamp.alias)
                         current = now
                         if (stampOf(now) == stamp) register(now, stamp, keys) else null
@@ -331,5 +340,8 @@ class SshTargetException(
 
         /** The library refused the target (see the cause). */
         Refused,
+
+        /** The targets object was closed ([SshTargets.close]). */
+        Closed,
     }
 }

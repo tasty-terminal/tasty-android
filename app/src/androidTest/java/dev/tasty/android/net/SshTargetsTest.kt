@@ -357,6 +357,26 @@ class SshTargetsTest {
     }
 
     @Test
+    fun anEnsureThatRunsWhileTheObjectClosesRegistersNothing() {
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val profile = profiles.add("box", listOf("locked"))
+        val closing =
+            failure {
+                targets.ensure(profile) {
+                    targets.close()
+                    "test passphrase".toCharArray()
+                }
+            }
+        assertEquals(SshTargetException.Kind.Closed, closing.kind)
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(1, maker.made.size)
+        maker.checkClosed()
+
+        assertEquals(SshTargetException.Kind.Closed, failure { targets.ensure(profile) }.kind)
+        assertEquals(emptyMap<String, Any>(), registered())
+    }
+
+    @Test
     fun aKeyStoredWhenItsPublicKeyFileCannotBeWrittenStillDropsTheRegistration() {
         val old = keys.make("k", "old").publicLine!!
         val profile = profiles.add("box", listOf("k"))
