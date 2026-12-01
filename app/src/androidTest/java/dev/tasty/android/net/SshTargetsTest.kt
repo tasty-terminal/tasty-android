@@ -203,6 +203,32 @@ class SshTargetsTest {
     }
 
     @Test
+    fun keyNamesChangedBetweenTheNameAndCountReadsDoNotRegisterADeletedKey() {
+        keys.make("a", "a")
+        keys.make("b", "b")
+        check(vault.delete("b"))
+        // Deleting a after its handle is made gives it the count b has now.
+        assertEquals(1L, vault.generation("a"))
+        assertEquals(2L, vault.generation("b"))
+        val stored = profiles.add("box", listOf("a"))
+        // The caller's list names a when it is first read and b on every later read.
+        var reads = 0
+        val names =
+            object : AbstractList<String>() {
+                override val size = 1
+
+                override fun get(index: Int) = if (reads++ == 0) "a" else "b"
+            }
+        maker.afterMake = { check(vault.delete("a")) }
+        val failure = failure { targets.ensure(stored.copy(keyNames = names)) }
+        assertEquals(SshTargetException.Kind.KeyMissing, failure.kind)
+        assertEquals("a", failure.subject)
+        assertEquals(emptyMap<String, Any>(), registered())
+        assertEquals(1, maker.made.size)
+        maker.checkClosed()
+    }
+
+    @Test
     fun aLockedKeyKeepsTheOldRegistrationUntilItsPassphraseOpensIt() {
         val plain = keys.make("k", "plain").publicLine!!
         keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
