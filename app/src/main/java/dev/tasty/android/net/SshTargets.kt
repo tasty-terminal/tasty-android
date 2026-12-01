@@ -252,13 +252,16 @@ class SshTargets internal constructor(
     private fun removeUnused(alias: String): Boolean =
         registered.values.none { it.alias == alias } && net.removeSshTarget(alias)
 
-    private fun stampOf(profile: SshProfile) =
-        Stamp(
+    /** The stamp of [profile]; the names are read once, and their change counts come from that copy. */
+    private fun stampOf(profile: SshProfile): Stamp {
+        val names = profile.keyNames.toList()
+        return Stamp(
             profile.alias,
-            profile.keyNames.toList(),
+            names,
             profile.discovery.copy(remoteArgs = profile.discovery.remoteArgs?.toList()),
-            profile.keyNames.map(vault::generation),
+            names.map(vault::generation),
         )
+    }
 
     /** Makes the key [name]: without a passphrase first, then with one when it is locked. */
     private fun makeKey(
