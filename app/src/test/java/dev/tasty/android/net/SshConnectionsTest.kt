@@ -1636,4 +1636,22 @@ class SshConnectionsTest {
         assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
         assertEquals(listOf(1, 1), backend.tokens.map { it.closes.get() })
     }
+
+    @Test
+    fun anEndReadAfterTheOwnerClosedIsNotKept() {
+        val exec = connections.openExec(owner, "p1", "git log", LIMIT).await().opened()
+        val port = backend.execs.single()
+        port.onNext = { ExecEventRecord.Exit(ExitRecord.Code(0u)) }
+        // The owner's close ends after the read came back and was found open.
+        exec.afterRead = { exec.close() }
+        assertEquals(ExecRead.Closed(CloseReason.Owner), exec.next(null))
+        assertNull(exec.end)
+        assertEquals(CloseReason.Owner, exec.closedFor)
+        // The same for a failure.
+        val failing = connections.openExec(owner, "p2", "git log", LIMIT).await().opened()
+        backend.execs[1].onNext = { throw ExecFailure.ChannelTimeout(Duration.ofSeconds(30)) }
+        failing.afterRead = { failing.close() }
+        assertEquals(ExecRead.Closed(CloseReason.Owner), failing.next(null))
+        assertNull(failing.end)
+    }
 }

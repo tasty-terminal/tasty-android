@@ -437,34 +437,42 @@ class ExecHandle internal constructor(
         } catch (e: ExecFailure) {
             closedFor?.let { return closedRead(it) }
             afterRead()
-            ended.compareAndSet(null, ExecEnd.Failed(e))
-            free()
-            return ExecRead.Failed(e)
+            return endWith(ExecEnd.Failed(e), ExecRead.Failed(e))
         } catch (e: IllegalStateException) {
             return closedRead(closedFor ?: throw e)
         }
         closedFor?.let { return closedRead(it) }
         afterRead()
         if (event == null) return ExecRead.Waiting
-        if (event is ExecEventRecord.Exit) {
-            ended.compareAndSet(null, ExecEnd.Exit(event.status))
-            free()
-        }
+        if (event is ExecEventRecord.Exit) return endWith(ExecEnd.Exit(event.status), ExecRead.Event(event))
         return ExecRead.Event(event)
+    }
+
+    /**
+     * Keeps [end] and frees the handle, then gives [read], when this read is the first to mark the
+     * handle closing. When the app closed it first, also after the read came back, the end is
+     * dropped and the read gives that close: who marks first decides both.
+     */
+    private fun endWith(
+        end: ExecEnd,
+        read: ExecRead,
+    ): ExecRead {
+        val first =
+            synchronized(ended) {
+                markClosing(CloseReason.Ended).also { if (it) ended.set(end) }
+            }
+        if (!first) return closedRead(checkNotNull(closedFor))
+        table.close(this, CloseReason.Ended)
+        return read
     }
 
     /** What a read gives once the handle is closed: the end again after [CloseReason.Ended]. */
     private fun closedRead(reason: CloseReason): ExecRead =
-        when (val end = ended.get()?.takeIf { reason == CloseReason.Ended }) {
+        when (val end = synchronized(ended) { ended.get() }?.takeIf { reason == CloseReason.Ended }) {
             is ExecEnd.Exit -> ExecRead.Event(ExecEventRecord.Exit(end.status))
             is ExecEnd.Failed -> ExecRead.Failed(end.failure)
             null -> ExecRead.Closed(reason)
         }
-
-    /** Frees the handle after its end was read, unless the app closes it already. */
-    private fun free() {
-        if (markClosing(CloseReason.Ended)) table.close(this, CloseReason.Ended)
-    }
 
     /** Starts the app's limit: [timer] stops the command after [limit], unless it was freed before. */
     internal fun startLimit(
