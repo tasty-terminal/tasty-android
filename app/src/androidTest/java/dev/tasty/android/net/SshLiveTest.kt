@@ -12,11 +12,12 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.core.SshProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -27,8 +28,10 @@ import uniffi.tasty_net.SshSessionCauseKind
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.SshSessionStateKind
 import java.io.File
+import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -38,8 +41,9 @@ import java.util.concurrent.TimeUnit
  * skipped. Nothing here shows a screen to answer: the host key is known beforehand, and the key
  * has no passphrase.
  *
- * Each test has its own objects over a folder of its own ([Rig]): the entry, the SSH folder, the
- * key vault, the profiles, the connections, and for the lifecycle tests its own signals and hub.
+ * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
+ * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
+ * tests its own signals, hub and hub thread; [rig] ends them all and checks that nothing is left.
  * Nothing of the app's own SSH files, keys or profiles is read or written. The local network
  * permission is granted where a test needs it; a refusal is made with a permission of the test's.
  *
@@ -83,23 +87,75 @@ class SshLiveTest {
         override fun granted(): Boolean = !refuse && real.granted()
     }
 
-    /** One test's own objects over a folder of its own; [close] ends and removes them. */
+    /** What a rig made, closed in the reverse order; a failing close does not skip the others. */
+    private class Closer {
+        private val steps = ArrayDeque<() -> Unit>()
+
+        fun <T> add(
+            value: T,
+            close: (T) -> Unit,
+        ): T = value.also { steps.addFirst { close(it) } }
+
+        fun closeAll() {
+            var first: Throwable? = null
+            for (step in steps) {
+                try {
+                    step()
+                } catch (e: Throwable) {
+                    if (first == null) first = e else first.addSuppressed(e)
+                }
+            }
+            steps.clear()
+            first?.let { throw it }
+        }
+    }
+
+    /**
+     * One test's own objects over a folder of its own and a Keystore key of its own ([vaultAlias]).
+     * Each part is handed to [closer] as it is made, so a rig whose making fails still ends what it
+     * made; [rig] ends them all after the test.
+     */
     private inner class Rig(
-        check: (LocalNetworkGate) -> LocalNetworkCheck = { it },
-    ) : AutoCloseable {
-        val dir = File(context.cacheDir, "ssh-live-${System.nanoTime()}")
+        closer: Closer,
+        checkOf: (LocalNetworkGate) -> LocalNetworkCheck,
+        failAfterEntry: Boolean,
+    ) {
+        val dir = closer.add(File(context.cacheDir, "ssh-live-${System.nanoTime()}")) { it.deleteRecursively() }
+        val vaultAlias =
+            closer.add("tasty-key-vault-live-${System.nanoTime()}") { alias ->
+                keyStore().deleteEntry(alias)
+            }
         val testPermission = TestPermission(permission)
         val prompts = SshPromptBroker()
         val gate = LocalNetworkGate(testPermission, ContextCompat.getMainExecutor(context))
-        val entry = NetworkEntry.open(File(dir, "keys"), prompts, check(gate))
-        val vault = KeyVault(File(dir, "vault"))
+        val entry = closer.add(NetworkEntry.open(File(dir, "keys"), prompts, checkOf(gate))) { it.close() }
+
+        init {
+            if (failAfterEntry) throw IllegalStateException("the rig fails here for the test")
+        }
+
+        val vault = KeyVault(File(dir, "vault"), vaultAlias)
         val profiles = SshProfiles(File(dir, "profiles"))
         val profile = setUp(entry.sshFolder, vault, profiles)
-        val connections = SshConnections(SshOpenBackendNet({ entry }, vault, profiles), prompts, gate)
+        val backend = closer.add(SshOpenBackendNet({ entry }, vault, profiles)) { it.close() }
+        val connections = SshConnections(backend, prompts, gate)
         val events = NetEvents(entry.net)
-        private val pump = events.start()
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        private val signals = AppSignals.forApp(context)
+        private val pump = closer.add(events.start()) { runBlocking { it.cancelAndJoin() } }
+
+        // Ended after the signals and the hub's collector: the work posted runs, the timers are dropped.
+        val executor =
+            closer.add(
+                ScheduledThreadPoolExecutor(1).apply { executeExistingDelayedTasksAfterShutdownPolicy = false },
+            ) {
+                it.shutdown()
+                check(it.awaitTermination(10, TimeUnit.SECONDS)) { "the hub's thread did not end" }
+            }
+        private val scope =
+            closer.add(CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
+                // Joined, so the hub's collector posts nothing once its thread ends.
+                runBlocking { checkNotNull(it.coroutineContext[Job]).cancelAndJoin() }
+            }
+        private val signals = closer.add(AppSignals.forApp(context)) { instrumentation.runOnMainSync { it.stop() } }
         private val hub =
             AppSignalHub(
                 signals,
@@ -109,7 +165,7 @@ class SshLiveTest {
                 },
                 listOf(prompts::follow, gate::follow),
                 HubConnections.of(connections),
-                HubScheduler.thread(),
+                HubScheduler.on(executor),
                 scope,
                 AppSignalHub.GRACE,
                 AppSignalHub.SETTLE,
@@ -121,15 +177,37 @@ class SshLiveTest {
             instrumentation.runOnMainSync { started = hub.start() }
             assertTrue(started)
         }
+    }
 
-        override fun close() {
-            instrumentation.runOnMainSync { signals.stop() }
-            scope.cancel()
-            runBlocking { pump.cancelAndJoin() }
-            entry.close()
-            dir.deleteRecursively()
+    /**
+     * Runs [test] with a rig, then ends every part of it. It checks that the rig left nothing: its
+     * folder, its Keystore key and its key vault listener are gone, and the app's own Keystore key
+     * is there exactly when it was before.
+     */
+    private fun <T> rig(
+        check: (LocalNetworkGate) -> LocalNetworkCheck = { it },
+        failAfterEntry: Boolean = false,
+        test: (Rig) -> T,
+    ): T {
+        val appKeyBefore = keyStore().containsAlias(KeyVault.APP_ALIAS)
+        val closer = Closer()
+        var made: Rig? = null
+        try {
+            made = Rig(closer, check, failAfterEntry)
+            return test(made)
+        } finally {
+            closer.closeAll()
+            made?.let { rig ->
+                assertFalse(rig.dir.exists())
+                assertFalse(keyStore().containsAlias(rig.vaultAlias))
+                assertEquals(0, rig.vault.changeListenerCount)
+                assertTrue(rig.executor.isTerminated)
+            }
+            assertEquals(appKeyBefore, keyStore().containsAlias(KeyVault.APP_ALIAS))
         }
     }
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     /** Writes the Host [ALIAS], the known host and the test key, and adds a profile to [profiles]. */
     private fun setUp(
@@ -173,7 +251,7 @@ class SshLiveTest {
                 }
             }
         }
-        Rig(recording).use { rig ->
+        rig(recording) { rig ->
             rig.gate.follow(AppEvent.Foreground(1))
             rig.connections.admit()
             val owner = SshOwner { }
@@ -200,7 +278,7 @@ class SshLiveTest {
     @Test
     fun backgroundClosesTheHandlesAndForegroundTellsTheOwner() {
         grantLocalNetwork()
-        Rig().use { rig ->
+        rig { rig ->
             rig.startSignals()
             val notices = LinkedBlockingQueue<SshNotice>()
             val owner = SshOwner { notices.put(it) }
@@ -227,7 +305,7 @@ class SshLiveTest {
     @Test
     fun keyAuthSftpOpensListsAndCloses() {
         grantLocalNetwork()
-        Rig().use { rig ->
+        rig { rig ->
             rig.startSignals()
             val owner = SshOwner { }
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -267,6 +345,21 @@ class SshLiveTest {
                 assertTrue(closed)
             }
         }
+    }
+
+    @Test
+    fun aRigWhoseMakingFailsEndsWhatItMade() {
+        val dirs = {
+            context.cacheDir
+                .listFiles { file -> file.name.startsWith("ssh-live-") }
+                .orEmpty()
+                .toSet()
+        }
+        val before = dirs()
+        val thrown = runCatching { rig(failAfterEntry = true) { } }.exceptionOrNull()
+        assertEquals("the rig fails here for the test", thrown?.message)
+        // Its folder is gone: the entry over it was closed and the folder removed.
+        assertEquals(before, dirs())
     }
 
     private class Opened(
