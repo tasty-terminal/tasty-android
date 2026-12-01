@@ -50,6 +50,9 @@ class NetEvents internal constructor(
 
         fun connections(): List<ConnectionRecord>
 
+        /** Frees the stream; no read comes after it. */
+        fun close()
+
         companion object {
             fun of(net: TastyNet): EventSource {
                 val stream = net.events()
@@ -59,6 +62,8 @@ class NetEvents internal constructor(
                     override fun sessions(): List<SshSessionRecord> = net.sshSessions()
 
                     override fun connections(): List<ConnectionRecord> = net.connections()
+
+                    override fun close() = stream.close()
                 }
             }
         }

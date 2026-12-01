@@ -49,6 +49,12 @@ class NetEventsTest {
             connectionReads++
             return connectionList
         }
+
+        @Volatile var closes = 0
+
+        override fun close() {
+            closes++
+        }
     }
 
     private val source = Source()
