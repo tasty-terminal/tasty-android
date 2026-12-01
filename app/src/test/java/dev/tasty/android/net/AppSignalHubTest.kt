@@ -17,6 +17,7 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /** The signal hub with a fake source, fake connections and a scheduler on a fake clock, all on the test thread. */
@@ -134,7 +135,16 @@ class AppSignalHubTest {
         val ready = ConcurrentLinkedDeque<() -> Unit>()
         private val timers = mutableListOf<Timer>()
 
-        override fun execute(task: () -> Unit) = ready.addLast(task)
+        /** How many of the next tasks it refuses, as a scheduler that was shut down does. */
+        var refuse = 0
+
+        override fun execute(task: () -> Unit) {
+            if (refuse > 0) {
+                refuse--
+                throw RejectedExecutionException("refused for the test")
+            }
+            ready.addLast(task)
+        }
 
         override fun schedule(
             delay: Duration,
@@ -565,5 +575,18 @@ class AppSignalHubTest {
         val taken = log.indexOf("signalsMissing false")
         val told = log.indexOf("notify CanReopen(reason=Foreground)")
         assertTrue(log.toString(), taken in 0 until told)
+    }
+
+    @Test
+    fun aStartWhoseFirstTaskIsRefusedIsTriedAgain() {
+        source.network(1, send = false)
+        // No switch inside start: the first task the hub hands its thread is the start network's.
+        onStart = {}
+        scheduler.refuse = 1
+        assertFalse(hub.start())
+        assertEquals("signalsMissing true", log.last())
+        assertTrue(hub.restart())
+        assertEquals(2, startCalls)
+        assertEquals("signalsMissing false", log.last())
     }
 }

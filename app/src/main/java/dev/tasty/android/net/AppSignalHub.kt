@@ -123,12 +123,13 @@ class AppSignalHub internal constructor(
             // foreground, which the hub can apply, and tell the owners, before start returns.
             if (startFailure != null) connections.signalsMissing(false)
             val first = startSignals()
-            started = true
-            startFailure = null
             connections.signalsMissing(false)
             // Taken here, not from the first apply: a change right after the start is a change.
             scheduler.execute { knowStart(first) }
             post()
+            // Only now: a start whose tasks could not be handed to the hub's thread is tried again.
+            started = true
+            startFailure = null
             true
         } catch (e: Throwable) {
             startFailure = e.javaClass.name
