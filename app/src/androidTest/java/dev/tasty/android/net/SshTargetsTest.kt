@@ -47,6 +47,9 @@ class SshTargetsTest {
     /** Makes keys with the library and records each call, each handle made and each closed. */
     private class CountingMaker : SshTargets.KeyMaker {
         var calls = 0
+
+        /** Runs after each handle is made. */
+        var afterMake: () -> Unit = {}
         val made = mutableListOf<SshKey>()
         val closed = mutableListOf<SshKey>()
 
@@ -55,6 +58,7 @@ class SshTargetsTest {
             return SshTargets.KeyMaker.LIBRARY
                 .make(text)
                 .also { made += it }
+                .also { afterMake() }
         }
 
         override fun makeEncrypted(
@@ -65,6 +69,7 @@ class SshTargetsTest {
             return SshTargets.KeyMaker.LIBRARY
                 .makeEncrypted(text, passphrase)
                 .also { made += it }
+                .also { afterMake() }
         }
 
         override fun close(key: SshKey) {
@@ -173,6 +178,26 @@ class SshTargetsTest {
         check(profiles.update(profile))
         assertEquals(2, targets.ensure(profile).size)
         assertEquals(listOf(fingerprintOf(b), fingerprintOf(a)), registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun keyNamesChangedInPlaceWhileTheKeysAreMadeDoNotMixInAnotherKey() {
+        keys.importKey("locked", SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
+        val k = keys.make("k", "k").publicLine!!
+        keys.make("k2", "k2")
+        val names = mutableListOf("locked", "k")
+        val profile = profiles.add("box", names)
+        // The caller's list names k2 while the keys are made and k again before they are compared.
+        maker.afterMake = { if (names[1] == "k2") names[1] = "k" }
+        targets.ensure(profile) {
+            names[1] = "k2"
+            "test passphrase".toCharArray()
+        }
+        assertEquals(
+            listOf(fingerprintOf(SshKeyFixtures.OPENSSH_LOCKED_PUB), fingerprintOf(k)),
+            registeredKeys("box"),
+        )
         maker.checkClosed()
     }
 

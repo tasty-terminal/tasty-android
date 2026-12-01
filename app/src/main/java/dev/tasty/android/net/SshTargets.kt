@@ -148,17 +148,19 @@ class SshTargets internal constructor(
                 vault.withChangeLock {
                     stampOf(current).takeUnless { registered[current.id] == it && isInLibrary(current.alias) }
                 } ?: return emptyList()
+            // The keys are made from the stamp's own copy of the names: the caller's list can
+            // change meanwhile.
+            val id = current.id
             val keys = mutableListOf<SshKey>()
             try {
-                for (name in current.keyNames) keys += makeKey(name, passphrase)
-                val made = current
+                for (name in stamp.keyNames) keys += makeKey(name, passphrase)
                 val fingerprints =
                     vault.withChangeLock {
                         // Read in the lock that forget takes, so a profile removed and forgotten
                         // meanwhile is not registered again.
-                        val now = profiles.get(made.id) ?: throw SshTargetException(Kind.Changed, made.alias)
+                        val now = profiles.get(id) ?: throw SshTargetException(Kind.Changed, stamp.alias)
                         current = now
-                        if (now == made && stampOf(made) == stamp) register(made, stamp, keys) else null
+                        if (stampOf(now) == stamp) register(now, stamp, keys) else null
                     }
                 if (fingerprints != null) return fingerprints
             } finally {
