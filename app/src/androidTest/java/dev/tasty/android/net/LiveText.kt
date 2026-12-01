@@ -26,6 +26,12 @@ internal object LiveText {
         userSet: Boolean,
     ): Check = Check(addr != null, thread, looper, userSet)
 
+    /** A listing of the server's home: the home's length and the count of entries, not the path. */
+    fun listing(
+        home: String,
+        entries: Int,
+    ): String = "home length ${home.length}, $entries entries"
+
     /** The result's kind only; an [SftpResult.Ok] can hold a path the server sent. */
     fun kind(result: SftpResult<*>): String =
         when (result) {

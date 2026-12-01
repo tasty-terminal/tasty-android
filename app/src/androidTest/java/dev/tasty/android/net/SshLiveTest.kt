@@ -43,8 +43,9 @@ import java.util.concurrent.TimeUnit
  * Connects to a real SSH server when the run names one with the instrumentation arguments
  * `sshHost`, `sshPort`, `sshUser` and `sshKnownHostsHex` (the server's known hosts line, as hex).
  * The server is to accept the test key [SshKeyFixtures.OPENSSH_PLAIN]. Without them every test
- * that connects is skipped; the test of a rig that fails while it is made needs no server. Nothing here shows a screen to answer: the host key is known beforehand, and the key
- * has no passphrase.
+ * that connects is skipped; the test of a rig that fails while it is made needs no server.
+ * Nothing here shows a screen to answer: the host key is known beforehand, and the key has no
+ * passphrase.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
@@ -260,19 +261,19 @@ class SshLiveTest {
             // The gate refuses: with no request screen attached it answers no without asking.
             rig.testPermission.refuse = true
             val denied = rig.connections.openSftp(owner, rig.profile.id).await()
-            Log.i(TAG, "refused by the gate: ${describe(denied)}")
+            say("refused by the gate: ${describe(denied)}")
             val failure = (denied as OpenResult.Failed).failure
             assertTrue(describe(denied), failure is OpenFailure.Ssh && failure.cause is SshCause.LocalNetworkDenied)
             rig.testPermission.refuse = false
             grantLocalNetwork()
-            Log.i(TAG, "local network permission required=${permission.required()} granted=${permission.granted()}")
+            say("local network permission required=${permission.required()} granted=${permission.granted()}")
             val opened = rig.connections.openSftp(owner, rig.profile.id).await()
-            Log.i(TAG, "with the permission: ${describe(opened)}")
+            say("with the permission: ${describe(opened)}")
             val handle = (opened as OpenResult.Opened).value
             assertTrue(handle.canonicalize(".") is SftpResult.Ok)
             handle.close()
             rig.connections.release(owner)
-            for (check in checks) Log.i(TAG, "check $check")
+            for (check in checks) say("check $check")
             assertTrue(checks.size >= 2)
         }
     }
@@ -301,7 +302,7 @@ class SshLiveTest {
                 )
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 assertEquals(SshNotice.CanReopen(ReopenReason.Foreground), notices.poll(10, TimeUnit.SECONDS))
-                Log.i(TAG, "background closed the handle and the foreground told the owner")
+                say("background closed the handle and the foreground told the owner")
             }
             rig.connections.release(owner)
         }
@@ -319,7 +320,7 @@ class SshLiveTest {
                 val handle = first.value
                 val home = (handle.canonicalize(".") as SftpResult.Ok).value
                 val entries = (handle.list(".") as SftpResult.Ok).value
-                Log.i(TAG, "home length ${home.length}, ${entries.size} entries")
+                say(LiveText.listing(home, entries.size))
                 assertTrue(home.isNotEmpty())
                 val sessions = rig.events.sessions
                 val withSftp = { record: SshSessionRecord ->
@@ -327,7 +328,7 @@ class SshLiveTest {
                 }
                 assertTrue(waitFor { sessions.value.any(withSftp) })
                 val session = sessions.value.first(withSftp)
-                Log.i(TAG, "session ${session.id} ${session.state} sftp=${session.handles.sftp}")
+                say("session ${session.id} ${session.state} sftp=${session.handles.sftp}")
                 handle.close()
                 assertTrue(rig.connections.openHandles.none { it.owner === owner })
                 // The second open of the same profile reuses the registration.
@@ -335,7 +336,7 @@ class SshLiveTest {
                 second.value.close()
                 val firstMicros = first.ensureNanos / 1000
                 val secondMicros = second.ensureNanos / 1000
-                Log.i(TAG, "ensure took $firstMicros us (new or kept), then $secondMicros us (kept)")
+                say("ensure took $firstMicros us (new or kept), then $secondMicros us (kept)")
                 rig.connections.release(owner)
                 // The same session ends as released by the app.
                 val closed =
@@ -347,7 +348,7 @@ class SshLiveTest {
                         }
                     }
                 val after = sessions.value.map { "${it.id} ${it.state} ${it.cause?.kind?.javaClass?.simpleName}" }
-                Log.i(TAG, "session list after the close (closed=$closed): $after")
+                say("session list after the close (closed=$closed): $after")
                 assertTrue(closed)
             }
         }
@@ -365,7 +366,7 @@ class SshLiveTest {
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
         needsAServer()
-        Log.i(TAG, "app entry gate: permission required=${permission.required()} granted=${permission.granted()}")
+        say("app entry gate: permission required=${permission.required()} granted=${permission.granted()}")
         assumeTrue("the permission is held or does not apply", permission.required() && !permission.granted())
         val app = AppNet.of(context)
         val asked = LinkedBlockingQueue<Long>()
@@ -401,7 +402,7 @@ class SshLiveTest {
                 )
                 val failure = runCatching { entry.net.sftp(alias, null).close() }.exceptionOrNull()
                 val cause = (failure as? SftpFailure)?.let(::sshCause)
-                Log.i(TAG, "app entry gate: ${asked.size} request(s), ${cause?.javaClass?.simpleName}")
+                say("app entry gate: ${asked.size} request(s), ${cause?.javaClass?.simpleName}")
                 assertEquals(1, asked.size)
                 assertTrue(cause is SshCause.LocalNetworkDenied)
             } finally {
@@ -503,6 +504,11 @@ class SshLiveTest {
             Thread.sleep(100)
         }
         return true
+    }
+
+    /** Writes [text] to the log. */
+    private fun say(text: String) {
+        Log.i(TAG, text)
     }
 
     private fun kind(result: SftpResult<*>): String = LiveText.kind(result)
