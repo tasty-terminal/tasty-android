@@ -421,6 +421,9 @@ class ExecHandle internal constructor(
     /** How the library said the command ended, once it was read; null before. */
     val end: ExecEnd? get() = ended.get()
 
+    /** Runs after a read came back and was found open, before its end is kept; tests close in between. */
+    @Volatile internal var afterRead: () -> Unit = {}
+
     /**
      * The next output or the end, waiting up to [timeout] (null: no limit). Once the app closed the
      * handle, also while the read ran, it returns [ExecRead.Closed]: what the read brought is
@@ -433,6 +436,7 @@ class ExecHandle internal constructor(
             event = port.next(timeout)
         } catch (e: ExecFailure) {
             closedFor?.let { return closedRead(it) }
+            afterRead()
             ended.compareAndSet(null, ExecEnd.Failed(e))
             free()
             return ExecRead.Failed(e)
@@ -440,6 +444,7 @@ class ExecHandle internal constructor(
             return closedRead(closedFor ?: throw e)
         }
         closedFor?.let { return closedRead(it) }
+        afterRead()
         if (event == null) return ExecRead.Waiting
         if (event is ExecEventRecord.Exit) {
             ended.compareAndSet(null, ExecEnd.Exit(event.status))
