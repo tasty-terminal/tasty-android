@@ -1686,4 +1686,49 @@ class SshConnectionsTest {
         val cancel = SshTimer.SYSTEM.schedule(Duration.ofSeconds(Long.MAX_VALUE)) {}
         cancel()
     }
+
+    @Test
+    fun aCancelOrTheDeadlineWinsOverAScreenThatThrew() {
+        lateinit var attempt: SshConnections.Attempt<SftpHandle>
+        connections.passphraseScreen =
+            object : PassphraseScreen {
+                override fun show(request: PassphraseRequest) {
+                    attempt.cancel()
+                    throw IllegalStateException("no window for the test")
+                }
+
+                override fun hide(request: PassphraseRequest) = Unit
+            }
+        val thrown = LinkedBlockingQueue<Throwable>()
+        backend.onEnsure = { profile, passphrase ->
+            try {
+                passphrase("k")
+            } catch (e: Throwable) {
+                thrown.put(e)
+                throw e
+            }
+            profile.alias
+        }
+        attempt = connections.openSftp(owner, "p1")
+        assertEquals(StopReason.UserCancel, run(attempt).result().stop())
+        assertTrue(thrown.poll(5, TimeUnit.SECONDS) is java.util.concurrent.CancellationException)
+        // The time ends while the screen fails.
+        val clock = FakeClock()
+        val timed = SshConnections(backend, prompts, turns, clock, timer)
+        timed.admit()
+        timed.passphraseScreen =
+            object : PassphraseScreen {
+                override fun show(request: PassphraseRequest) {
+                    clock.now.addAndGet(prompts.timeout.toNanos() + 1)
+                    throw IllegalStateException("no window for the test")
+                }
+
+                override fun hide(request: PassphraseRequest) = Unit
+            }
+        backend.onEnsure = { profile, passphrase ->
+            passphrase("k")
+            profile.alias
+        }
+        assertEquals(StopReason.PassphraseTimedOut, timed.openSftp(owner, "p1").await().stop())
+    }
 }

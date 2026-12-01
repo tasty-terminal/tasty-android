@@ -769,13 +769,24 @@ class SshConnections internal constructor(
         val deadline = clock.nanoTime() + prompts.timeout.toNanos()
         lock.withLock { stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") } }
         try {
-            try {
-                screen.show(request)
-            } catch (_: Exception) {
-                // A screen that cannot show the request gives no passphrase.
-                return null
-            }
+            val shown =
+                try {
+                    screen.show(request)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
             lock.withLock {
+                if (!shown) {
+                    // A screen that cannot show the request gives no passphrase, unless the attempt
+                    // stopped or the time ended meanwhile: those win, as over an answer.
+                    stopLocked(entry)?.let { throw CancellationException("attempt stopped: $it") }
+                    if (deadline - clock.nanoTime() <= 0) {
+                        entry.timedOut = true
+                        throw CancellationException("no passphrase in time")
+                    }
+                    return null
+                }
                 // The stop and the time are looked at before the answer, also an answer that came
                 // before this thread looked: a cancel or the end of the time wins over it.
                 while (true) {
