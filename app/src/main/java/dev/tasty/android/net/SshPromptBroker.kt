@@ -52,8 +52,9 @@ sealed interface SshQuestion {
 /**
  * The screen that shows SSH questions. [show] and [hide] are called only on the broker's screen
  * thread, never under the broker's lock, one at a time and in the order the questions changed: a
- * question is shown only while it still waits, and [hide] comes only for a question whose [show]
- * was called, after it returned. After [hide] the question's answer calls do nothing.
+ * question is shown only when it still waits at the check the screen thread makes just before
+ * the [show] (see below), and [hide] comes only for a question whose [show] was called, after it
+ * returned. After [hide] the question's answer calls do nothing.
  *
  * The broker checks just before each [show] that the question still waits on this screen. A
  * [SshPromptBroker.detach] or a withdrawal that comes after that check returns without waiting
