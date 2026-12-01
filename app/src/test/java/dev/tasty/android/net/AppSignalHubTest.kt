@@ -472,4 +472,19 @@ class AppSignalHubTest {
         scheduler.runReady()
         assertEquals(2, log.size)
     }
+
+    @Test
+    fun aSettleWhileAnotherChangeIsOnItsWaySettlesOnlyAfterThatChange() {
+        started()
+        source.network(2)
+        scheduler.runReady()
+        scheduler.advance(AppSignalHub.SETTLE.minusMillis(1))
+        // The source is on a third network, but its event has not reached the hub when the settle ends.
+        source.network(3, send = false)
+        scheduler.advance(Duration.ofMillis(1))
+        assertTrue(log.none { it.contains("NetworkSettled") })
+        assertEquals(2, log.count { it == "closeAll NetworkChanged" })
+        scheduler.advance(AppSignalHub.SETTLE)
+        assertEquals(1, log.count { it.contains("NetworkSettled") })
+    }
 }

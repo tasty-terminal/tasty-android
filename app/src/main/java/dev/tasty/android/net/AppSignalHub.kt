@@ -230,7 +230,13 @@ class AppSignalHub internal constructor(
     private fun settled() {
         settleEnd = null
         // A loss under way tells its own end: the same network back, or the close after the grace.
-        if (graceEnd != null || signals.currentNetwork() == null) return
+        if (graceEnd != null) return
+        val now = signals.currentNetwork() ?: return
+        if (now.handle != appliedNetwork) {
+            // Another change came, and its event may still be on its way: that apply settles anew.
+            post()
+            return
+        }
         connections.notifyOwners(SshNotice.CanReopen(ReopenReason.NetworkSettled))
     }
 
