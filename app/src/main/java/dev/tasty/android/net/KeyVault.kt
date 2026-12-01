@@ -227,6 +227,9 @@ class KeyVault(
         withChangeLock { changes().listeners.remove(listener) }
     }
 
+    /** The number of change listeners of this folder in this process; for tests. */
+    internal val changeListenerCount: Int get() = withChangeLock { changes().listeners.size }
+
     /** Runs the file change [block] of [name] in the change lock; when it changed, counts it. */
     private fun changing(
         name: String,

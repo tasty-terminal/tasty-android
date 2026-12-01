@@ -423,13 +423,15 @@ class SshTargetsTest {
         keys.make("k", "c")
         val profile = profiles.add("box", listOf("k"))
         targets.ensure(profile)
+        val listeners = vault.changeListenerCount
+        assertTrue(listeners >= 1)
         entry.close()
         targets.close()
         val field = SshTargets::class.java.getDeclaredField("registered").apply { isAccessible = true }
         assertEquals(emptyMap<String, Any>(), field.get(targets))
         assertEquals(SshTargetException.Kind.Closed, failure { targets.ensure(profile) }.kind)
-        // The listener is gone: a key change does not reach the closed library object.
-        assertTrue(vault.delete("k"))
+        // Its listener is removed from the key store too.
+        assertEquals(listeners - 1, vault.changeListenerCount)
         maker.checkClosed()
     }
 
