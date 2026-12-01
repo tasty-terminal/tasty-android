@@ -462,9 +462,10 @@ class AppSignalsTest {
         // sources), so more rounds than that fail when stop leaves enough callbacks registered to
         // reach the limit. A few leaked callbacks would still pass. Asking the system whether one
         // callback is still registered gives different answers on different Android versions.
-        // The system counts a release only later, so a quick round can meet the limit for a
-        // moment: start then throws, and is tried again until LIMIT_WAIT_MS has passed. Leaked
-        // callbacks are never counted out, so a leak still fails.
+        // A quick round can meet the limit for a moment (seen on API 29; the likely reason, not
+        // confirmed, is that the system counts a release only some time after it): start then
+        // throws, and is tried again until LIMIT_WAIT_MS has passed. Leaked callbacks are never
+        // counted out, so a leak still fails.
         var retries = 0
         repeat(ROUNDS) {
             retries += startWaitingForTheLimit(signals)
