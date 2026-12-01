@@ -12,6 +12,7 @@ import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshInspectionRecord
 import uniffi.tasty_net.SshPurposeInput
+import java.lang.ref.WeakReference
 import java.time.Duration
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -389,6 +390,9 @@ class SshConnections internal constructor(
     // equal are still two.
     private val owners = ArrayList<SshOwner>()
 
+    // The owners released, weakly so that a released screen can still go: none is registered again.
+    private val gone = ArrayList<WeakReference<SshOwner>>()
+
     // The owners a notice is being told to, with the thread that tells it; release waits for them.
     private val telling = ArrayList<Pair<SshOwner, Thread>>()
     private val handles = ArrayList<SshHandle>()
@@ -496,11 +500,13 @@ class SshConnections internal constructor(
         var refusedNow = false
         return lock
             .withLock {
-                if (owners.none { it === owner }) owners += owner
+                val released = goneLocked(owner)
+                if (!released && owners.none { it === owner }) owners += owner
                 val entry = Entry(++nextNumber, owner, profileId, purpose, command, limit, closeStdin, cancel)
                 // A change of the profile under way refuses before the cleanup could keep it.
                 val refused: OpenResult<Any>? =
                     when {
+                        released -> OpenResult.Stopped(StopReason.OwnerGone)
                         signalsMissing -> OpenResult.Failed(OpenFailure.NoSignals)
                         profileId in changing -> OpenResult.Stopped(StopReason.ProfileChanged)
                         cleaning -> null.also { entry.held = true }
@@ -865,6 +871,7 @@ class SshConnections internal constructor(
         val closing =
             lock.withLock {
                 owners.removeAll { it === owner }
+                if (!goneLocked(owner)) gone += WeakReference(owner)
                 for (entry in attempts.toList()) if (entry.owner === owner) cancelLocked(entry, StopReason.OwnerGone)
                 val me = Thread.currentThread()
                 // Inside a notice it waits for none: two notices could wait for each other.
@@ -1123,6 +1130,12 @@ class SshConnections internal constructor(
                 changed.signalAll()
             }
         }
+    }
+
+    /** Whether [owner] was released; drops the records of owners collected meanwhile. In [lock]. */
+    private fun goneLocked(owner: SshOwner): Boolean {
+        gone.removeAll { it.get() == null }
+        return gone.any { it.get() === owner }
     }
 
     private fun closeQuietly(token: CancelToken) {

@@ -1637,11 +1637,11 @@ class SshConnectionsTest {
         cancelNow = { connections.release(owner) }
         val gone = connections.openSftp(owner, "p1")
         assertEquals(StopReason.OwnerGone, gone.await().stop())
-        // A refused admission closes it once too.
+        // A refused admission closes it once too; another owner, as the released one stays out.
         cancelNow = {}
         connections.beginCleanup()
         connections.endCleanup(nextForeground = false)
-        assertEquals(StopReason.Background, connections.openSftp(owner, "p1").await().stop())
+        assertEquals(StopReason.Background, connections.openSftp(other, "p1").await().stop())
         assertEquals(listOf(1, 1), backend.tokens.map { it.closes.get() })
     }
 
@@ -1786,5 +1786,41 @@ class SshConnectionsTest {
         }
         assertTrue(told.await(5, TimeUnit.SECONDS))
         assertTrue(connections.openHandles.isEmpty())
+    }
+
+    @Test
+    fun anOpenFromANoticeWhileItsOwnerIsReleasedStartsNothing() {
+        val inNotice = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val heard = CopyOnWriteArrayList<SshNotice>()
+        val reopened = LinkedBlockingQueue<SshConnections.Attempt<SftpHandle>>()
+        lateinit var screen: SshOwner
+        screen =
+            SshOwner { notice ->
+                heard += notice
+                if (notice is SshNotice.CanReopen) {
+                    inNotice.countDown()
+                    check(go.await(5, TimeUnit.SECONDS))
+                    // The screen opens again, as the notice lets it.
+                    reopened.put(connections.openSftp(screen, "p1"))
+                }
+            }
+        connections.openSftp(screen, "p1").await().opened()
+        val telling = daemon { connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground)) }
+        assertTrue(inNotice.await(5, TimeUnit.SECONDS))
+        val releasing = daemon { connections.release(screen) }
+        // The release took the owner out and waits for the notice.
+        waitFor { connections.releaseWaits >= 1 }
+        go.countDown()
+        telling.join(5000)
+        releasing.join(5000)
+        assertFalse(telling.isAlive || releasing.isAlive)
+        val again = checkNotNull(reopened.poll(5, TimeUnit.SECONDS))
+        assertEquals(StopReason.OwnerGone, again.await().stop())
+        assertEquals(0, connections.attemptCount)
+        assertTrue(connections.openHandles.isEmpty())
+        heard.clear()
+        connections.notifyOwners(SshNotice.NetworkMissing)
+        assertEquals(emptyList<SshNotice>(), heard)
     }
 }
