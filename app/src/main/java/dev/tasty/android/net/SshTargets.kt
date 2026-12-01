@@ -52,6 +52,11 @@ import uniffi.tasty_net.TastyNet
  * the Java heap until they are collected and cannot be wiped, so this class keeps no reference to
  * them after the key is made.
  *
+ * Keep one object of this class for each [TastyNet]: the library has one table of targets for each
+ * [TastyNet] and replaces a target by its alias, while each object knows only its own
+ * registrations, so a second object over the same [TastyNet] can remove or reuse the other's
+ * targets. Nothing here checks it.
+ *
  * The `SshKey` handles this class makes are closed exactly once on every way out; the
  * registration keeps its own reference to each key. The calls block on the key store and the
  * library, so they must not run on the UI thread.
