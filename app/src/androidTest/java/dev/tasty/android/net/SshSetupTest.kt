@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.SshFileException
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -67,6 +68,22 @@ class SshSetupTest {
                 entry.prompts.timeout,
             )
         }
+    }
+
+    @Test
+    fun theAppEntryKeepsTheSshFoldersUnderTheNoBackupFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // The entry of the process stays open for the rest of the run, so its folders are not removed.
+        val entry = runBlocking { NetworkEntry.forApp(context) }
+        val rows = entry.net.settings().associateBy { it.key }
+        val home = File(context.noBackupFilesDir, NetworkEntry.SSH_HOME_DIR_NAME)
+        val ssh = File(context.noBackupFilesDir, SshFolder.DIR_NAME)
+        Log.i(TAG, "forApp: home=${rows["embedded.home"]?.value} ssh_dir=${rows["embedded.ssh_dir"]?.value}")
+        assertEquals(home.absolutePath, rows.getValue("embedded.home").value)
+        assertEquals(ssh.absolutePath, rows.getValue("embedded.ssh_dir").value)
+        assertEquals(home.absoluteFile, entry.sshHome.absoluteFile)
+        assertEquals(ssh.absoluteFile, entry.sshFolder.dir.absoluteFile)
+        assertEquals(SshFolder.forApp(context).dir.absoluteFile, entry.sshFolder.dir.absoluteFile)
     }
 
     @Test
