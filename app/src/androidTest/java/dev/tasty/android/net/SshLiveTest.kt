@@ -48,8 +48,9 @@ import java.util.concurrent.TimeUnit
  * The server is to accept the test key [SshKeyFixtures.OPENSSH_PLAIN]. Without them every test
  * that connects is skipped; the app entry gate test and the test of a rig that fails while it is
  * made need no server. A run from cleared app data names `freshAppData=true`, and the gate test
- * then fails instead of being skipped when its state is not there. Nothing here shows a screen to
- * answer: the host key is known beforehand, and the key has no passphrase.
+ * then fails instead of being skipped when the state cleared app data gives is not there (the
+ * permission not held, no SSH configuration). Nothing here shows a screen to answer: the host key
+ * is known beforehand, and the key has no passphrase.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
@@ -395,8 +396,9 @@ class SshLiveTest {
      * library asks the gate about before it looks the name up; the gate answers no, so no name is
      * looked up, no socket is opened and no file is written, and no server is needed. The library
      * reads the app's SSH configuration before the first hop, so the test needs it as a fresh
-     * install has it. Where the permission or the configuration is not in that state the test is
-     * skipped, unless the run names `freshAppData=true`: then it fails.
+     * install has it. Where the permission does not apply the test is skipped, in any run. Where it
+     * is held or the configuration has entries the test is skipped, unless the run names
+     * `freshAppData=true`: then it fails.
      *
      * The hub's thread holds the gate's side for the check: a switch the hub applies meanwhile
      * waits, and comes after the gate is back on the side the hub applied. The test's requester is
@@ -410,7 +412,10 @@ class SshLiveTest {
             Key.Required to Value.of(permission.required()),
             Key.Granted to Value.of(permission.granted()),
         )
-        needsState("the permission is held or does not apply", permission.required() && !permission.granted())
+        // Cleared app data does not make the permission apply: a device where it does not is no
+        // failure of a fresh run.
+        assumeTrue("the permission does not apply", permission.required())
+        needsState("the permission is held", !permission.granted())
         val app = AppNet.of(context)
         val asked = LinkedBlockingQueue<Long>()
         val requester =
