@@ -10,6 +10,8 @@ import uniffi.tasty_net.ExecFailure
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshFailure
+import uniffi.tasty_net.SshSessionCauseKind
+import uniffi.tasty_net.SshSessionStateKind
 import java.time.Duration
 
 /** The live tests' log text keeps out what the run and the server gave; no server is needed. */
@@ -29,13 +31,13 @@ class LiveTextTest {
 
     @Test
     fun aCheckCarriesNoValueOfTheRun() {
-        val check = LiveText.check(mark, mark, "worker", looper = false, userSet = true)
+        val check = LiveText.check(mark, mark, Thread.currentThread(), looper = false, userSet = true)
         assertFalse(check.toString().contains(mark))
     }
 
     @Test
     fun aListingOfTheHomeCarriesNoPath() {
-        val text = LiveText.line("home", LiveText.listing("/home/$mark", 3))
+        val text = LiveText.line(LiveText.Label.Home, LiveText.listing("/home/$mark", 3))
         assertFalse(text.contains(mark))
         assertEquals("home length=${"/home/$mark".length} entries=3", text)
     }
@@ -57,64 +59,77 @@ class LiveTextTest {
     }
 
     @Test
-    fun aTextWithAValueOfTheRunIsRefused() {
-        assertEquals("home length=4", LiveText.clean("home", listOf("length" to 4), listOf(mark, null, "")))
-        val refused =
-            runCatching { LiveText.clean("home", listOf("path" to "/$mark"), listOf("host", mark)) }.exceptionOrNull()
-        assertTrue(refused is IllegalStateException)
-        assertFalse(refused?.message.orEmpty().contains(mark))
+    fun aLineTakesNoStringButItsLabel() {
+        // A host or a home written into a label or a field does not compile: the line takes a
+        // label, keys and values, and no value is made of a string.
+        val line = LiveText::class.java.methods.filter { it.name == "line" }
+        assertEquals(1, line.size)
+        assertEquals(
+            listOf(LiveText.Label::class.java, List::class.java),
+            line.single().parameterTypes.toList(),
+        )
+        assertTrue(LiveText.Value::class.java.constructors.isEmpty())
+        val makers = LiveText.Value.Companion::class.java.methods.filter { it.returnType == LiveText.Value::class.java }
+        assertTrue(makers.size >= 10)
+        for (maker in makers) {
+            for (type in maker.parameterTypes) {
+                assertFalse(maker.toString(), CharSequence::class.java.isAssignableFrom(type))
+            }
+        }
+        // The one maker that takes anything shows its class name only.
+        assertEquals("String", LiveText.Value.kindOf("/root").toString())
     }
 
     @Test
-    fun aValueNamedLikeTheTestsOwnWordsIsNoLeak() {
-        val check = LiveText.fields(LiveText.check("192.0.2.12", null, "Thread-9", looper = false, userSet = false))
-        // Users named like the label, a field name or a value's part, and a one-letter user.
-        for (user in listOf("user", "home", "check", "thread", "a", "e")) {
-            val run = listOf("192.0.2.12", user)
-            LiveText.clean("check", check, run)
-            LiveText.clean("home", LiveText.listing("/srv/$mark", 1), run)
-            LiveText.clean(
-                "session list after the close",
-                listOf(
-                    "closed" to true,
-                    "list" to listOf("1 CLOSED Released"),
+    fun theLabelsAndTheKeysHoldNoValueOfTheRun() {
+        val words = LiveText.Label.entries.map { it.text } + LiveText.Key.entries.map { it.text }
+        for (value in listOf(HOST, "/root", mark)) {
+            assertTrue(value, words.none { it.contains(value) })
+        }
+    }
+
+    @Test
+    fun valuesOfTheRunSpelledLikeTheLinesWordsLeaveTheLinesAsTheyAre() {
+        // The run's user is "failed", its home is "/root" and holds entries named "1", "true" and
+        // "OPEN": the lines are written all the same, word for word.
+        val denied = OpenResult.Failed(OpenFailure.Ssh(sshCause(SshFailure.LocalNetworkDenied("failed.local"))))
+        assertEquals(
+            "refused by the gate result=failed Ssh LocalNetworkDenied",
+            LiveText.line(LiveText.Label.RefusedByTheGate, listOf(LiveText.Key.Result to LiveText.Value.of(denied))),
+        )
+        assertEquals("home length=5 entries=3", LiveText.line(LiveText.Label.Home, LiveText.listing("/root", 3)))
+        val sessions =
+            listOf(
+                LiveText.Value.row(
+                    LiveText.Value.of(1uL),
+                    LiveText.Value.of(SshSessionStateKind.CLOSED),
+                    LiveText.Value.kindOf(SshSessionCauseKind.Released),
                 ),
-                run,
+                LiveText.Value.row(
+                    LiveText.Value.of(2uL),
+                    LiveText.Value.of(SshSessionStateKind.OPEN),
+                    LiveText.Value.kindOf(null),
+                ),
             )
-        }
+        assertEquals(
+            "session list after the close closed=true list=[1 CLOSED Released, 2 OPEN null]",
+            LiveText.line(
+                LiveText.Label.SessionsAfterTheClose,
+                listOf(
+                    LiveText.Key.Closed to LiveText.Value.of(true),
+                    LiveText.Key.Sessions to LiveText.Value.list(sessions),
+                ),
+            ),
+        )
+        val check = LiveText.check(HOST, null, Thread.currentThread(), looper = false, userSet = true)
+        assertEquals(
+            "check addrGiven=false thread=${Thread.currentThread().name} looper=false userSet=true",
+            LiveText.line(LiveText.Label.Check, LiveText.fields(check)),
+        )
     }
 
-    @Test
-    fun aValueOfTheRunInAFieldIsRefusedAsWholeWords() {
-        val run = listOf("192.0.2.12", "user")
-        for (value in listOf("/home/user/x", "user@192.0.2.12", "addr 192.0.2.12:22")) {
-            val refused = runCatching { LiveText.clean("line", listOf("value" to value), run) }.exceptionOrNull()
-            assertTrue(value, refused is IllegalStateException)
-        }
-        // Part of a word, or another address, is not the value.
-        LiveText.clean("line", listOf("value" to "username", "addr" to "192.0.2.120"), run)
-    }
-
-    @Test
-    fun aValueTheServerSentIsRefusedAnywhereInTheLine() {
-        val home = "/srv/$mark/home"
-        // Written into the label by the caller, not given as a field.
-        val inLabel =
-            runCatching {
-                LiveText.clean(
-                    "home $home",
-                    emptyList(),
-                    emptyList(),
-                    listOf(home),
-                )
-            }.exceptionOrNull()
-        assertTrue(inLabel is IllegalStateException)
-        val inField =
-            runCatching {
-                LiveText.clean("home", listOf("path" to home), emptyList(), listOf(home))
-            }.exceptionOrNull()
-        assertTrue(inField is IllegalStateException)
-        // A short value the server sent is looked for as whole words of the fields only.
-        LiveText.clean("home", LiveText.listing(home, 1), emptyList(), listOf("a", "home"))
+    private companion object {
+        // An address of the documentation range (RFC 5737).
+        const val HOST = "192.0.2.12"
     }
 }

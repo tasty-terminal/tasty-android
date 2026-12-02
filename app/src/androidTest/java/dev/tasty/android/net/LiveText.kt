@@ -3,88 +3,144 @@ package dev.tasty.android.net
 /**
  * What the live tests write to the log and to failure messages: kinds, counts and states, never a
  * value the run gave (the server's address, the user) or text the server sent (messages, paths).
- * A log line is the test's own label and fields, each a name and a value the run produced.
+ *
+ * A log line is made of parts that cannot hold such a value, so none is looked for in it: the
+ * label is a [Label] and each field name a [Key], both fixed here, and each field value a [Value],
+ * which no string makes. A host, a user or a home written into a label or a field does not
+ * compile, however short it is; and a value of the run that is spelled like a word of the line
+ * ("failed", "true", "1") is no leak and fails nothing.
+ *
+ * What is left: a [Value] shows the name of a thread ([Value.of]), and the names of threads are
+ * set in the process by the library and the tests, not by the server or the run; a test that named
+ * a thread after a value of the run would write it. Failure messages are strings, outside these
+ * types: the tests build them from [describe] and [kind], which give class and enum names only.
  */
 internal object LiveText {
+    /** The label of a log line: the test's own words, fixed here. */
+    enum class Label(
+        val text: String,
+    ) {
+        RefusedByTheGate("refused by the gate"),
+        LocalNetworkPermission("local network permission"),
+        WithThePermission("with the permission"),
+        Check("check"),
+        BackgroundThenForeground("background closed the handle and the foreground told the owner"),
+        Home("home"),
+        Session("session"),
+        EnsureTimes("ensure us, new or kept then kept"),
+        SessionsAfterTheClose("session list after the close"),
+        AppEntryGate("app entry gate"),
+    }
+
+    /** The name of a field of a log line, fixed here as the labels are. */
+    enum class Key(
+        val text: String,
+    ) {
+        AddrGiven("addrGiven"),
+        ThreadName("thread"),
+        Looper("looper"),
+        UserSet("userSet"),
+        Result("result"),
+        Required("required"),
+        Granted("granted"),
+        Length("length"),
+        Entries("entries"),
+        Id("id"),
+        State("state"),
+        Sftp("sftp"),
+        First("first"),
+        Second("second"),
+        Closed("closed"),
+        Sessions("list"),
+        Requests("requests"),
+        Cause("cause"),
+    }
+
+    /**
+     * The value of a field, shown as numbers, truth values, enum names, class names and thread
+     * names show; none is made of a string, so none carries a host, a user or a path.
+     */
+    class Value private constructor(
+        private val text: String,
+    ) {
+        override fun toString(): String = text
+
+        override fun equals(other: Any?): Boolean = other is Value && other.text == text
+
+        override fun hashCode(): Int = text.hashCode()
+
+        companion object {
+            fun of(number: Int): Value = Value(number.toString())
+
+            fun of(number: Long): Value = Value(number.toString())
+
+            fun of(number: UInt): Value = Value(number.toString())
+
+            fun of(number: ULong): Value = Value(number.toString())
+
+            fun of(flag: Boolean): Value = Value(flag.toString())
+
+            fun of(entry: Enum<*>?): Value = Value(entry?.name.toString())
+
+            /** The thread's name, which the process set. */
+            fun of(thread: Thread): Value = Value(thread.name)
+
+            /** The class name of [thing] only, also for a string: "String". */
+            fun kindOf(thing: Any?): Value = Value(thing?.javaClass?.simpleName.toString())
+
+            fun of(result: OpenResult<*>): Value = Value(LiveText.describe(result))
+
+            fun of(result: SftpResult<*>): Value = Value(LiveText.kind(result))
+
+            /** [parts] after one another, with a space between. */
+            fun row(vararg parts: Value): Value = Value(parts.joinToString(" "))
+
+            /** [items] in brackets, with a comma between. */
+            fun list(items: List<Value>): Value = Value(items.toString())
+        }
+    }
+
     /**
      * One call of the local network check as the library made it, without the host, the address
      * or the user: only whether they were given.
      */
     data class Check(
         val addrGiven: Boolean,
-        val thread: String,
+        val thread: Value,
         val looper: Boolean,
         val userSet: Boolean,
     )
 
     /** The fields of [check], for its log line. */
-    fun fields(check: Check): List<Pair<String, Any?>> =
+    fun fields(check: Check): List<Pair<Key, Value>> =
         listOf(
-            "addrGiven" to check.addrGiven,
-            "thread" to check.thread,
-            "looper" to check.looper,
-            "userSet" to check.userSet,
+            Key.AddrGiven to Value.of(check.addrGiven),
+            Key.ThreadName to check.thread,
+            Key.Looper to Value.of(check.looper),
+            Key.UserSet to Value.of(check.userSet),
         )
 
-    /** The record of a check of [host] at [addr]; neither is kept. */
+    /** The record of a check of [host] at [addr] on [thread]; neither is kept. */
     @Suppress("UNUSED_PARAMETER")
     fun check(
         host: String,
         addr: String?,
-        thread: String,
+        thread: Thread,
         looper: Boolean,
         userSet: Boolean,
-    ): Check = Check(addr != null, thread, looper, userSet)
+    ): Check = Check(addr != null, Value.of(thread), looper, userSet)
 
     /** The line of [label] and [fields]: the label, then each field as name=value. */
     fun line(
-        label: String,
-        fields: List<Pair<String, Any?>>,
-    ): String = (listOf(label) + fields.map { (name, value) -> "$name=$value" }).joinToString(" ")
-
-    /**
-     * The line of [label] and [fields], once it may be written; else a failure that names none
-     * of the values. No field's value may carry the run's host or user ([run]) or what the test
-     * got from the server ([sent]) as whole words. The label and the field names are the test's
-     * own words and are not looked at for those, so a value named like one of them ("user",
-     * "home", a letter) is no leak there; but no part of the line may hold a value the server
-     * sent of [WHOLE_LINE] characters or more, such as a path.
-     */
-    fun clean(
-        label: String,
-        fields: List<Pair<String, Any?>>,
-        run: List<String?>,
-        sent: Collection<String> = emptyList(),
-    ): String {
-        val line = line(label, fields)
-        val inFields = fields.any { (_, value) -> (run + sent).any { carries(value.toString(), it) } }
-        val inLine = sent.any { it.length >= WHOLE_LINE && line.contains(it) }
-        check(!inFields && !inLine) { "the log text carries a value of the run" }
-        return line
-    }
-
-    /** The length from which a value the server sent is looked for in the whole line. */
-    const val WHOLE_LINE = 8
-
-    /** Whether [text] holds the words of [value] in a row; a value with no word is never found. */
-    fun carries(
-        text: String,
-        value: String?,
-    ): Boolean {
-        val wanted = words(value ?: return false)
-        if (wanted.isEmpty()) return false
-        return words(text).windowed(wanted.size).any { it == wanted }
-    }
-
-    private fun words(text: String): List<String> = text.split(NOT_A_WORD).filter { it.isNotEmpty() }
-
-    private val NOT_A_WORD = Regex("[^A-Za-z0-9]+")
+        label: Label,
+        fields: List<Pair<Key, Value>>,
+    ): String = (listOf(label.text) + fields.map { (key, value) -> "${key.text}=$value" }).joinToString(" ")
 
     /** The fields of a listing of the server's home: its length and the count of entries, not the path. */
     fun listing(
         home: String,
         entries: Int,
-    ): List<Pair<String, Any?>> = listOf("length" to home.length, "entries" to entries)
+    ): List<Pair<Key, Value>> = listOf(Key.Length to Value.of(home.length), Key.Entries to Value.of(entries))
 
     /** The result's kind only; an [SftpResult.Ok] can hold a path the server sent. */
     fun kind(result: SftpResult<*>): String =
