@@ -138,12 +138,20 @@ class AppSignalHubTest {
         /** How many of the next tasks it refuses, as a scheduler that was shut down does. */
         var refuse = 0
 
+        /** How many tasks it took. */
+        private var taken = 0
+
+        /** Each runs once, right after the task of its number was taken (the first is 1). */
+        val afterTaking = mutableMapOf<Int, () -> Unit>()
+
         override fun execute(task: () -> Unit) {
             if (refuse > 0) {
                 refuse--
                 throw RejectedExecutionException("refused for the test")
             }
             ready.addLast(task)
+            taken++
+            afterTaking.remove(taken)?.invoke()
         }
 
         override fun schedule(
@@ -682,6 +690,31 @@ class AppSignalHubTest {
         source.switchTo(foreground = false)
         scheduler.runReady()
         assertEquals(backgroundStage, log.take(backgroundStage.size))
+    }
+
+    @Test
+    fun anApplyLostAfterTheStartHandedOverItsOwnTakesNoAttempt() {
+        source.network(1, send = false)
+        // The start hands over the foreground it replays (1), the start network (2) and its apply
+        // (3), and the hub's thread runs them. Then, before the start hands over its last task, the
+        // apply of a switch to the background is refused twice.
+        scheduler.afterTaking[3] = {
+            scheduler.runReady()
+            scheduler.refuse = 2
+            source.switchTo(foreground = false)
+        }
+        assertTrue(hub.start())
+        scheduler.runReady()
+        // The background was not applied: no attempt is taken, and no owner is told to open.
+        assertFalse(log.toString(), log.contains("signalsMissing false"))
+        assertFalse(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
+        assertEquals("signalsMissing true", log.last())
+        // The next restart applies it, then takes attempts.
+        onStart = {}
+        assertTrue(hub.restart())
+        scheduler.runReady()
+        assertTrue(log.toString(), log.containsAll(backgroundStage))
+        assertEquals("signalsMissing false", log.last())
     }
 
     @Test

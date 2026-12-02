@@ -140,6 +140,9 @@ class AppSignalHub internal constructor(
             scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { postForEvent() } }
         }
         return try {
+            // Cleared before anything of the start: an apply lost from here on keeps the start's
+            // last task from taking attempts, and one lost before is applied by the start's own.
+            applyLost = false
             // No attempt is taken until the start succeeded, and no foreground is told before: a
             // start that fails leaves no attempt and no notice behind. The foreground the start may
             // replay is told once it succeeded (tellHeldForeground).
@@ -150,8 +153,7 @@ class AppSignalHub internal constructor(
             post()
             // The last task: it runs only when every task of the start was handed over, so the
             // attempts are taken again only by a start that succeeded, and by none whose apply of
-            // an event was lost after it.
-            applyLost = false
+            // an event was lost after the start began.
             scheduler.execute {
                 synchronized(takeLock) {
                     if (applyLost) return@execute
