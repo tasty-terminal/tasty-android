@@ -34,6 +34,11 @@ fun interface SshOwner {
      * soon. It may release an owner or open again: a release in it does not deadlock, a released
      * owner is not registered again, and the marks of notices go by identity
      * ([SshConnections.release] has the rule).
+     *
+     * It may be called inside the signal hub's lock: [ReopenReason.Foreground] is told there, so
+     * that a lost apply cannot come between the check and the notice. A start on the main thread
+     * ([AppSignalHub.restart]) waits for that lock, so the notice must not wait for the main thread
+     * (a blocking post to it, say): hand the work to it and return.
      */
     fun onNotice(notice: SshNotice)
 }

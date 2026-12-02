@@ -392,6 +392,31 @@ class AppSignalHubTest {
     }
 
     @Test
+    fun theForegroundIsToldInsideTheLockAStartOrALostApplyWaitsFor() {
+        started()
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        // A lost apply takes the lock the notice is told in, as a start on the main thread does: an
+        // owner that waited in the notice for that thread would never get it (SshOwner).
+        val waiting =
+            Thread {
+                scheduler.refuse = 2
+                source.switchTo(foreground = false)
+            }
+        var waitedForTheNotice = false
+        connections.beforeTelling = {
+            waiting.start()
+            waiting.join(300)
+            waitedForTheNotice = waiting.isAlive
+        }
+        source.switchTo(foreground = true)
+        scheduler.runReady()
+        waiting.join(10_000)
+        assertTrue(waitedForTheNotice)
+        assertFalse(waiting.isAlive)
+    }
+
+    @Test
     fun theOwnersThatHadAHandleHearTheClose() {
         started()
         val heard = mutableListOf<SshNotice>()
