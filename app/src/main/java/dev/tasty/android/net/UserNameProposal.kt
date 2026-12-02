@@ -1,6 +1,8 @@
 package dev.tasty.android.net
 
+import androidx.annotation.WorkerThread
 import dev.tasty.android.core.SshConfigRead
+import dev.tasty.android.core.SshConfigWritten
 import dev.tasty.android.core.SshUserBlock
 import uniffi.tasty_net.SshInspectionRecord
 
@@ -20,7 +22,18 @@ sealed interface UserNameProposal {
         val alias: String,
         override val host: String,
         val config: SshConfigRead,
-    ) : UserNameProposal
+    ) : UserNameProposal {
+        /**
+         * Puts `User` [user] into the `Host` block of [alias] in [folder], over the bytes this
+         * offer read. The errors are those of [SshFolder.setUser]: a config changed since then is
+         * [dev.tasty.android.core.SshFileException.Changed], and the screen reads it again.
+         */
+        @WorkerThread
+        fun write(
+            folder: SshFolder,
+            user: String,
+        ): SshConfigWritten = folder.setUser(config.text, alias, user)
+    }
 
     /**
      * Show [host] and lead to the config editor, with the note that a hop's user is set by

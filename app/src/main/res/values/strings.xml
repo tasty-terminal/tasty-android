@@ -106,4 +106,8 @@
   <string name="feedback_key_file_putty">PuTTY key files are not supported. Convert the key to the OpenSSH format.</string>
   <string name="feedback_key_file_unreadable">The key file could not be read.</string>
   <string name="feedback_key_name_busy">The key %1$s is being deleted. Try again when that ended.</string>
+  <string name="ssh_user_title">User name for %1$s</string>
+  <string name="ssh_user_hint">user</string>
+  <string name="ssh_user_save">Save and connect</string>
+  <string name="feedback_user_edit_config">No user name is set for %1$s, and the app cannot add one to the profile\'s own Host block. Set it in the SSH config: the user of a hop is set by ProxyJump\'s user@host or by that hop\'s own Host block.</string>
 </resources>
