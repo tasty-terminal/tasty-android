@@ -1,5 +1,6 @@
 package dev.tasty.android.net
 
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
@@ -327,6 +328,43 @@ class SshConnectionsTest {
         override fun update(profile: SshProfile): ProfileSave = result.also { during() }
 
         override fun remove(id: String): ProfileSave = result.also { during() }
+
+        /** The IDs [usersOfKey] gives, read each time. */
+        @Volatile var users: List<String> = emptyList()
+
+        override fun usersOfKey(name: String): List<String> = users
+
+        override fun dropKeyName(name: String): ProfileSave = result.also { during() }
+    }
+
+    /** Key files whose steps give the results set here, or throw [failing] once. */
+    private class Keys : KeyFiles {
+        val calls = CopyOnWriteArrayList<String>()
+
+        @Volatile var key: KeyVault.Removal = KeyVault.Removal.Removed
+
+        @Volatile var publicKey: FileChange = FileChange.Published
+
+        /** The step that throws the next time it runs: "key" or "public". */
+        @Volatile var failing: String? = null
+
+        override fun deleteKey(name: String): KeyVault.Removal {
+            calls += "key $name"
+            if (failing == "key") {
+                failing = null
+                throw IllegalStateException("keystore")
+            }
+            return key
+        }
+
+        override fun deletePublicKey(name: String): FileChange {
+            calls += "public $name"
+            if (failing == "public") {
+                failing = null
+                throw IllegalStateException("disk")
+            }
+            return publicKey
+        }
     }
 
     private val notices = CopyOnWriteArrayList<SshNotice>()
@@ -879,6 +917,81 @@ class SshConnectionsTest {
         connections.renameProfile(store, "p1", "box-2")
         assertEquals(StopReason.ProfileChanged, refused.take().stop())
         refused.take().opened()
+    }
+
+    @Test
+    fun aKeyDeleteDropsTheReferencesFirstWithTheUsersMarked() {
+        val store = Store(ProfileSave.Published)
+        store.users = listOf("p1")
+        val keys = Keys()
+        val during = LinkedBlockingQueue<List<Boolean>>()
+        store.during = {
+            during.put(
+                listOf(
+                    connections.isChanging("p1"),
+                    connections.isChanging("p2"),
+                    KeyNames.keyNameBusy("k"),
+                    keys.calls.isEmpty(),
+                ),
+            )
+        }
+        val deletion = connections.deleteKey(store, keys, "k")
+        val expected = KeyDeletion.Deleted(ProfileSave.Published, KeyVault.Removal.Removed, FileChange.Published)
+        assertEquals(expected, deletion)
+        assertEquals(listOf(true, false, true, true), during.single())
+        assertEquals(listOf("key k", "public k"), keys.calls.toList())
+        assertFalse(connections.isChanging("p1"))
+        assertFalse(KeyNames.keyNameBusy("k"))
+    }
+
+    @Test
+    fun aFailedReferenceSaveIsNotKeyMissing() {
+        val keys = Keys()
+        val failure = IllegalStateException("disk")
+        val deletion = connections.deleteKey(Store(ProfileSave.NotPublished(failure)), keys, "k")
+        // Nothing changed: the key and its file were not touched, and the name is free again.
+        assertEquals(KeyDeletion.NothingChanged(failure), deletion)
+        assertTrue(keys.calls.isEmpty())
+        assertFalse(KeyNames.keyNameBusy("k"))
+    }
+
+    @Test
+    fun aRetryReadsTheActualState() {
+        val store = Store(ProfileSave.Published)
+        store.users = listOf("p1")
+        val keys = Keys()
+        keys.failing = "public"
+        val first = connections.deleteKey(store, keys, "k")
+        assertTrue(first is KeyDeletion.Unfinished)
+        first as KeyDeletion.Unfinished
+        assertEquals(KeyVault.Removal.Removed, first.key)
+        // The retry finds no reference and no key left, and does only the public key file.
+        val retryStore = Store(ProfileSave.Unchanged)
+        keys.key = KeyVault.Removal.Unchanged
+        val retry = connections.deleteKey(retryStore, keys, "k")
+        val onlyTheFile = KeyDeletion.Deleted(ProfileSave.Unchanged, KeyVault.Removal.Unchanged, FileChange.Published)
+        assertEquals(onlyTheFile, retry)
+        // A key step that throws leaves the public key file for the retry.
+        keys.failing = "key"
+        keys.calls.clear()
+        val keyFailed = connections.deleteKey(retryStore, keys, "k")
+        assertTrue(keyFailed is KeyDeletion.Unfinished && keyFailed.key == null)
+        assertEquals(listOf("key k"), keys.calls.toList())
+    }
+
+    @Test
+    fun aCreateOfADeletingNameIsRefused() {
+        val store = Store(ProfileSave.Published)
+        val refused = LinkedBlockingQueue<Any>()
+        store.during = {
+            refused.put(runCatching { KeyNames.whileNotDeleting("k") { "made" } }.exceptionOrNull() ?: "made")
+            refused.put(connections.deleteKey(Store(ProfileSave.Published), Keys(), "k"))
+        }
+        connections.deleteKey(store, Keys(), "k")
+        assertTrue(refused.take() is KeyNameBusyException)
+        assertSame(KeyDeletion.Busy, refused.take())
+        // Once the delete ended, the name is free.
+        assertEquals("made", KeyNames.whileNotDeleting("k") { "made" })
     }
 
     @Test

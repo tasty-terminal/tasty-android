@@ -28,6 +28,10 @@ import java.io.File
  * with the folder not synced after it. They are the store [SshConnections] changes profiles
  * through; the app calls them only there, so a profile is marked as changing meanwhile.
  *
+ * A save that would add to a profile's keys a name being deleted ([KeyNames]) is refused in the
+ * lock with [KeyNameBusyException]: [addProfile] throws it, [update] returns it as
+ * [ProfileSave.NotPublished]. A name the profile had already is no addition.
+ *
  * The other calls read and write files too, so none may run on the UI thread. They throw
  * [SshProfileException]: `Invalid` when a change breaks a rule (for one, an alias another profile
  * has), `BadFile` when the file on disk does not read (it is kept as it is), and the file and
@@ -71,6 +75,7 @@ class SshProfiles internal constructor(
      * the file was replaced.
      *
      * @throws SshProfileException when nothing was added.
+     * @throws KeyNameBusyException when one of [keyNames] is being deleted; nothing was added.
      */
     @WorkerThread
     fun addProfile(
@@ -80,6 +85,7 @@ class SshProfiles internal constructor(
         shell: ProfileShell = ProfileShell.AUTO,
     ): Added =
         synchronized(LOCK) {
+            checkAddedKeyNames(keyNames, emptyList())
             val profile = SshProfile(sshProfileNewId(), alias, keyNames, shell, discovery)
             Added(profile, save(load() + profile))
         }
@@ -93,7 +99,32 @@ class SshProfiles internal constructor(
 
     /** Replaces the profile with the ID of [profile]. [ProfileSave.Unchanged] when there is none. */
     @WorkerThread
-    override fun update(profile: SshProfile): ProfileSave = change(profile.id) { profile }
+    override fun update(profile: SshProfile): ProfileSave =
+        change(profile.id) { stored ->
+            checkAddedKeyNames(profile.keyNames, stored.keyNames)
+            profile
+        }
+
+    /** The IDs of the profiles whose keys name [name], in file order. */
+    @WorkerThread
+    override fun usersOfKey(name: String): List<String> = list().filter { name in it.keyNames }.map { it.id }
+
+    /**
+     * Takes [name] out of the keys of every profile, from the latest list, in one save.
+     * [ProfileSave.Unchanged] when no profile names it.
+     */
+    @WorkerThread
+    override fun dropKeyName(name: String): ProfileSave =
+        saving {
+            synchronized(LOCK) {
+                val profiles = load()
+                if (profiles.none { name in it.keyNames }) {
+                    ProfileSave.Unchanged
+                } else {
+                    save(profiles.map { it.copy(keyNames = it.keyNames - name) })
+                }
+            }
+        }
 
     /** Removes the profile [id]. [ProfileSave.Unchanged] when there is none. */
     @WorkerThread
@@ -122,13 +153,26 @@ class SshProfiles internal constructor(
             }
         }
 
-    /** Runs [block]; a failure before the file was replaced (also a rule broken) is [ProfileSave.NotPublished]. */
+    /**
+     * Runs [block]; a failure before the file was replaced (also a rule broken, or a key name
+     * being deleted) is [ProfileSave.NotPublished].
+     */
     private inline fun saving(block: () -> ProfileSave): ProfileSave =
         try {
             block()
         } catch (e: SshProfileException) {
             ProfileSave.NotPublished(e)
+        } catch (e: KeyNameBusyException) {
+            ProfileSave.NotPublished(e)
         }
+
+    /** Throws [KeyNameBusyException] when a name of [names] not in [had] is being deleted; in [LOCK]. */
+    private fun checkAddedKeyNames(
+        names: List<String>,
+        had: List<String>,
+    ) {
+        names.firstOrNull { it !in had && KeyNames.keyNameBusy(it) }?.let { throw KeyNameBusyException(it) }
+    }
 
     private fun load(): List<SshProfile> = sshProfilesLoad(dir.absolutePath)
 

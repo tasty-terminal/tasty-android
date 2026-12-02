@@ -2,6 +2,7 @@ package dev.tasty.android.net
 
 import android.content.Context
 import androidx.annotation.WorkerThread
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
 import dev.tasty.android.core.makeEd25519Key
@@ -26,6 +27,11 @@ import java.io.InputStream
  * and UniFFI copies them into buffers of its own on the way (on both sides of the boundary) that
  * it frees without clearing. Only the arrays this class holds are cleared.
  *
+ * A key of a name being deleted ([KeyNames]) is neither made nor imported: [make] and
+ * [importKey] throw [KeyNameBusyException], and a delete of the name that begins meanwhile waits
+ * until they return. A key is deleted through [SshConnections.deleteKey], with this class as its
+ * [KeyFiles].
+ *
  * The calls use the Keystore and read and write files, so they must not run on the UI thread.
  * They throw [KeyVaultException] from the vault, [SshFileException] from the folder, and the
  * errors listed on each call.
@@ -33,7 +39,7 @@ import java.io.InputStream
 class SshKeys(
     private val vault: KeyVault,
     private val folder: SshFolder,
-) {
+) : KeyFiles {
     /** The result of [make] and [importKey]. */
     data class Added(
         /** Whether this call stored the key, or the name already had one (left unchanged). */
@@ -51,6 +57,7 @@ class SshKeys(
      *
      * @throws SshKeyException when the comment has a control character or is longer than 1024
      *   bytes, or the OS random source fails.
+     * @throws KeyNameBusyException when [name] is being deleted.
      */
     @WorkerThread
     fun make(
@@ -58,21 +65,23 @@ class SshKeys(
         comment: String,
     ): Added {
         val made = makeEd25519Key(comment)
-        val stored =
-            try {
-                vault.store(name, made.privateOpenssh)
-            } finally {
+        try {
+            return KeyNames.whileNotDeleting(name) {
+                val stored = vault.store(name, made.privateOpenssh)
                 made.privateOpenssh.fill(0)
-            }
-        return when (stored) {
-            KeyVault.StoreResult.Inserted -> {
-                folder.writePublicKey(name, made.publicLine)
-                Added(stored, made.publicLine)
-            }
+                when (stored) {
+                    KeyVault.StoreResult.Inserted -> {
+                        folder.writePublicKey(name, made.publicLine)
+                        Added(stored, made.publicLine)
+                    }
 
-            KeyVault.StoreResult.Exists -> {
-                Added(stored, publicLine(name))
+                    KeyVault.StoreResult.Exists -> {
+                        Added(stored, publicLine(name))
+                    }
+                }
             }
+        } finally {
+            made.privateOpenssh.fill(0)
         }
     }
 
@@ -85,6 +94,7 @@ class SshKeys(
      * the public key can be read from the bytes (see [publicLine]).
      *
      * @throws SshKeyImportException when [checkImportable] refuses the bytes.
+     * @throws KeyNameBusyException when [name] is being deleted.
      */
     @WorkerThread
     fun importKey(
@@ -93,11 +103,16 @@ class SshKeys(
     ): Added {
         try {
             checkImportable(privateKey)
-            val stored = vault.store(name, privateKey)
-            if (stored == KeyVault.StoreResult.Exists) return Added(stored, publicLine(name))
-            val line = opensshPublicLine(privateKey)
-            if (line != null) folder.writePublicKey(name, line)
-            return Added(stored, line)
+            return KeyNames.whileNotDeleting(name) {
+                val stored = vault.store(name, privateKey)
+                if (stored == KeyVault.StoreResult.Exists) {
+                    Added(stored, publicLine(name))
+                } else {
+                    val line = opensshPublicLine(privateKey)
+                    if (line != null) folder.writePublicKey(name, line)
+                    Added(stored, line)
+                }
+            }
         } finally {
             privateKey.fill(0)
         }
@@ -172,6 +187,14 @@ class SshKeys(
         if (written != line) folder.writePublicKey(name, line)
         return line
     }
+
+    /** Deletes the wrapped key [name]; for [SshConnections.deleteKey] only. */
+    @WorkerThread
+    override fun deleteKey(name: String): KeyVault.Removal = vault.delete(name)
+
+    /** Deletes the public key file of [name]; for [SshConnections.deleteKey] only. */
+    @WorkerThread
+    override fun deletePublicKey(name: String): FileChange = folder.removePublicKey(name)
 
     companion object {
         /** The first line of a PuTTY private key file (`PuTTY-User-Key-File-2:` or `-3:`). */

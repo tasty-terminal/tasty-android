@@ -247,6 +247,23 @@ class SshKeysTest {
     }
 
     @Test
+    fun aKeyOfANameBeingDeletedIsNeitherMadeNorImported() {
+        check(KeyNames.beginDeleting("k"))
+        try {
+            assertThrows(KeyNameBusyException::class.java) { keys.make("k", "c") }
+            val bytes = "-----BEGIN OPENSSH PRIVATE KEY-----\n".toByteArray()
+            assertThrows(KeyNameBusyException::class.java) { keys.importKey("k", bytes) }
+            // The import cleared the bytes on its way out all the same.
+            assertTrue(bytes.all { it == 0.toByte() })
+            assertEquals(emptyList<String>(), vault.list())
+            assertFalse(folder.publicKeyFile("k").exists())
+        } finally {
+            KeyNames.endDeleting("k")
+        }
+        assertEquals(KeyVault.StoreResult.Inserted, keys.make("k", "c").stored)
+    }
+
+    @Test
     fun badCommentsAndNamesAreRefused() {
         assertThrows(SshKeyException.InvalidComment::class.java) { keys.make("k", "two\nlines") }
         val error = assertThrows(KeyVaultException::class.java) { keys.make("bad/name", "c") }

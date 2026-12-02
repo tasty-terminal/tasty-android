@@ -44,6 +44,38 @@ class SshProfilesTest {
     private fun mode(file: File): String = (Os.stat(file.path).st_mode and 0b111_111_111).toString(8)
 
     @Test
+    fun anUpdateAddingADeletingKeyNameIsRefused() {
+        val stored = profiles.add("box", listOf("kept"))
+        check(KeyNames.beginDeleting("going"))
+        check(KeyNames.beginDeleting("kept"))
+        try {
+            val save = profiles.update(stored.copy(keyNames = listOf("kept", "going")))
+            assertTrue(save is ProfileSave.NotPublished && save.failure is KeyNameBusyException)
+            assertThrows(KeyNameBusyException::class.java) { profiles.add("other", listOf("going")) }
+            // A name the profile had already is no addition.
+            assertEquals(ProfileSave.Published, profiles.update(stored.copy(alias = "box-2")))
+        } finally {
+            KeyNames.endDeleting("going")
+            KeyNames.endDeleting("kept")
+        }
+        assertEquals(listOf("kept"), profiles.list().single().keyNames)
+        assertEquals(ProfileSave.Published, profiles.update(stored.copy(keyNames = listOf("kept", "going"))))
+    }
+
+    @Test
+    fun aKeyNameIsDroppedFromEveryProfileInOneSave() {
+        val a = profiles.add("a", listOf("k", "x"))
+        val b = profiles.add("b", listOf("x"))
+        val c = profiles.add("c", listOf("k"))
+        assertEquals(listOf(a.id, c.id), profiles.usersOfKey("k"))
+        assertEquals(ProfileSave.Published, profiles.dropKeyName("k"))
+        assertEquals(listOf(listOf("x"), listOf("x"), emptyList()), profiles.list().map { it.keyNames })
+        assertEquals(emptyList<String>(), profiles.usersOfKey("k"))
+        assertEquals(ProfileSave.Unchanged, profiles.dropKeyName("k"))
+        assertEquals(listOf(b.id, a.id).sorted(), profiles.usersOfKey("x").sorted())
+    }
+
+    @Test
     fun aRenamedProfileKeepsItsId() {
         val work = profiles.add("work", listOf("phone"))
         val home = profiles.add("home")

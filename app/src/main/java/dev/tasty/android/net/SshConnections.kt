@@ -1,6 +1,7 @@
 package dev.tasty.android.net
 
 import androidx.annotation.WorkerThread
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
@@ -315,6 +316,56 @@ interface ProfileStore {
 
     @WorkerThread
     fun remove(id: String): ProfileSave
+
+    /** The IDs of the profiles whose keys name [name]. */
+    @WorkerThread
+    fun usersOfKey(name: String): List<String>
+
+    /** Takes [name] out of the keys of every profile in one save. */
+    @WorkerThread
+    fun dropKeyName(name: String): ProfileSave
+}
+
+/** The files of a stored key, as [SshConnections.deleteKey] deletes them; [SshKeys] is the real one. */
+interface KeyFiles {
+    /** Deletes the wrapped key [name]. */
+    @WorkerThread
+    fun deleteKey(name: String): KeyVault.Removal
+
+    /** Deletes the public key file of [name]. */
+    @WorkerThread
+    fun deletePublicKey(name: String): FileChange
+}
+
+/** The result of [SshConnections.deleteKey]. */
+sealed interface KeyDeletion {
+    /** Another delete of the name runs; this one did nothing. */
+    data object Busy : KeyDeletion
+
+    /**
+     * The references could not be dropped ([failure]): the profiles, the key and its public key
+     * file are as they were. The key is not missing.
+     */
+    data class NothingChanged(
+        val failure: Throwable,
+    ) : KeyDeletion
+
+    /**
+     * The references were dropped ([references]), then deleting the key ([key] null) or its public
+     * key file failed with [failure]. A retry reads what is left and does only that.
+     */
+    data class Unfinished(
+        val references: ProfileSave,
+        val key: KeyVault.Removal?,
+        val failure: Throwable,
+    ) : KeyDeletion
+
+    /** Every step ended; each result says whether it changed anything and whether its folder synced. */
+    data class Deleted(
+        val references: ProfileSave,
+        val key: KeyVault.Removal,
+        val publicKey: FileChange,
+    ) : KeyDeletion
 }
 
 /** The result of [SshConnections.removeProfile]: the save, and a failure to drop the registration. */
@@ -1065,29 +1116,80 @@ class SshConnections internal constructor(
     }
 
     /**
-     * Marks [id] as changing (no attempt of it is taken or handed over), stops its attempts but
-     * those a cleanup concerns, closes its handles when [removing], runs [save], and takes the
-     * mark away whatever happens.
+     * Deletes the key [name] in the order that leaves no profile pointing at a later key of the
+     * same name: (1) takes the name out of every profile's keys in one save ([ProfileStore.dropKeyName],
+     * with those profiles marked as changing), (2) deletes the wrapped key, (3) deletes its public
+     * key file. The name is marked as being deleted ([KeyNames]) from the first step to the last, so
+     * meanwhile no key of the name is made or imported and no save adds it to a profile.
+     *
+     * Each step reads the actual state, so a retry after a failure does only what is left: a
+     * step with nothing to do is [ProfileSave.Unchanged], [KeyVault.Removal.Unchanged] or
+     * [FileChange.Unchanged], and raises no generation and tells no listener.
      */
+    @WorkerThread
+    fun deleteKey(
+        store: ProfileStore,
+        keys: KeyFiles,
+        name: String,
+    ): KeyDeletion {
+        if (!KeyNames.beginDeleting(name)) return KeyDeletion.Busy
+        try {
+            val users =
+                try {
+                    store.usersOfKey(name)
+                } catch (e: Exception) {
+                    return KeyDeletion.NothingChanged(e)
+                }
+            val references = change(users, removing = false) { store.dropKeyName(name) }
+            if (references is ProfileSave.NotPublished) return KeyDeletion.NothingChanged(references.failure)
+            val key =
+                try {
+                    keys.deleteKey(name)
+                } catch (e: Exception) {
+                    return KeyDeletion.Unfinished(references, null, e)
+                }
+            val publicKey =
+                try {
+                    keys.deletePublicKey(name)
+                } catch (e: Exception) {
+                    return KeyDeletion.Unfinished(references, key, e)
+                }
+            return KeyDeletion.Deleted(references, key, publicKey)
+        } finally {
+            KeyNames.endDeleting(name)
+        }
+    }
+
     private fun change(
         id: String,
         removing: Boolean = false,
+        save: () -> ProfileSave,
+    ): ProfileSave = change(listOf(id), removing, save)
+
+    /**
+     * Marks [ids] as changing (no attempt of them is taken or handed over), stops their attempts
+     * but those a cleanup concerns, closes their handles when [removing], runs [save], and takes
+     * the marks away whatever happens.
+     */
+    private fun change(
+        ids: Collection<String>,
+        removing: Boolean,
         save: () -> ProfileSave,
     ): ProfileSave {
         // The handles this change marked: another removal of the profile may have marked some first.
         var marked: List<SshHandle> = emptyList()
         val closing =
             lock.withLock {
-                changing[id] = (changing[id] ?: 0) + 1
+                for (id in ids) changing[id] = (changing[id] ?: 0) + 1
                 // An attempt the cleanup concerns is left to it: it ends for the background, after
                 // the broker and the gate, and the mark keeps it from being handed over meanwhile.
                 for (entry in attempts.toList()) {
-                    if (entry.profileId == id && !claimedByCleanupLocked(entry)) {
+                    if (entry.profileId in ids && !claimedByCleanupLocked(entry)) {
                         cancelLocked(entry, StopReason.ProfileChanged)
                     }
                 }
                 if (removing) {
-                    handles.filter { it.profileId == id }.also { found ->
+                    handles.filter { it.profileId in ids }.also { found ->
                         marked = found.filter { it.markClosing(CloseReason.ProfileRemoved) }
                     }
                 } else {
@@ -1101,8 +1203,10 @@ class SshConnections internal constructor(
             return save()
         } finally {
             lock.withLock {
-                val left = (changing[id] ?: 1) - 1
-                if (left == 0) changing.remove(id) else changing[id] = left
+                for (id in ids) {
+                    val left = (changing[id] ?: 1) - 1
+                    if (left == 0) changing.remove(id) else changing[id] = left
+                }
                 changed.signalAll()
             }
         }
