@@ -238,7 +238,7 @@ fn is_valid_id(id: &str) -> bool {
 }
 
 /// Whether `alias` can name one Host in `ssh/config`.
-fn is_valid_alias(alias: &str) -> bool {
+pub(crate) fn is_valid_alias(alias: &str) -> bool {
     (1..=MAX_ALIAS_LEN).contains(&alias.len())
         && !alias
             .chars()

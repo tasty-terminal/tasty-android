@@ -9,9 +9,17 @@
 //! the new content, also after a power loss. The permissions of a `.pub` file are not checked
 //! when it is read.
 //!
-//! The app does not read `config`: pasted text is stored as it is, and the SSH library checks
-//! and refuses it. No private key is ever written here; private keys are wrapped in the key
-//! vault.
+//! The app does not check `config`: pasted text is stored as it is, and the SSH library checks
+//! and refuses it. The app reads it only to list its plain `Host` aliases and for its own two
+//! edits, a new `Host` block and a `User` line in one (`ssh_config_text`). No private key is
+//! ever written here; private keys are wrapped in the key vault.
+//!
+//! Every change of `config` goes through one lock for the process. The changes the app's screens
+//! make ([`ssh_config_replace`], [`ssh_config_add_host`], [`ssh_config_set_user`]) take the
+//! bytes the screen read and publish only when the file still holds them, so a change made
+//! meanwhile is not lost. Each publish raises the config generation of the folder, which
+//! [`ssh_config_read`] gives with the bytes: a result found with one generation (a diagnosis,
+//! say) is not taken for another. The generation counts within the process only and starts at 0.
 //!
 //! Every call takes the folder path as text and first rebuilds it from its components, so a
 //! trailing `/` or `.` is dropped: with those, Linux follows a link at the last part of the
@@ -21,12 +29,16 @@
 //!
 //! Linux and Android only, like `secret_file`.
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
-use crate::secret_file::{self, SecretFileError};
+use crate::file_change::FileChange;
+use crate::secret_file::{self, Change, SecretFileError};
+use crate::ssh_config_text::{self, UserEdit};
 use crate::wrapped_keys::{is_valid_name, open_regular};
 
 /// The OpenSSH client configuration.
@@ -46,9 +58,15 @@ const MAX_PUBLIC_LEN: usize = 16 * 1024;
 pub enum SshFileError {
     /// The key name is not 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`.
     InvalidName { reason: String },
-    /// A public key line is empty or has a line break or another control character, or a read
-    /// public key file is not UTF-8 text.
+    /// A public key line is empty or has a line break or another control character, a read
+    /// public key file is not UTF-8 text, a value of a new `Host` block or `User` line is
+    /// refused, or the config to edit is not UTF-8 text.
     InvalidContent { reason: String },
+    /// The config no longer holds the bytes the change was made from. Nothing was written.
+    Changed { reason: String },
+    /// The config has no single `Host` block of exactly the alias, or the block already gives
+    /// another user. Nothing was written.
+    NotEditable { reason: String },
     /// The content to write, or the file read, is larger than the limit.
     TooLarge { reason: String },
     /// The SSH folder or one of its fixed files is a link, not the right kind of entry, or not
@@ -66,6 +84,8 @@ impl fmt::Display for SshFileError {
         match self {
             Self::InvalidName { reason }
             | Self::InvalidContent { reason }
+            | Self::Changed { reason }
+            | Self::NotEditable { reason }
             | Self::TooLarge { reason }
             | Self::Unsafe { reason }
             | Self::Io { reason }
@@ -210,23 +230,257 @@ pub fn ssh_home_prepare(dir: String) -> Result<(), SshFileError> {
     check_dir(dir)
 }
 
-/// Replaces `config` in the SSH folder `dir` with `text`, byte for byte. The text is not read:
-/// the SSH library checks it. The folder is created when missing.
+/// The config generation of each SSH folder, under the lock every change of a `config` takes.
+static CONFIG_GENERATIONS: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+
+/// Runs `change` with the config generation of `dir`, holding the config lock.
+fn with_config_lock<T>(dir: &Path, change: impl FnOnce(&mut u64) -> T) -> T {
+    let mut map = CONFIG_GENERATIONS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let generation = map
+        .get_or_insert_with(HashMap::new)
+        .entry(dir.to_path_buf())
+        .or_insert(0);
+    change(generation)
+}
+
+fn check_config_len(len: usize) -> Result<(), SshFileError> {
+    if len > MAX_FILE_LEN {
+        return Err(SshFileError::TooLarge {
+            reason: format!("the config of {len} bytes is larger than {MAX_FILE_LEN} bytes"),
+        });
+    }
+    Ok(())
+}
+
+/// The bytes of `config` in `dir`, empty when it is missing.
+fn config_bytes(dir: &Path) -> Result<Vec<u8>, SshFileError> {
+    Ok(read_file(&dir.join(CONFIG), MAX_FILE_LEN)?.unwrap_or_default())
+}
+
+/// Publishes `text` as `config` in `dir` and raises the generation when it changed the file.
+fn publish_config(dir: &Path, generation: &mut u64, text: &[u8]) -> Result<Change, SshFileError> {
+    let change = secret_file::replace_reporting(dir, CONFIG, &dir.join(CONFIG), text)?;
+    if !matches!(change, Change::Unchanged) {
+        *generation += 1;
+    }
+    Ok(change)
+}
+
+/// Fails with [`SshFileError::Changed`] unless `current` is `expected`.
+fn check_expected(current: &[u8], expected: &[u8]) -> Result<(), SshFileError> {
+    if current != expected {
+        return Err(SshFileError::Changed {
+            reason: "the config changed after it was read".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// The bytes of `config` and the config generation they belong to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SshConfigRead {
+    /// The bytes of the file; empty when it is missing.
+    pub text: Vec<u8>,
+    /// The config generation of the folder when the bytes were read.
+    pub generation: u64,
+}
+
+/// What a change of `config` did, and the config generation after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SshConfigWritten {
+    /// Nothing to change, published, or published with the folder not synced after it.
+    pub change: FileChange,
+    /// The config generation after the change; raised by every publish.
+    pub generation: u64,
+}
+
+/// A new `Host` block: its alias and the values to give it. A missing value is not written.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SshHostBlock {
+    /// The alias of the `Host` line: the saved alias rules, a destination that reads as itself
+    /// (`ssh_alias_destination_problem`), and no `#` at the start, `'` or `\`.
+    pub alias: String,
+    /// `HostName`.
+    pub host_name: Option<String>,
+    /// `User`.
+    pub user: Option<String>,
+    /// `Port`, 1 to 65535.
+    pub port: Option<u16>,
+}
+
+/// Reads `config` in the SSH folder `dir` with its config generation. A missing file reads as
+/// empty.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_config_read(dir: String) -> Result<SshConfigRead, SshFileError> {
+    let dir = &folder_path(&dir)?;
+    check_dir(dir)?;
+    with_config_lock(dir, |generation| {
+        Ok(SshConfigRead {
+            text: config_bytes(dir)?,
+            generation: *generation,
+        })
+    })
+}
+
+/// Replaces `config` in the SSH folder `dir` with `text`, byte for byte, when it still holds
+/// `expected`; [`SshFileError::Changed`] when it does not. The text is not checked: the SSH
+/// library checks it. Replacing with the same bytes is [`FileChange::Unchanged`].
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_config_replace(
+    dir: String,
+    expected: Vec<u8>,
+    text: Vec<u8>,
+) -> Result<SshConfigWritten, SshFileError> {
+    let dir = &folder_path(&dir)?;
+    check_config_len(text.len())?;
+    check_dir(dir)?;
+    with_config_lock(dir, |generation| {
+        let current = config_bytes(dir)?;
+        check_expected(&current, &expected)?;
+        let change = if current == text {
+            Change::Unchanged
+        } else {
+            publish_config(dir, generation, &text)?
+        };
+        Ok(SshConfigWritten {
+            change: change.into(),
+            generation: *generation,
+        })
+    })
+}
+
+/// Puts a `Host` block for `block` into `config` in the SSH folder `dir`, before the first
+/// `Host` or `Match` line (after the global lines), or at the end when there is none.
+///
+/// When the config already has a `Host` line of exactly that alias this is
+/// [`FileChange::Unchanged`], whatever `expected` is: a retry after a publish does not add the
+/// block twice. Otherwise the config must still hold `expected` ([`SshFileError::Changed`]).
+/// A refused alias or value is [`SshFileError::InvalidContent`], and so is a config that is not
+/// UTF-8 text.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_config_add_host(
+    dir: String,
+    expected: Vec<u8>,
+    block: SshHostBlock,
+) -> Result<SshConfigWritten, SshFileError> {
+    let dir = &folder_path(&dir)?;
+    let lines = host_block_lines(&block)?;
+    check_dir(dir)?;
+    with_config_lock(dir, |generation| {
+        let current = config_bytes(dir)?;
+        let text = config_text(&current)?;
+        let change = if ssh_config_text::has_host_block(text, &block.alias) {
+            Change::Unchanged
+        } else {
+            check_expected(&current, &expected)?;
+            let new = ssh_config_text::add_block(text, &lines);
+            check_config_len(new.len())?;
+            publish_config(dir, generation, new.as_bytes())?
+        };
+        Ok(SshConfigWritten {
+            change: change.into(),
+            generation: *generation,
+        })
+    })
+}
+
+/// Puts `User <user>` into the only `Host` block of exactly `alias` in `config` in the SSH
+/// folder `dir`, right after its `Host` line, when the config still holds `expected`
+/// ([`SshFileError::Changed`]). [`FileChange::Unchanged`] when the block already gives that
+/// user; [`SshFileError::NotEditable`] when there is no such single block or it gives another
+/// user. A refused user is [`SshFileError::InvalidContent`].
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_config_set_user(
+    dir: String,
+    expected: Vec<u8>,
+    alias: String,
+    user: String,
+) -> Result<SshConfigWritten, SshFileError> {
+    let dir = &folder_path(&dir)?;
+    let word = ssh_config_text::config_word("user", &user)
+        .map_err(|reason| SshFileError::InvalidContent { reason })?;
+    check_dir(dir)?;
+    with_config_lock(dir, |generation| {
+        let current = config_bytes(dir)?;
+        check_expected(&current, &expected)?;
+        let text = config_text(&current)?;
+        let change = match ssh_config_text::set_user(text, &alias, &word, &user) {
+            Ok(new) => {
+                check_config_len(new.len())?;
+                publish_config(dir, generation, new.as_bytes())?
+            }
+            Err(UserEdit::Same) => Change::Unchanged,
+            Err(UserEdit::Refused(reason)) => return Err(SshFileError::NotEditable { reason }),
+        };
+        Ok(SshConfigWritten {
+            change: change.into(),
+            generation: *generation,
+        })
+    })
+}
+
+/// The aliases of the `Host` lines of `text` whose only pattern is a plain alias (no wildcard,
+/// negation or list), in text order, each once: the hosts a profile can be made for. Bytes
+/// that are not UTF-8 are read as U+FFFD.
+#[uniffi::export]
+pub fn ssh_config_hosts(text: Vec<u8>) -> Vec<String> {
+    ssh_config_text::host_aliases(&String::from_utf8_lossy(&text))
+}
+
+fn config_text(bytes: &[u8]) -> Result<&str, SshFileError> {
+    std::str::from_utf8(bytes).map_err(|_| SshFileError::InvalidContent {
+        reason: "the config is not UTF-8 text".to_owned(),
+    })
+}
+
+/// The lines of the `Host` block for `block`, after checking its values.
+fn host_block_lines(block: &SshHostBlock) -> Result<Vec<String>, SshFileError> {
+    let invalid = |reason| SshFileError::InvalidContent { reason };
+    ssh_config_text::check_alias(&block.alias).map_err(invalid)?;
+    let mut lines = vec![format!("Host {}", block.alias)];
+    if let Some(host_name) = &block.host_name {
+        let word = ssh_config_text::config_word("host name", host_name).map_err(invalid)?;
+        lines.push(format!("    HostName {word}"));
+    }
+    if let Some(user) = &block.user {
+        let word = ssh_config_text::config_word("user", user).map_err(invalid)?;
+        lines.push(format!("    User {word}"));
+    }
+    match block.port {
+        Some(0) => return Err(invalid("the port 0 is not 1 to 65535".to_owned())),
+        Some(port) => lines.push(format!("    Port {port}")),
+        None => {}
+    }
+    Ok(lines)
+}
+
+/// Replaces `config` in the SSH folder `dir` with `text`, byte for byte, whatever it holds. The
+/// text is not read: the SSH library checks it. The folder is created when missing. The app's
+/// screens change the config with [`ssh_config_replace`], which does not lose a change made
+/// meanwhile; this call is for setting the folder up.
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
 pub fn ssh_config_write(dir: String, text: Vec<u8>) -> Result<(), SshFileError> {
     let dir = &folder_path(&dir)?;
-    if text.len() > MAX_FILE_LEN {
-        return Err(SshFileError::TooLarge {
-            reason: format!(
-                "the config of {} bytes is larger than {MAX_FILE_LEN} bytes",
-                text.len()
-            ),
-        });
-    }
+    check_config_len(text.len())?;
     check_dir(dir)?;
-    Ok(secret_file::replace(dir, CONFIG, &dir.join(CONFIG), &text)?)
+    with_config_lock(dir, |generation| {
+        match publish_config(dir, generation, &text)? {
+            Change::PublishedUnsynced(e) => Err(e.into()),
+            Change::Unchanged | Change::Published => Ok(()),
+        }
+    })
 }
 
 /// Replaces the public key file of `name` in the SSH folder `dir` with `line` and a line break.
@@ -250,6 +504,18 @@ pub fn ssh_public_key_write(dir: String, name: String, line: String) -> Result<(
     }
     let content = format!("{line}\n");
     Ok(secret_file::replace(dir, &name, &path, content.as_bytes())?)
+}
+
+/// Removes the public key file of `name` from the SSH folder `dir`. [`FileChange::Unchanged`]
+/// when there is none; an error means the file is still there.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_public_key_remove(dir: String, name: String) -> Result<FileChange, SshFileError> {
+    let dir = &folder_path(&dir)?;
+    let path = public_path(dir, &name)?;
+    check_dir(dir)?;
+    Ok(secret_file::remove_reporting(dir, &path)?.into())
 }
 
 /// The public key line of `name` in the SSH folder `dir`, without its line break, or `None`
@@ -370,6 +636,194 @@ mod tests {
             .expect_err("too large");
         assert!(matches!(error, SshFileError::TooLarge { .. }), "{error:?}");
         assert!(ssh_config_write(dir.ssh_string(), vec![b'#'; MAX_FILE_LEN]).is_ok());
+    }
+
+    fn read(dir: &TempDir) -> SshConfigRead {
+        ssh_config_read(dir.ssh_string()).expect("read")
+    }
+
+    fn block(alias: &str) -> SshHostBlock {
+        SshHostBlock {
+            alias: alias.to_owned(),
+            host_name: Some("example.org".to_owned()),
+            user: Some("my name".to_owned()),
+            port: Some(2222),
+        }
+    }
+
+    #[test]
+    fn every_publish_raises_the_config_generation() {
+        let dir = TempDir::new("generation");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        let first = read(&dir);
+        assert_eq!(first.text, b"");
+        let written = ssh_config_replace(dir.ssh_string(), first.text, b"Host a\n".to_vec())
+            .expect("replace");
+        assert_eq!(written.change, FileChange::Published);
+        assert_eq!(written.generation, first.generation + 1);
+        // The same bytes again change nothing and keep the generation.
+        let same = ssh_config_replace(dir.ssh_string(), b"Host a\n".to_vec(), b"Host a\n".to_vec())
+            .expect("same");
+        assert_eq!(same.change, FileChange::Unchanged);
+        assert_eq!(same.generation, written.generation);
+        let added =
+            ssh_config_add_host(dir.ssh_string(), b"Host a\n".to_vec(), block("b")).expect("add");
+        assert_eq!(added.generation, written.generation + 1);
+        let now = read(&dir);
+        assert_eq!(now.generation, added.generation);
+        let user =
+            ssh_config_set_user(dir.ssh_string(), now.text, "a".into(), "me".into()).expect("user");
+        assert_eq!(user.change, FileChange::Published);
+        assert_eq!(user.generation, added.generation + 1);
+        ssh_config_write(dir.ssh_string(), b"".to_vec()).expect("write");
+        assert_eq!(read(&dir).generation, user.generation + 1);
+    }
+
+    #[test]
+    fn a_changed_config_is_not_overwritten() {
+        let dir = TempDir::new("changed");
+        ssh_config_write(dir.ssh_string(), b"Host a\n".to_vec()).expect("write");
+        let before = read(&dir);
+        let stale = b"Host old\n".to_vec();
+        let replace = ssh_config_replace(dir.ssh_string(), stale.clone(), b"x".to_vec());
+        assert!(
+            matches!(replace, Err(SshFileError::Changed { .. })),
+            "{replace:?}"
+        );
+        let add = ssh_config_add_host(dir.ssh_string(), stale.clone(), block("b"));
+        assert!(matches!(add, Err(SshFileError::Changed { .. })), "{add:?}");
+        let user = ssh_config_set_user(dir.ssh_string(), stale, "a".into(), "me".into());
+        assert!(
+            matches!(user, Err(SshFileError::Changed { .. })),
+            "{user:?}"
+        );
+        assert_eq!(read(&dir), before);
+    }
+
+    #[test]
+    fn a_published_add_is_not_repeated() {
+        let dir = TempDir::new("add-again");
+        ssh_config_write(dir.ssh_string(), b"User g\n\nHost a\n".to_vec()).expect("write");
+        let before = read(&dir);
+        let added =
+            ssh_config_add_host(dir.ssh_string(), before.text.clone(), block("b")).expect("add");
+        assert_eq!(added.change, FileChange::Published);
+        let after = read(&dir);
+        assert_eq!(
+            String::from_utf8(after.text.clone()).expect("text"),
+            "User g\n\nHost b\n    HostName example.org\n    User \"my name\"\n    Port 2222\n\n\
+             Host a\n"
+        );
+        // A retry with the old bytes finds the block and changes nothing.
+        let again = ssh_config_add_host(dir.ssh_string(), before.text, block("b")).expect("again");
+        assert_eq!(again.change, FileChange::Unchanged);
+        assert_eq!(again.generation, added.generation);
+        assert_eq!(read(&dir), after);
+    }
+
+    #[test]
+    fn add_host_rejects_a_hash_alias_and_bad_values() {
+        let dir = TempDir::new("add-bad");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        let mut bad = vec![block("#b"), block("me@b"), block("a b")];
+        let mut port = block("b");
+        port.port = Some(0);
+        let mut user = block("b");
+        user.user = Some("%u".into());
+        bad.extend([port, user]);
+        for block in bad {
+            let error = ssh_config_add_host(dir.ssh_string(), Vec::new(), block.clone())
+                .expect_err("refused");
+            assert!(
+                matches!(error, SshFileError::InvalidContent { .. }),
+                "{block:?}"
+            );
+        }
+        assert_eq!(read(&dir).text, b"");
+        let not_text = b"Host \xff\n".to_vec();
+        ssh_config_write(dir.ssh_string(), not_text.clone()).expect("write");
+        let error = ssh_config_add_host(dir.ssh_string(), not_text, block("b")).expect_err("bytes");
+        assert!(
+            matches!(error, SshFileError::InvalidContent { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn set_user_needs_one_exact_block() {
+        let dir = TempDir::new("set-user");
+        let text = b"Host a b\nHost c\n  User x\n".to_vec();
+        ssh_config_write(dir.ssh_string(), text.clone()).expect("write");
+        for alias in ["a", "d"] {
+            let error =
+                ssh_config_set_user(dir.ssh_string(), text.clone(), alias.into(), "me".into())
+                    .expect_err("no block");
+            assert!(matches!(error, SshFileError::NotEditable { .. }), "{alias}");
+        }
+        let other = ssh_config_set_user(dir.ssh_string(), text.clone(), "c".into(), "me".into());
+        assert!(
+            matches!(other, Err(SshFileError::NotEditable { .. })),
+            "{other:?}"
+        );
+        let same = ssh_config_set_user(dir.ssh_string(), text.clone(), "c".into(), "x".into())
+            .expect("same");
+        assert_eq!(same.change, FileChange::Unchanged);
+        let bad = ssh_config_set_user(dir.ssh_string(), text.clone(), "c".into(), "a b\"".into());
+        assert!(
+            matches!(bad, Err(SshFileError::InvalidContent { .. })),
+            "{bad:?}"
+        );
+        assert_eq!(read(&dir).text, text);
+    }
+
+    #[test]
+    fn a_config_publish_whose_sync_fails_is_reported_and_counted() {
+        let dir = TempDir::new("config-sync");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        let before = read(&dir);
+        let written = {
+            let _fail = secret_file::fault::fail_sync();
+            ssh_config_replace(dir.ssh_string(), Vec::new(), b"Host a\n".to_vec()).expect("replace")
+        };
+        assert!(
+            matches!(written.change, FileChange::PublishedUnsynced { .. }),
+            "{written:?}"
+        );
+        assert_eq!(written.generation, before.generation + 1);
+        assert_eq!(read(&dir).text, b"Host a\n");
+        let error = {
+            let _fail = secret_file::fault::fail_sync();
+            ssh_config_write(dir.ssh_string(), b"Host b\n".to_vec()).expect_err("unsynced")
+        };
+        assert!(matches!(error, SshFileError::Io { .. }), "{error:?}");
+        assert_eq!(read(&dir).generation, written.generation + 1);
+    }
+
+    #[test]
+    fn hosts_are_the_plain_aliases() {
+        let text = b"Host *\nHost a\nHost b c\nHost d\n".to_vec();
+        assert_eq!(ssh_config_hosts(text), ["a", "d"]);
+    }
+
+    #[test]
+    fn a_public_key_is_removed_once() {
+        let dir = TempDir::new("pub-remove");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        ssh_public_key_write(dir.ssh_string(), "k".into(), "ssh-ed25519 A".into()).expect("write");
+        assert_eq!(
+            ssh_public_key_remove(dir.ssh_string(), "k".into()),
+            Ok(FileChange::Published)
+        );
+        assert_eq!(ssh_public_key_read(dir.ssh_string(), "k".into()), Ok(None));
+        assert_eq!(
+            ssh_public_key_remove(dir.ssh_string(), "k".into()),
+            Ok(FileChange::Unchanged)
+        );
+        let bad = ssh_public_key_remove(dir.ssh_string(), "../k".into());
+        assert!(
+            matches!(bad, Err(SshFileError::InvalidName { .. })),
+            "{bad:?}"
+        );
     }
 
     #[test]

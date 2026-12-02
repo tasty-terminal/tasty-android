@@ -4,7 +4,9 @@ import android.system.Os
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
+import dev.tasty.android.core.SshHostBlock
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,6 +73,37 @@ class SshFolderTest {
         assertEquals("$line\n", folder.publicKeyFile("k").readText())
         assertEquals("600", mode(folder.publicKeyFile("k")))
         assertEquals(line, folder.readPublicKey("k"))
+    }
+
+    @Test
+    fun configChangesPublishOnlyOverTheBytesTheyRead() {
+        folder.prepare()
+        val first = folder.readConfig()
+        val replaced = folder.replaceConfig(first.text, "Host a\n".toByteArray())
+        assertEquals(FileChange.Published, replaced.change)
+        assertEquals(first.generation + 1u, replaced.generation)
+        // A change made from the old bytes is refused and writes nothing.
+        assertThrows(SshFileException.Changed::class.java) { folder.replaceConfig(first.text, "x".toByteArray()) }
+        val block = SshHostBlock("box", "example.org", null, 2222u)
+        val read = folder.readConfig()
+        val added = folder.addHost(read.text, block)
+        assertEquals(FileChange.Published, added.change)
+        assertEquals("Host box\n    HostName example.org\n    Port 2222\n\nHost a\n", folder.configFile.readText())
+        // A retry with the bytes from before the add finds the block.
+        assertEquals(FileChange.Unchanged, folder.addHost(read.text, block).change)
+        val user = folder.setUser(folder.readConfig().text, "box", "me")
+        assertEquals(FileChange.Published, user.change)
+        assertEquals(added.generation + 1u, folder.readConfig().generation)
+        assertThrows(SshFileException.NotEditable::class.java) { folder.setUser(folder.readConfig().text, "c", "me") }
+        assertEquals(listOf("box", "a"), SshFolder.hosts(folder.configFile.readBytes()))
+    }
+
+    @Test
+    fun aPublicKeyIsRemovedOnce() {
+        folder.writePublicKey("k", "ssh-ed25519 A")
+        assertEquals(FileChange.Published, folder.removePublicKey("k"))
+        assertNull(folder.readPublicKey("k"))
+        assertEquals(FileChange.Unchanged, folder.removePublicKey("k"))
     }
 
     @Test

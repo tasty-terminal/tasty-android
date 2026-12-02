@@ -23,6 +23,8 @@ mod remote_error;
 mod secret_file;
 mod snapshot;
 #[cfg(any(target_os = "linux", target_os = "android"))]
+mod ssh_config_text;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod ssh_files;
 mod ssh_key;
 mod tree;
@@ -50,7 +52,9 @@ pub use remote_error::{RemoteErrorKind, classify_remote_error};
 pub use snapshot::{CellColor, ScreenSnapshot, TextSpan};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use ssh_files::{
-    SshFileError, ssh_config_write, ssh_folder_prepare, ssh_home_prepare, ssh_public_key_read,
+    SshConfigRead, SshConfigWritten, SshFileError, SshHostBlock, ssh_config_add_host,
+    ssh_config_hosts, ssh_config_read, ssh_config_replace, ssh_config_set_user, ssh_config_write,
+    ssh_folder_prepare, ssh_home_prepare, ssh_public_key_read, ssh_public_key_remove,
     ssh_public_key_write,
 };
 pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key, openssh_public_line};
