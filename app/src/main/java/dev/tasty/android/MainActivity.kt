@@ -12,6 +12,7 @@ import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
 import dev.tasty.android.ui.remote.KeyPassphraseHost
 import dev.tasty.android.ui.remote.KeyPassphrasePopup
+import dev.tasty.android.ui.remote.LocalNetworkAsk
 import dev.tasty.android.ui.remote.SshQuestionHost
 import dev.tasty.android.ui.remote.SshQuestionPopup
 import dev.tasty.android.ui.theme.TastyTheme
@@ -45,8 +46,19 @@ class MainActivity : ComponentActivity() {
     private val requester =
         LocalNetworkRequester { generation ->
             requested = generation
+            LocalNetworkAsk.markAsked(this)
             permission.launch(AndroidLocalNetworkPermission.NAME)
         }
+
+    /**
+     * The local network buttons of the failure screens. A request from them carries no
+     * generation; while the gate's request is on screen it starts none.
+     */
+    val localNetwork by lazy {
+        LocalNetworkAsk(this, AndroidLocalNetworkPermission(this)) {
+            if (requested == NO_REQUEST) permission.launch(AndroidLocalNetworkPermission.NAME)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
