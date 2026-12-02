@@ -17,6 +17,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -122,6 +123,162 @@ class SshPromptBrokerTest {
 
     /** A broker whose screen calls wait in [runner] until the test runs them. */
     private fun heldBroker(runner: HeldRunner) = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+
+    /** A screen runner like [HeldRunner] that refuses every call handed to it while [refusing]. */
+    private class RefusingRunner : Executor {
+        private val calls = LinkedBlockingQueue<Runnable>()
+
+        @Volatile var refusing = false
+
+        override fun execute(command: Runnable) {
+            if (refusing) throw RejectedExecutionException("refused for the test")
+            calls.add(command)
+        }
+
+        fun runAll() {
+            while (true) (calls.poll() ?: return).run()
+        }
+    }
+
+    @Test
+    fun aRejectedShowEndsItsQuestionAndLeavesNothingShown() {
+        val runner = RefusingRunner()
+        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open, broker)
+        runner.refusing = true
+        assertNull(later { broker.password("a", "h") }.get(WAIT_S, TimeUnit.SECONDS))
+        // The refused show leaves nothing in place that keeps the next question from the screen.
+        assertNull(broker.shownQuestion)
+        runner.refusing = false
+        val b = SshQuestion.Password("b", "h")
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == b }
+        runner.runAll()
+        screen.nextStarted().answer("2".toCharArray())
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        runner.runAll()
+        assertEquals(listOf("show $b", "hide $b"), screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
+    fun aRejectedHideIsSentAtTheNextCall() {
+        val runner = RefusingRunner()
+        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open, broker)
+        val a = SshQuestion.Password("a", "h")
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == a }
+        runner.runAll()
+        screen.nextStarted()
+        runner.refusing = true
+        broker.withdraw()
+        assertNull(first.get(WAIT_S, TimeUnit.SECONDS))
+        runner.refusing = false
+        val b = SshQuestion.Password("b", "h")
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == b }
+        runner.runAll()
+        assertEquals(listOf("show $a", "hide $a", "show $b"), screen.events.toList())
+        screen.nextStarted().answer("2".toCharArray())
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        open.countDown()
+    }
+
+    @Test
+    fun aRefusedHideReachesItsScreenAtTheNextAttach() {
+        val runner = RefusingRunner()
+        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open, broker)
+        val a = SshQuestion.Password("a", "h")
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion == a }
+        runner.runAll()
+        screen.nextStarted()
+        runner.refusing = true
+        broker.detach(screen)
+        assertNull(first.get(WAIT_S, TimeUnit.SECONDS))
+        runner.refusing = false
+        val next = SlowScreen(CountDownLatch(0))
+        broker.attach(next)
+        runner.runAll()
+        assertEquals(listOf("show $a", "hide $a"), screen.events.toList())
+        assertEquals(emptyList<String>(), next.events.toList())
+        open.countDown()
+    }
+
+    @Test
+    fun theEndOfAnAttemptWhoseHideIsRefusedStillReturnsItsResult() {
+        val runner = RefusingRunner()
+        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val asked = CountDownLatch(1)
+        val result =
+            later {
+                broker.attempt {
+                    val answer = later { broker.password("a", "h") }
+                    awaitState { broker.shownQuestion != null }
+                    runner.runAll()
+                    asked.countDown()
+                    runner.refusing = true
+                    answer
+                }
+            }
+        assertTrue(asked.await(WAIT_S, TimeUnit.SECONDS))
+        // The attempt's end takes the question back with a refused hide; the attempt returns all the same.
+        val answer = result.get(WAIT_S, TimeUnit.SECONDS)
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(0, broker.runningAttempts)
+    }
+
+    @Test
+    fun theHandleClosedStateTurnsTrueInTheLock() {
+        val runner = RefusingRunner()
+        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open, broker)
+        broker.timeout = Duration.ofSeconds(10)
+        // Answered: closed before the hide is run.
+        val first = later { broker.password("a", "h") }
+        awaitState { broker.shownQuestion != null }
+        runner.runAll()
+        val a = screen.nextStarted()
+        assertFalse(a.closed.value)
+        a.answer("1".toCharArray())
+        assertTrue(a.closed.value)
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        // Withdrawn while the screen thread refuses the hide: closed all the same.
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.shownQuestion == SshQuestion.Password("b", "h") }
+        runner.runAll()
+        val b = screen.nextStarted()
+        runner.refusing = true
+        broker.withdraw()
+        assertTrue(b.closed.value)
+        assertNull(second.get(WAIT_S, TimeUnit.SECONDS))
+        runner.refusing = false
+        // Past its time.
+        val third = later { broker.password("c", "h") }
+        awaitState { broker.shownQuestion == SshQuestion.Password("c", "h") }
+        runner.runAll()
+        val c = screen.nextStarted()
+        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        assertNull(third.get(WAIT_S, TimeUnit.SECONDS))
+        assertTrue(c.closed.value)
+        open.countDown()
+    }
 
     @Test
     fun anAnswerReachesTheLibraryAndTheTypedArrayIsCleared() {
