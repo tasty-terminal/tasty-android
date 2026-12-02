@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::file_change::FileChange;
+
 /// The outcome of [`publish_new`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Published {
@@ -112,36 +114,82 @@ pub(crate) fn publish_new(
     }
 }
 
-/// Replaces whatever is at `path` in `dir` with `content`.
-///
-/// Like [`publish_new`], it syncs the two levels above `dir` before the rename, because whether
-/// another call or an earlier process that made one of them finished syncing its parent cannot
-/// be known.
+/// What [`replace_reporting`] and [`remove_reporting`] did, when they did not fail before the
+/// change. An error of theirs means nothing changed.
+#[derive(Debug)]
+pub(crate) enum Change {
+    /// Nothing to change: a removal found no file.
+    Unchanged,
+    /// The change is in place and the folder synced.
+    Published,
+    /// The change is in place, but the folder could not be synced after it.
+    PublishedUnsynced(SecretFileError),
+}
+
+impl From<Change> for FileChange {
+    fn from(change: Change) -> Self {
+        match change {
+            Change::Unchanged => Self::Unchanged,
+            Change::Published => Self::Published,
+            Change::PublishedUnsynced(e) => Self::PublishedUnsynced {
+                reason: e.to_string(),
+            },
+        }
+    }
+}
+
+/// [`Change::Published`] when `synced` is fine, [`Change::PublishedUnsynced`] when it failed.
+fn published(synced: Result<(), SecretFileError>) -> Change {
+    match synced {
+        Ok(()) => Change::Published,
+        Err(e) => Change::PublishedUnsynced(e),
+    }
+}
+
+/// Replaces whatever is at `path` in `dir` with `content`. A failed sync after the rename is an
+/// error here; [`replace_reporting`] tells it apart.
 pub(crate) fn replace(
     dir: &Path,
     stem: &str,
     path: &Path,
     content: &[u8],
 ) -> Result<(), SecretFileError> {
+    match replace_reporting(dir, stem, path, content)? {
+        Change::PublishedUnsynced(e) => Err(e),
+        Change::Unchanged | Change::Published => Ok(()),
+    }
+}
+
+/// Replaces whatever is at `path` in `dir` with `content`, and tells whether the folder synced
+/// after the rename. An error means the old content is still there.
+///
+/// Like [`publish_new`], it syncs the two levels above `dir` before the rename, because whether
+/// another call or an earlier process that made one of them finished syncing its parent cannot
+/// be known.
+pub(crate) fn replace_reporting(
+    dir: &Path,
+    stem: &str,
+    path: &Path,
+    content: &[u8],
+) -> Result<Change, SecretFileError> {
     prepare_dir(dir)?;
     let temp = write_temp(dir, stem, content)?;
     if let Err(e) = std::fs::rename(&temp, path) {
         remove_temp(&temp);
         return Err(SecretFileError::io("replace", path, e));
     }
-    sync_dir(dir)
+    Ok(published(sync_dir(dir)))
 }
 
 /// Removes the file at `path` in `dir` and syncs `dir` so the removal survives a power loss.
-/// Returns whether there was a file.
-pub(crate) fn remove(dir: &Path, path: &Path) -> Result<bool, SecretFileError> {
+/// [`Change::Unchanged`] when there was no file; an error means the file is still there.
+pub(crate) fn remove_reporting(dir: &Path, path: &Path) -> Result<Change, SecretFileError> {
     match std::fs::remove_file(path) {
         Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Change::Unchanged),
         Err(e) => return Err(SecretFileError::io("remove", path, e)),
     }
-    sync_dir(dir)?;
-    Ok(true)
+    Ok(published(sync_dir(dir)))
 }
 
 /// Creates `dir` when missing and syncs the folders that hold it, so its entry and the entries
@@ -266,6 +314,14 @@ fn remove_temp(temp: &Path) {
 
 /// Syncs `dir` so a rename in it survives a power loss.
 fn sync_dir(dir: &Path) -> Result<(), SecretFileError> {
+    #[cfg(test)]
+    if fault::sync_fails() {
+        return Err(SecretFileError::io(
+            "sync the folder",
+            dir,
+            io::Error::other("a sync failure the test asked for"),
+        ));
+    }
     File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(|e| SecretFileError::io("sync the folder", dir, e))
@@ -299,4 +355,34 @@ fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
 fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))
+}
+
+/// Failures a test asks for, on its own thread only, so tests running at the same time do not
+/// see them.
+#[cfg(test)]
+pub(crate) mod fault {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SYNC_FAILS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Makes every sync of a folder after a change fail on this thread until it is dropped.
+    pub(crate) struct SyncFailure(());
+
+    /// Starts a [`SyncFailure`].
+    pub(crate) fn fail_sync() -> SyncFailure {
+        SYNC_FAILS.with(|f| f.set(true));
+        SyncFailure(())
+    }
+
+    impl Drop for SyncFailure {
+        fn drop(&mut self) {
+            SYNC_FAILS.with(|f| f.set(false));
+        }
+    }
+
+    pub(super) fn sync_fails() -> bool {
+        SYNC_FAILS.with(Cell::get)
+    }
 }

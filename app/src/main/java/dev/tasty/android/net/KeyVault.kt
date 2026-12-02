@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.annotation.WorkerThread
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.WrappedKeyException
 import dev.tasty.android.core.wrappedKeyCheckName
 import dev.tasty.android.core.wrappedKeyDelete
@@ -43,15 +44,48 @@ import javax.crypto.spec.GCMParameterSpec
  *
  * Each name has a change count in the process ([generation]): it goes up when [store] inserts a
  * key under the name and when [delete] removes one, in the same lock as the file change, and the
- * change listeners ([addChangeListener]) are called in that lock too. All vaults over one folder
- * share the counts, also when their paths spell the folder differently (by its canonical path).
+ * change listeners ([addChangeListener]) are called in that lock too, once for each change. A
+ * removal whose folder could not be synced after it is counted too: the key is gone. All vaults
+ * over one folder share the counts, also when their paths spell the folder differently (by its
+ * canonical path).
  *
  * The calls read and write files and use the Keystore, so they must not run on the UI thread.
  */
-class KeyVault(
+class KeyVault internal constructor(
     private val dir: File,
-    private val alias: String = APP_ALIAS,
+    private val alias: String,
+    private val deleteFile: (dir: String, name: String) -> FileChange,
 ) {
+    constructor(dir: File, alias: String = APP_ALIAS) : this(dir, alias, ::wrappedKeyDelete)
+
+    /** The result of [delete]. An error thrown instead means the key is still there. */
+    sealed interface Removal {
+        /** Whether the key is gone now that was there. */
+        val removed: Boolean
+
+        /** The name had no key. Nothing was counted. */
+        data object Unchanged : Removal {
+            override val removed: Boolean = false
+        }
+
+        /** The key is gone, and its folder synced after it. */
+        data object Removed : Removal {
+            override val removed: Boolean = true
+        }
+
+        /**
+         * The key is gone, but its folder could not be synced after it, so a power loss soon after
+         * may bring it back. The removal was counted and told as one.
+         */
+        class RemovedUnsynced(
+            val failure: KeyVaultException,
+        ) : Removal {
+            override val removed: Boolean = true
+
+            override fun toString(): String = "RemovedUnsynced"
+        }
+    }
+
     /** The result of [store]. */
     enum class StoreResult {
         /** This call stored the secret. */
@@ -191,15 +225,35 @@ class KeyVault(
     fun list(): List<String> = files { wrappedKeyList(dir.absolutePath) }
 
     /**
-     * Deletes the key [name] and returns whether there was one. The Keystore key stays: it wraps
-     * the other names.
+     * Deletes the key [name] and tells what happened: no key, removed, or removed with its folder
+     * not synced after it. Each removal is counted once and told to the listeners once, in the
+     * change lock; a name with no key changes no count. The Keystore key stays: it wraps the
+     * other names.
      *
-     * @throws KeyVaultException when the name is invalid or the file cannot be deleted.
+     * @throws KeyVaultException when the name is invalid or the file cannot be deleted; then the
+     *   key is still there.
      */
     @WorkerThread
-    fun delete(name: String): Boolean {
+    fun delete(name: String): Removal {
         checkName(name)
-        return changing(name) { files { wrappedKeyDelete(dir.absolutePath, name) } }
+        return withChangeLock {
+            val removal =
+                when (val change = files { deleteFile(dir.absolutePath, name) }) {
+                    FileChange.Unchanged -> {
+                        Removal.Unchanged
+                    }
+
+                    FileChange.Published -> {
+                        Removal.Removed
+                    }
+
+                    is FileChange.PublishedUnsynced -> {
+                        Removal.RemovedUnsynced(KeyVaultException(KeyVaultException.Kind.Storage, change.reason))
+                    }
+                }
+            if (removal.removed) countLocked(name)
+            removal
+        }
     }
 
     /**
@@ -237,19 +291,22 @@ class KeyVault(
     ): Boolean =
         withChangeLock {
             val changed = block()
-            if (changed) {
-                val changes = changes()
-                changes.generations[name] = (changes.generations[name] ?: 0L) + 1
-                for (listener in changes.listeners.toList()) {
-                    try {
-                        listener(name)
-                    } catch (_: Exception) {
-                        // The key is changed already; the other listeners still hear of it.
-                    }
-                }
-            }
+            if (changed) countLocked(name)
             changed
         }
+
+    /** Counts a change of [name] and tells the listeners; in the change lock. */
+    private fun countLocked(name: String) {
+        val changes = changes()
+        changes.generations[name] = (changes.generations[name] ?: 0L) + 1
+        for (listener in changes.listeners.toList()) {
+            try {
+                listener(name)
+            } catch (_: Exception) {
+                // The key is changed already; the other listeners still hear of it.
+            }
+        }
+    }
 
     private fun changes(): Changes = CHANGES.getOrPut(folderKey()) { Changes() }
 

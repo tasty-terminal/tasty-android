@@ -17,6 +17,8 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use crate::file_change::FileChange;
+
 /// The longest key name, in bytes.
 const MAX_NAME_LEN: usize = 64;
 /// The file name extension of a wrapped key.
@@ -136,8 +138,9 @@ impl WrappedKeyDir {
         Ok(names)
     }
 
-    /// Deletes the key `name`. Returns whether there was one.
-    pub(crate) fn delete(&self, name: &str) -> Result<bool, WrappedKeyFileError> {
+    /// Deletes the key `name`: [`FileChange::Unchanged`] when there was none, and whether the
+    /// folder synced after the removal otherwise. An error means the key is still there.
+    pub(crate) fn delete(&self, name: &str) -> Result<FileChange, WrappedKeyFileError> {
         let path = self.key_path(name)?;
         write::delete(&self.dir, &path)
     }
@@ -342,11 +345,13 @@ pub fn wrapped_key_check_name(name: String) -> Result<(), WrappedKeyError> {
     }
 }
 
-/// Deletes the key `name` in the folder `dir` and returns whether there was one.
+/// Deletes the key `name` in the folder `dir`. [`FileChange::Unchanged`] when it had none;
+/// [`FileChange::PublishedUnsynced`] when the key is gone but the folder could not be synced
+/// after it. An error means the key is still there.
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
-pub fn wrapped_key_delete(dir: String, name: String) -> Result<bool, WrappedKeyError> {
+pub fn wrapped_key_delete(dir: String, name: String) -> Result<FileChange, WrappedKeyError> {
     Ok(WrappedKeyDir::new(dir).delete(&name)?)
 }
 
@@ -355,6 +360,7 @@ mod write {
     use std::path::Path;
 
     use super::{PutOutcome, WrappedKeyFileError};
+    use crate::file_change::FileChange;
     use crate::secret_file::{self, Published, SecretFileError};
 
     impl From<SecretFileError> for WrappedKeyFileError {
@@ -378,8 +384,8 @@ mod write {
         })
     }
 
-    pub(super) fn delete(dir: &Path, path: &Path) -> Result<bool, WrappedKeyFileError> {
-        Ok(secret_file::remove(dir, path)?)
+    pub(super) fn delete(dir: &Path, path: &Path) -> Result<FileChange, WrappedKeyFileError> {
+        Ok(secret_file::remove_reporting(dir, path)?.into())
     }
 }
 
@@ -388,6 +394,7 @@ mod write {
     use std::path::Path;
 
     use super::{PutOutcome, WrappedKeyFileError};
+    use crate::file_change::FileChange;
 
     fn unsupported() -> WrappedKeyFileError {
         WrappedKeyFileError::Unsupported {
@@ -404,7 +411,7 @@ mod write {
         Err(unsupported())
     }
 
-    pub(super) fn delete(_dir: &Path, _path: &Path) -> Result<bool, WrappedKeyFileError> {
+    pub(super) fn delete(_dir: &Path, _path: &Path) -> Result<FileChange, WrappedKeyFileError> {
         Err(unsupported())
     }
 }
@@ -649,8 +656,14 @@ mod tests {
             wrapped_key_list(keys_dir.clone()).expect("list"),
             vec!["k1", "k2"]
         );
-        assert!(wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete"));
-        assert!(!wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete again"));
+        assert_eq!(
+            wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete"),
+            FileChange::Published
+        );
+        assert_eq!(
+            wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete again"),
+            FileChange::Unchanged
+        );
         assert_eq!(wrapped_key_list(keys_dir).expect("list"), vec!["k2"]);
     }
 
@@ -777,11 +790,17 @@ mod tests {
     fn delete_removes_only_that_key() {
         let dir = TempDir::new("delete");
         let store = dir.store();
-        assert!(!store.delete("k1").expect("delete in a missing folder"));
+        assert_eq!(
+            store.delete("k1").expect("delete in a missing folder"),
+            FileChange::Unchanged
+        );
         store.put_if_absent("k1", b"one").expect("k1");
         store.put_if_absent("k2", b"two").expect("k2");
-        assert!(store.delete("k1").expect("delete"));
-        assert!(!store.delete("k1").expect("delete again"));
+        assert_eq!(store.delete("k1").expect("delete"), FileChange::Published);
+        assert_eq!(
+            store.delete("k1").expect("delete again"),
+            FileChange::Unchanged
+        );
         assert_eq!(store.get("k1").expect("get"), None);
         assert_eq!(store.get("k2").expect("get"), Some(b"two".to_vec()));
         assert_eq!(store.list().expect("list"), vec!["k2"]);
@@ -791,6 +810,47 @@ mod tests {
             PutOutcome::Inserted
         );
         assert_eq!(store.get("k1").expect("get"), Some(b"new".to_vec()));
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn a_delete_whose_sync_fails_reports_the_key_gone() {
+        let dir = TempDir::new("delete-sync");
+        let store = dir.store();
+        store.put_if_absent("k1", b"one").expect("k1");
+        let deleted = {
+            let _failure = crate::secret_file::fault::fail_sync();
+            store
+                .delete("k1")
+                .expect("the key is removed before the sync")
+        };
+        assert!(
+            matches!(&deleted, FileChange::PublishedUnsynced { reason } if reason.contains("sync")),
+            "{deleted:?}"
+        );
+        assert_eq!(store.get("k1").expect("get"), None);
+        // Deleting it again changes nothing.
+        assert_eq!(store.delete("k1").expect("again"), FileChange::Unchanged);
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "makes a folder where the key file goes, Linux and Android only"
+    )]
+    #[test]
+    fn a_delete_that_fails_before_the_removal_leaves_the_key() {
+        let dir = TempDir::new("delete-fails");
+        // A folder under the key's file name: unlinking it fails, and nothing is removed.
+        std::fs::create_dir_all(dir.keys_dir().join("k1.wrapped")).expect("make the folder");
+        let result = dir.store().delete("k1");
+        assert!(
+            matches!(result, Err(WrappedKeyFileError::Io { .. })),
+            "{result:?}"
+        );
+        assert!(dir.keys_dir().join("k1.wrapped").is_dir());
     }
 
     #[cfg_attr(

@@ -13,6 +13,7 @@
 
 #[cfg(test)]
 mod device;
+mod file_change;
 mod overview;
 mod peer_store;
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -33,6 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tasty_terminal::{Pty, Terminal, TerminalConfig, TerminalViewport, spawn_terminal};
 
+pub use file_change::FileChange;
 pub use overview::{
     OverviewError, RemoteSurface, RemoteWorkspace, RemoteWorkspaceOverview,
     parse_workspace_overview,

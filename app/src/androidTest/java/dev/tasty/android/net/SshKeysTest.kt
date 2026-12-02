@@ -155,7 +155,7 @@ class SshKeysTest {
     @Test
     fun aPublicKeyFileLeftFromAnEarlierKeyIsNotReturned() {
         val old = keys.make("k", "old").publicLine!!
-        assertTrue(vault.delete("k"))
+        assertEquals(KeyVault.Removal.Removed, vault.delete("k"))
         // A key whose public key cannot be read, under the name of the deleted one.
         val pem = keys.importKey("k", SshKeyFixtures.PEM_EC.toByteArray())
         assertEquals(KeyVault.StoreResult.Inserted, pem.stored)

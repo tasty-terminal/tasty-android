@@ -4,6 +4,8 @@ import android.system.Os
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.FileChange
+import dev.tasty.android.core.wrappedKeyDelete
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -164,15 +166,15 @@ class KeyVaultTest {
     fun listAndDelete() {
         val vault = vault()
         assertEquals(emptyList<String>(), vault.list())
-        assertFalse(vault.delete(NAME))
+        assertEquals(KeyVault.Removal.Unchanged, vault.delete(NAME))
         vault.store("b", byteArrayOf(2))
         vault.store("a", byteArrayOf(1))
         check(keysDir.isDirectory)
         // What a process that died before its rename leaves behind.
         File(keysDir, ".c.1.2.3.tmp").writeBytes(byteArrayOf(3))
         assertEquals(listOf("a", "b"), vault.list())
-        assertTrue(vault.delete("a"))
-        assertFalse(vault.delete("a"))
+        assertEquals(KeyVault.Removal.Removed, vault.delete("a"))
+        assertEquals(KeyVault.Removal.Unchanged, vault.delete("a"))
         assertNull(vault.load("a"))
         assertEquals(listOf("b"), vault.list())
         Log.i(TAG, "list: files=${keysDir.list()?.sorted()}")
@@ -246,14 +248,17 @@ class KeyVaultTest {
         val file = File(appKeysDir, "$name.wrapped")
         // The app vault's file layer with the test alias, so the app's Keystore key is untouched.
         val vault = KeyVault(appKeysDir, alias)
+        // Set only when this test stored the file, so the cleanup never removes one it did not make.
+        var stored = false
         try {
             Log.i(TAG, "forApp: dir=$appKeysDir existed=$existed")
             assertFalse(KeyVault.forApp(context).list().contains(name))
             assertEquals(KeyVault.StoreResult.Inserted, vault.store(name, byteArrayOf(1, 2)))
+            stored = true
             assertTrue(file.isFile)
             assertTrue(KeyVault.forApp(context).list().contains(name))
         } finally {
-            val fileRemoved = file.delete()
+            val fileRemoved = stored && file.delete()
             // File.delete removes a folder only when it is empty.
             val folderRemoved = !existed && appKeysDir.delete()
             Log.i(TAG, "forApp cleanup: file=$fileRemoved folder=$folderRemoved")
@@ -275,9 +280,9 @@ class KeyVaultTest {
             assertEquals(1L, vault.generation(NAME))
             // Another vault over the same folder shares the counts.
             assertEquals(1L, KeyVault(keysDir, alias).generation(NAME))
-            assertTrue(vault.delete(NAME))
+            assertEquals(KeyVault.Removal.Removed, vault.delete(NAME))
             assertEquals(2L, vault.generation(NAME))
-            assertFalse(vault.delete(NAME))
+            assertEquals(KeyVault.Removal.Unchanged, vault.delete(NAME))
             assertEquals(2L, vault.generation(NAME))
             assertEquals(0L, vault.generation("key-2"))
             assertEquals(listOf(NAME, NAME), heard)
@@ -286,6 +291,52 @@ class KeyVaultTest {
         }
         vault.store(NAME, secret(32))
         assertEquals(listOf(NAME, NAME), heard)
+    }
+
+    @Test
+    fun aDeleteOfAMissingKeyRaisesNoGeneration() {
+        val vault = vault()
+        val heard = mutableListOf<String>()
+        val listener: (String) -> Unit = { heard += it }
+        vault.addChangeListener(listener)
+        try {
+            assertEquals(KeyVault.Removal.Unchanged, vault.delete(NAME))
+            vault.store(NAME, secret(32))
+            assertEquals(KeyVault.Removal.Removed, vault.delete(NAME))
+            // Deleting again is the normal retry: no count, no notice.
+            assertEquals(KeyVault.Removal.Unchanged, vault.delete(NAME))
+            assertEquals(2L, vault.generation(NAME))
+            assertEquals(listOf(NAME, NAME), heard)
+        } finally {
+            vault.removeChangeListener(listener)
+        }
+    }
+
+    @Test
+    fun aDeleteWhoseSyncFailsIsCountedAndToldOnce() {
+        // The file store's real delete, reported as the folder sync failing after it.
+        val vault =
+            KeyVault(keysDir, alias) { dir, name ->
+                wrappedKeyDelete(dir, name)
+                FileChange.PublishedUnsynced("sync failed for the test")
+            }
+        val heard = mutableListOf<String>()
+        val listener: (String) -> Unit = { heard += it }
+        vault.addChangeListener(listener)
+        try {
+            vault.store(NAME, secret(32))
+            val removal = vault.delete(NAME)
+            assertTrue(removal is KeyVault.Removal.RemovedUnsynced)
+            assertEquals(
+                KeyVaultException.Kind.Storage,
+                (removal as KeyVault.Removal.RemovedUnsynced).failure.kind,
+            )
+            assertNull(vault.load(NAME))
+            assertEquals(2L, vault.generation(NAME))
+            assertEquals(listOf(NAME, NAME), heard)
+        } finally {
+            vault.removeChangeListener(listener)
+        }
     }
 
     @Test
@@ -300,7 +351,7 @@ class KeyVaultTest {
             val other = KeyVault(spelled, alias)
             assertEquals(KeyVault.StoreResult.Inserted, other.store(NAME, secret(32)))
             assertEquals(1L, vault.generation(NAME))
-            assertTrue(other.delete(NAME))
+            assertEquals(KeyVault.Removal.Removed, other.delete(NAME))
             assertEquals(2L, vault.generation(NAME))
             assertEquals(listOf(NAME, NAME), heard)
         } finally {

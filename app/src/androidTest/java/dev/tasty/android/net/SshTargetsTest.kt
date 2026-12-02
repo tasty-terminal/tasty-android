@@ -5,9 +5,11 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.AliasDestinationProblem
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
+import dev.tasty.android.core.wrappedKeyDelete
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -207,7 +209,7 @@ class SshTargetsTest {
     fun keyNamesChangedBetweenTheNameAndCountReadsDoNotRegisterADeletedKey() {
         keys.make("a", "a")
         keys.make("b", "b")
-        check(vault.delete("b"))
+        check(vault.delete("b").removed)
         // Deleting a after its handle is made gives it the count b has now.
         assertEquals(1L, vault.generation("a"))
         assertEquals(2L, vault.generation("b"))
@@ -220,7 +222,7 @@ class SshTargetsTest {
 
                 override fun get(index: Int) = if (reads++ == 0) "a" else "b"
             }
-        maker.afterMake = { check(vault.delete("a")) }
+        maker.afterMake = { check(vault.delete("a").removed) }
         val failure = failure { targets.ensure(stored.copy(keyNames = names)) }
         assertEquals(SshTargetException.Kind.KeyMissing, failure.kind)
         assertEquals("a", failure.subject)
@@ -379,7 +381,7 @@ class SshTargetsTest {
         assertEquals(listOf(fingerprintOf(old)), registeredKeys("box"))
         assertEquals(emptyList<Any>(), targets.ensure(profile).fingerprints)
 
-        check(vault.delete("k"))
+        check(vault.delete("k").removed)
         assertEquals(listOf("other"), registered().keys.toList())
         assertEquals(SshTargetException.Kind.KeyMissing, failure { targets.ensure(profile) }.kind)
 
@@ -387,6 +389,24 @@ class SshTargetsTest {
         assertNotEquals(old, new)
         assertEquals(listOf(fingerprintOf(new)), targets.ensure(profile).fingerprints.map { it.fingerprint })
         assertEquals(listOf(fingerprintOf(new)), registeredKeys("box"))
+        maker.checkClosed()
+    }
+
+    @Test
+    fun aDeleteWhoseSyncFailsStillDropsTheRegistration() {
+        keys.make("k", "k")
+        val profile = profiles.add("box", listOf("k"))
+        targets.ensure(profile)
+        assertEquals(listOf("box"), registered().keys.toList())
+        // A vault over the same folder whose real delete is reported as the folder sync failing after it.
+        val failing =
+            KeyVault(File(parent, KeyVault.DIR_NAME), alias) { dir, name ->
+                wrappedKeyDelete(dir, name)
+                FileChange.PublishedUnsynced("sync failed for the test")
+            }
+        assertTrue(failing.delete("k") is KeyVault.Removal.RemovedUnsynced)
+        assertEquals(emptyList<String>(), registered().keys.toList())
+        assertEquals(SshTargetException.Kind.KeyMissing, failure { targets.ensure(profile) }.kind)
         maker.checkClosed()
     }
 
@@ -493,7 +513,7 @@ class SshTargetsTest {
         val failure =
             failure {
                 targets.ensure(profile) {
-                    check(vault.delete("locked"))
+                    check(vault.delete("locked").removed)
                     "test passphrase".toCharArray()
                 }
             }
@@ -513,7 +533,7 @@ class SshTargetsTest {
             failure {
                 targets.ensure(profile) {
                     // The handle of k is made already; the counts compared before registering see it.
-                    check(vault.delete("k"))
+                    check(vault.delete("k").removed)
                     "test passphrase".toCharArray()
                 }
             }
@@ -656,7 +676,7 @@ class SshTargetsTest {
         assertEquals(listOf(fingerprintOf(a)), registeredKeys("box-2"))
 
         // A key change drops only the registration that uses the key now.
-        check(vault.delete("b"))
+        check(vault.delete("b").removed)
         assertEquals(listOf("box-2"), registered().keys.toList())
         assertEquals(listOf(fingerprintOf(a)), registeredKeys("box-2"))
         maker.checkClosed()
