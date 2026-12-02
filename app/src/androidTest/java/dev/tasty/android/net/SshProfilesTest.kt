@@ -4,7 +4,9 @@ import android.system.Os
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.AppNet
 import dev.tasty.android.core.FileChange
+import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.sshProfilesSave
 import org.junit.After
@@ -84,6 +86,23 @@ class SshProfilesTest {
         assertEquals(ProfileSave.Unchanged, again.save)
         assertEquals(first.profile, again.profile)
         assertEquals(listOf(first.profile), profiles.list())
+    }
+
+    @Test
+    fun theConnectionsChangeTheRealStore() {
+        // The app's connections, with a store of this test's own folder: the change boundary
+        // reads the four results of the real store.
+        val connections = AppNet.of(InstrumentationRegistry.getInstrumentation().targetContext).connections
+        val box = profiles.add("box", listOf("k"))
+        assertEquals(ProfileSave.Published, connections.renameProfile(profiles, box.id, "box-2"))
+        assertEquals(ProfileSave.Published, connections.updateProfile(profiles, box.copy(alias = "box-3")))
+        assertEquals(listOf("box-3"), profiles.list().map { it.alias })
+        val removal = connections.removeProfile(profiles, box.id)
+        assertEquals(ProfileSave.Published, removal.save)
+        assertNull(removal.forgetFailure)
+        assertEquals(emptyList<SshProfile>(), profiles.list())
+        // A missing ID changes nothing and is still taken out of the registrations.
+        assertEquals(ProfileSave.Unchanged, connections.removeProfile(profiles, box.id).save)
     }
 
     @Test

@@ -31,10 +31,11 @@ class SshOpenBackendNet internal constructor(
     private val vault: KeyVault,
     private val profiles: SshProfiles,
 ) : SshOpenBackend {
-    /** Over the app's entry ([NetworkEntry.forApp]), key vault and profile store. */
+    /** Over the app's entry ([NetworkEntry.forApp]), key vault and [profiles], the app's profile store. */
     constructor(
         context: Context,
-    ) : this(appEntry(context.applicationContext), KeyVault.forApp(context), SshProfiles.forApp(context))
+        profiles: SshProfiles,
+    ) : this(appEntry(context.applicationContext), KeyVault.forApp(context), profiles)
 
     private class Ready(
         val entry: NetworkEntry,

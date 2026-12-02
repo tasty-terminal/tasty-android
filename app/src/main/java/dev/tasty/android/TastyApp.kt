@@ -7,12 +7,16 @@ import androidx.core.content.ContextCompat
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.AppSignalHub
 import dev.tasty.android.net.AppSignals
+import dev.tasty.android.net.KeyVault
 import dev.tasty.android.net.LocalNetworkGate
 import dev.tasty.android.net.NetEvents
 import dev.tasty.android.net.NetworkEntry
 import dev.tasty.android.net.NetworkSignalSource
 import dev.tasty.android.net.SshConnections
+import dev.tasty.android.net.SshFolder
+import dev.tasty.android.net.SshKeys
 import dev.tasty.android.net.SshOpenBackendNet
+import dev.tasty.android.net.SshProfiles
 import dev.tasty.android.net.SshPromptBroker
 
 /** The app process: it makes the process's network objects ([AppNet]) and starts the app signals. */
@@ -57,8 +61,21 @@ class AppNet private constructor(
     /** Answers the library's local network check. */
     val gate = LocalNetworkGate(AndroidLocalNetworkPermission(context), ContextCompat.getMainExecutor(context))
 
+    /**
+     * The app's SSH profiles. The connections read them, and a screen hands this same store to
+     * [SshConnections.renameProfile], [SshConnections.updateProfile],
+     * [SshConnections.removeProfile] and [SshConnections.deleteKey].
+     */
+    val profiles = SshProfiles.forApp(context)
+
+    /** The app's SSH folder (config, known hosts, public keys). */
+    val sshFolder = SshFolder.forApp(context)
+
+    /** The app's SSH keys, the key files of [SshConnections.deleteKey]. */
+    val keys = SshKeys(KeyVault.forApp(context), sshFolder)
+
     /** The one way the app opens SSH. */
-    val connections = SshConnections(SshOpenBackendNet(context), prompts, gate)
+    val connections = SshConnections(SshOpenBackendNet(context, profiles), prompts, gate)
 
     /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
     val hub = AppSignalHub(appSignals, prompts, gate, connections)
