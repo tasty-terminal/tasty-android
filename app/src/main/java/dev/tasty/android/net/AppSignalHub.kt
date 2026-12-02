@@ -239,16 +239,31 @@ class AppSignalHub internal constructor(
     private fun background(event: AppEvent.Background) {
         appliedSide = event
         val concerned = connections.beginCleanup()
-        followers.forEach { it(event) }
+        tellFollowers(event)
         val stopped = connections.cancelAll(StopReason.Background)
         val closed = connections.closeAll(CloseReason.Background)
         connections.notifyEach(ownerSet(concerned, stopped, closed), SshNotice.Closed(CloseReason.Background))
         connections.endCleanup(signals.current().foreground)
     }
 
+    /**
+     * Tells the broker and the gate [event], each on its own: one that throws does not keep the
+     * other from hearing it, nor stop the stage, so a background still stops every attempt and
+     * closes every handle.
+     */
+    private fun tellFollowers(event: AppEvent) {
+        for (follower in followers) {
+            try {
+                follower(event)
+            } catch (_: Exception) {
+                // The stage goes on; the follower keeps the state it reached.
+            }
+        }
+    }
+
     private fun foreground(event: AppEvent.Foreground) {
         appliedSide = event
-        followers.forEach { it(event) }
+        tellFollowers(event)
         connections.admit()
         // Told only once attempts are taken: an owner that opens on the notice is not refused for
         // the missing signals, and hears the notice once.

@@ -360,6 +360,38 @@ class AppSignalHubTest {
     }
 
     @Test
+    fun aFollowerThatThrowsKeepsNeitherTheOtherNorTheStageFromGoingOn() {
+        val hub =
+            AppSignalHub(
+                source,
+                {
+                    onStart()
+                    source.network?.handle
+                },
+                listOf(
+                    { event -> throw IllegalStateException("broker broke on $event") },
+                    { event -> log += "gate $event" },
+                ),
+                connections,
+                scheduler,
+                scope,
+                AppSignalHub.GRACE,
+                AppSignalHub.SETTLE,
+            )
+        source.network(1, send = false)
+        assertTrue(hub.start())
+        scheduler.runReady()
+        log.clear()
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(backgroundStage.filterNot { it.startsWith("broker ") } + "endCleanup false", log)
+        log.clear()
+        source.switchTo(foreground = true)
+        scheduler.runReady()
+        assertEquals(listOf("gate Foreground(transition=3)", "admit", "notify CanReopen(reason=Foreground)"), log)
+    }
+
+    @Test
     fun theOwnersThatHadAHandleHearTheClose() {
         started()
         val heard = mutableListOf<SshNotice>()
