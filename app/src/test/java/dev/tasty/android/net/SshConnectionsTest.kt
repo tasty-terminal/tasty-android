@@ -2047,8 +2047,9 @@ class SshConnectionsTest {
                 exec.close()
                 seen.put(listOf(exec.closedFor, exec.end))
             }
-        // The closer either ended or waits for the read, which holds the end's monitor until go.
-        waitFor { !closing.isAlive || closing.state == Thread.State.BLOCKED || closing.state == Thread.State.WAITING }
+        // A close that returns at once has read the end within the second; a close that waits for
+        // the end to be kept, in any way, is still in it then, and the read keeps the end on go.
+        closing.join(1000)
         go.countDown()
         assertEquals(
             listOf<Any?>(CloseReason.Ended, ExecEnd.Exit(ExitRecord.Code(0u))),
