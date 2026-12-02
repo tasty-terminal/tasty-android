@@ -174,11 +174,18 @@ class SshLiveTest {
                 AppSignalHub.SETTLE,
             )
 
-        /** Starts this rig's signals and hub, as the app does at its start. */
+        /**
+         * Starts this rig's signals and hub, as the app does at its start, and returns once the
+         * hub's thread ran the start's last task, which takes attempts again: an open before it
+         * would be refused for the missing signals.
+         */
         fun startSignals() {
             var started = false
             instrumentation.runOnMainSync { started = hub.start() }
             assertTrue(started)
+            val ran = CountDownLatch(1)
+            hub.withAppliedSide { ran.countDown() }
+            check(ran.await(10, TimeUnit.SECONDS)) { "the hub's thread did not run the start's tasks" }
         }
     }
 
