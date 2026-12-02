@@ -249,6 +249,9 @@ class LocalNetworkGate internal constructor(
     /** The requester attached now, or null; a test that attaches its own puts this one back. */
     internal val attachedRequester: LocalNetworkRequester? get() = lock.withLock { requester }
 
+    /** Whether the gate follows the background now; a test that set the side checks it is back. */
+    internal val inBackground: Boolean get() = lock.withLock { background }
+
     /** Detaches [requester] when it is the one attached; the open request ends with no. */
     @MainThread
     fun detach(requester: LocalNetworkRequester) {
