@@ -200,7 +200,13 @@ sealed interface OpenFailure {
     /** There is no profile with the ID. */
     data object ProfileMissing : OpenFailure
 
-    /** The app signals could not start, so the app cannot follow the background; nothing is opened. */
+    /**
+     * The app signals could not start, so the app cannot follow the background; nothing is opened.
+     * A start is tried again at each activity start. A [SshNotice.CanReopen] for the network
+     * ([ReopenReason.NetworkReturned], [ReopenReason.NetworkAppeared]) is told whether the signals
+     * run or not, so an open on it can end here: the owner takes this as a failure to try again,
+     * not as a final one.
+     */
     data object NoSignals : OpenFailure
 }
 
