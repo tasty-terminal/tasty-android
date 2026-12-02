@@ -242,6 +242,36 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun eachShowThatRunsIsFollowedByItsOwnHideWhenTheCallsRunLate() {
+        val runner = HeldRunner()
+        val broker = heldBroker(runner)
+        val screen = SlowScreen(CountDownLatch(0))
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open, broker)
+        repeat(ROUNDS) { round ->
+            val question = SshQuestion.Password("u$round", "h")
+            val asked = later { broker.password("u$round", "h") }
+            awaitState { broker.shownQuestion == question }
+            // Half the rounds run the show before the withdrawal; the others run their calls only
+            // after the next question handed its own over.
+            if (round % 2 == 0) runner.runAll()
+            later { broker.withdraw() }.get(WAIT_S, TimeUnit.SECONDS)
+            assertNull(asked.get(WAIT_S, TimeUnit.SECONDS))
+        }
+        runner.runAll()
+        // Only the shows that ran before their withdrawal were shown, each followed by its own hide
+        // before any other call.
+        val expected =
+            (0 until ROUNDS).filter { it % 2 == 0 }.flatMap { round ->
+                val question = SshQuestion.Password("u$round", "h")
+                listOf("show $question", "hide $question")
+            }
+        assertEquals(expected, screen.events.toList())
+        open.countDown()
+    }
+
+    @Test
     fun theHandleClosedStateTurnsTrueInTheLock() {
         val runner = RefusingRunner()
         val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
@@ -278,6 +308,66 @@ class SshPromptBrokerTest {
         assertNull(third.get(WAIT_S, TimeUnit.SECONDS))
         assertTrue(c.closed.value)
         open.countDown()
+    }
+
+    @Test
+    fun aHeldAnswerIsDroppedWhenItsQuestionIsWithdrawnOrItsTimeRunsOut() {
+        val release = CountDownLatch(1)
+        val screen = SlowScreen(release)
+        broker.attach(screen)
+        val open = CountDownLatch(1)
+        holdAttempt(open)
+        val key = later { broker.confirmHostKey(HostKeyQuestionRecord("h", "t", "f")) }
+        screen.nextStarted().confirm(true)
+        broker.withdraw()
+        assertFalse(key.get(WAIT_S, TimeUnit.SECONDS))
+        release.countDown()
+        awaitState { screen.events.size == 2 }
+
+        val showing = CountDownLatch(1)
+        val slow = SlowScreen(showing)
+        broker.attach(slow)
+        broker.timeout = Duration.ofSeconds(10)
+        val password = later { broker.password("me", "edge") }
+        slow.nextStarted().answer("x".toCharArray())
+        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        showing.countDown()
+        assertNull(password.get(WAIT_S, TimeUnit.SECONDS))
+        open.countDown()
+    }
+
+    @Test
+    fun theScreenThreadStaysTheSameAfterAShowOrAHideThrows() {
+        val threads: MutableList<Thread> = Collections.synchronizedList(mutableListOf())
+        val shown = LinkedBlockingQueue<SshQuestionHandle>()
+        val a = SshQuestion.Password("a", "h")
+        val b = SshQuestion.Password("b", "h")
+        broker.attach(
+            object : SshQuestionScreen {
+                override fun show(question: SshQuestionHandle) {
+                    threads += Thread.currentThread()
+                    if (question.question == a) throw IllegalStateException("show broke")
+                    shown.add(question)
+                }
+
+                override fun hide(question: SshQuestionHandle) {
+                    threads += Thread.currentThread()
+                    if (question.question == b) throw IllegalStateException("hide broke")
+                }
+            },
+        )
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        assertNull(later { broker.password("a", "h") }.get(WAIT_S, TimeUnit.SECONDS))
+        val second = later { broker.password("b", "h") }
+        shown.poll(WAIT_S, TimeUnit.SECONDS)!!.answer("2".toCharArray())
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        val third = later { broker.password("c", "h") }
+        shown.poll(WAIT_S, TimeUnit.SECONDS)!!.answer("3".toCharArray())
+        assertEquals("3", third.get(WAIT_S, TimeUnit.SECONDS))
+        awaitState { threads.size == 6 }
+        assertEquals(1, threads.toSet().size)
+        release.countDown()
     }
 
     @Test
@@ -898,5 +988,6 @@ class SshPromptBrokerTest {
     private companion object {
         const val WAIT_S = 10L
         const val POLL_MS = 5L
+        const val ROUNDS = 20
     }
 }
