@@ -95,8 +95,11 @@ internal object LiveText {
             /** [parts] after one another, with a space between. */
             fun row(vararg parts: Value): Value = Value(parts.joinToString(" "))
 
-            /** [items] in brackets, with a comma between. */
-            fun list(items: List<Value>): Value = Value(items.toString())
+            /**
+             * [items] in brackets, with a comma between. Only the values are shown, never the
+             * list's own [toString], which a list of another class could make say anything.
+             */
+            fun list(items: List<Value>): Value = Value(items.joinToString(", ", "[", "]") { it.text })
         }
     }
 

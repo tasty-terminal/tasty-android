@@ -74,13 +74,49 @@ class LiveTextTest {
         assertTrue(visible.toList().toString(), visible.all { it.isSynthetic })
         val makers = LiveText.Value.Companion::class.java.methods.filter { it.returnType == LiveText.Value::class.java }
         assertTrue(makers.size >= 10)
+        // Each argument is of a type that shows no text of the run: numbers, truth values, enums,
+        // threads, results, values, and the one maker of a class name. A new maker of another type
+        // must be added here on purpose.
+        val allowed =
+            setOf(
+                Int::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                Enum::class.java,
+                Thread::class.java,
+                Any::class.java,
+                OpenResult::class.java,
+                SftpResult::class.java,
+                Array<LiveText.Value>::class.java,
+                List::class.java,
+            )
         for (maker in makers) {
             for (type in maker.parameterTypes) {
+                assertTrue(maker.toString(), type in allowed)
                 assertFalse(maker.toString(), CharSequence::class.java.isAssignableFrom(type))
             }
         }
+        // The check sees a maker of a string where there is one.
+        assertFalse(String::class.java in allowed)
         // The one maker that takes anything shows its class name only.
         assertEquals("String", LiveText.Value.kindOf("/root").toString())
+    }
+
+    @Test
+    fun aListShowsItsValuesNotItsOwnText() {
+        val items = listOf(LiveText.Value.of(1), LiveText.Value.of(true))
+        // A list of a class whose own text holds a value of the run.
+        val telling =
+            object : AbstractList<LiveText.Value>() {
+                override val size = items.size
+
+                override fun get(index: Int) = items[index]
+
+                override fun toString() = mark
+            }
+        assertTrue(telling.toString().contains(mark))
+        assertEquals("[1, true]", LiveText.Value.list(telling).toString())
+        assertEquals("[]", LiveText.Value.list(emptyList()).toString())
     }
 
     @Test
