@@ -68,7 +68,10 @@ class LiveTextTest {
             listOf(LiveText.Label::class.java, List::class.java),
             line.single().parameterTypes.toList(),
         )
-        assertTrue(LiveText.Value::class.java.constructors.isEmpty())
+        // The constructor is private; the one public constructor is the compiler's synthetic access
+        // for the makers, which source cannot call.
+        val visible = LiveText.Value::class.java.constructors
+        assertTrue(visible.toList().toString(), visible.all { it.isSynthetic })
         val makers = LiveText.Value.Companion::class.java.methods.filter { it.returnType == LiveText.Value::class.java }
         assertTrue(makers.size >= 10)
         for (maker in makers) {
