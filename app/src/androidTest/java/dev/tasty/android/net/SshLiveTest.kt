@@ -43,9 +43,10 @@ import java.util.concurrent.TimeUnit
  * Connects to a real SSH server when the run names one with the instrumentation arguments
  * `sshHost`, `sshPort`, `sshUser` and `sshKnownHostsHex` (the server's known hosts line, as hex).
  * The server is to accept the test key [SshKeyFixtures.OPENSSH_PLAIN]. Without them every test
- * that connects is skipped; the test of a rig that fails while it is made needs no server.
- * Nothing here shows a screen to answer: the host key is known beforehand, and the key has no
- * passphrase.
+ * that connects is skipped; the app entry gate test and the test of a rig that fails while it is
+ * made need no server. A run from cleared app data names `freshAppData=true`, and the gate test
+ * then fails instead of being skipped when its state is not there. Nothing here shows a screen to
+ * answer: the host key is known beforehand, and the key has no passphrase.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
@@ -67,6 +68,7 @@ class SshLiveTest {
     private val port = args.getString("sshPort")
     private val user = args.getString("sshUser")
     private val knownHosts = args.getString("sshKnownHostsHex")?.let(::fromHex)
+    private val freshAppData = args.getString("freshAppData") == "true"
     private val permission = AndroidLocalNetworkPermission(context)
 
     // What the test got from the server, kept for every later log line of the test.
@@ -75,6 +77,17 @@ class SshLiveTest {
     /** Skips a test that connects when the run names no server. */
     private fun needsAServer() {
         assumeTrue("no SSH server given", host != null && port != null && user != null && knownHosts != null)
+    }
+
+    /**
+     * Skips the test when [holds] is false, or fails it with [why] in a run from cleared app data,
+     * where the state is to be there.
+     */
+    private fun needsState(
+        why: String,
+        holds: Boolean,
+    ) {
+        if (freshAppData) assertTrue(why, holds) else assumeTrue(why, holds)
     }
 
     /** The device's permission, or a refusal the test makes while [refuse] holds. */
@@ -369,17 +382,19 @@ class SshLiveTest {
     /**
      * The app's own entry asks the process's gate, in the device's real state where the
      * permission applies and is not held: API 37 on a fresh install, before any grant. Its name
-     * sorts first ([FixMethodOrder]), so it runs before the tests here that grant the permission;
-     * elsewhere it is skipped. The open uses a target in the library's memory with no key, and the
-     * gate answers no, so no socket is opened and no file is written. The library reads the app's
-     * SSH configuration before the first hop, so the test needs it as a fresh install has it; the
-     * gate's side goes back on the hub's thread, and the requester attached before goes back too.
+     * sorts first ([FixMethodOrder]), so it runs before the tests here that grant the permission.
+     * The open uses a target in the library's memory with no key and a `.local` name, which the
+     * library asks the gate about before it looks the name up; the gate answers no, so no name is
+     * looked up, no socket is opened and no file is written, and no server is needed. The library
+     * reads the app's SSH configuration before the first hop, so the test needs it as a fresh
+     * install has it. Where the permission or the configuration is not in that state the test is
+     * skipped, unless the run names `freshAppData=true`: then it fails. The gate's side goes back
+     * on the hub's thread, and the requester attached before goes back too.
      */
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
-        needsAServer()
         say("app entry gate", "required" to permission.required(), "granted" to permission.granted())
-        assumeTrue("the permission is held or does not apply", permission.required() && !permission.granted())
+        needsState("the permission is held or does not apply", permission.required() && !permission.granted())
         val app = AppNet.of(context)
         val asked = LinkedBlockingQueue<Long>()
         val requester =
@@ -404,13 +419,13 @@ class SshLiveTest {
                 // it the hop could differ, so the test needs it empty, as on a fresh install.
                 val config = entry.sshFolder.configFile
                 val lines = if (config.exists()) config.readLines() else emptyList()
-                assertTrue(
+                needsState(
                     "the app's SSH configuration has entries",
                     lines.all { it.isBlank() || it.trimStart().startsWith("#") },
                 )
                 entry.net.setSshTarget(
                     alias,
-                    SshTargetInput("$user@$host", port?.toUShort(), null, emptyList(), null, emptyList()),
+                    SshTargetInput("tasty@$alias.local", null, null, emptyList(), null, emptyList()),
                 )
                 val failure = runCatching { entry.net.sftp(alias, null).close() }.exceptionOrNull()
                 val cause = (failure as? SftpFailure)?.let(::sshCause)
