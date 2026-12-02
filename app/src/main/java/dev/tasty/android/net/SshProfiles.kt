@@ -46,7 +46,10 @@ class SshProfiles internal constructor(
     /** The result of [addProfile]: the profile, and the save that added it. */
     data class Added(
         val profile: SshProfile,
-        /** [ProfileSave.Published] or [ProfileSave.PublishedSyncFailed]. */
+        /**
+         * [ProfileSave.Published] or [ProfileSave.PublishedSyncFailed]; [ProfileSave.Unchanged]
+         * when [profileFor] found the profile there.
+         */
         val save: ProfileSave,
     )
 
@@ -88,6 +91,29 @@ class SshProfiles internal constructor(
             checkAddedKeyNames(keyNames, emptyList())
             val profile = SshProfile(sshProfileNewId(), alias, keyNames, shell, discovery)
             Added(profile, save(load() + profile))
+        }
+
+    /**
+     * The profile of the Host [alias], step 2 of adding a host block: the one already there, or a
+     * new one with [keyNames] and [shell] added for it. One check and one save in the process
+     * lock, so a retry after the config was published finds the profile the first try added and
+     * does not add a second. [Added.save] is [ProfileSave.Unchanged] when it was there.
+     *
+     * @throws SshProfileException when nothing was added.
+     * @throws KeyNameBusyException when one of [keyNames] is being deleted; nothing was added.
+     */
+    @WorkerThread
+    fun profileFor(
+        alias: String,
+        keyNames: List<String> = emptyList(),
+        shell: ProfileShell = ProfileShell.AUTO,
+    ): Added =
+        synchronized(LOCK) {
+            val profiles = load()
+            profiles.find { it.alias == alias }?.let { return Added(it, ProfileSave.Unchanged) }
+            checkAddedKeyNames(keyNames, emptyList())
+            val profile = SshProfile(sshProfileNewId(), alias, keyNames, shell, NO_DISCOVERY)
+            Added(profile, save(profiles + profile))
         }
 
     /** Gives the profile [id] the Host alias [alias], keeping its ID; [ProfileSave.Unchanged] when there is none. */

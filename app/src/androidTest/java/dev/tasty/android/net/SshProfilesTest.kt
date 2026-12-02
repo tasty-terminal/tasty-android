@@ -76,6 +76,17 @@ class SshProfilesTest {
     }
 
     @Test
+    fun aProfileForAnAliasIsAddedOnce() {
+        val first = profiles.profileFor("box", listOf("k"))
+        assertEquals(ProfileSave.Published, first.save)
+        // A retry after the config was published finds the profile the first try added.
+        val again = profiles.profileFor("box")
+        assertEquals(ProfileSave.Unchanged, again.save)
+        assertEquals(first.profile, again.profile)
+        assertEquals(listOf(first.profile), profiles.list())
+    }
+
+    @Test
     fun aRenamedProfileKeepsItsId() {
         val work = profiles.add("work", listOf("phone"))
         val home = profiles.add("home")
