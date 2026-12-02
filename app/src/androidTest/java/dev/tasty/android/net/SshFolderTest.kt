@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshHostBlock
+import dev.tasty.android.core.SshUserBlock
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -96,6 +97,29 @@ class SshFolderTest {
         assertEquals(added.generation + 1u, folder.readConfig().generation)
         assertThrows(SshFileException.NotEditable::class.java) { folder.setUser(folder.readConfig().text, "c", "me") }
         assertEquals(listOf("box", "a"), SshFolder.hosts(folder.configFile.readBytes()))
+    }
+
+    @Test
+    fun everyPublishRaisesTheConfigGeneration() {
+        folder.prepare()
+        val start = folder.readConfig().generation
+        folder.writeConfig("Host a\n".toByteArray())
+        assertEquals(start + 1u, folder.readConfig().generation)
+        folder.replaceConfig(folder.readConfig().text, "Host a\nHost b\n".toByteArray())
+        assertEquals(start + 2u, folder.readConfig().generation)
+        val block = SshHostBlock("box", "example.org", null, null)
+        val before = folder.readConfig().text
+        assertEquals(FileChange.Published, folder.addHost(before, block).change)
+        assertEquals(start + 3u, folder.readConfig().generation)
+        // A change that publishes nothing leaves the generation.
+        assertEquals(FileChange.Unchanged, folder.addHost(before, block).change)
+        assertEquals(start + 3u, folder.readConfig().generation)
+        val text = folder.readConfig().text
+        assertEquals(SshUserBlock.WITHOUT_USER, SshFolder.userBlock(text, "box"))
+        folder.setUser(text, "box", "me")
+        assertEquals(start + 4u, folder.readConfig().generation)
+        assertEquals(SshUserBlock.WITH_USER, SshFolder.userBlock(folder.readConfig().text, "box"))
+        assertEquals(SshUserBlock.MISSING, SshFolder.userBlock(folder.readConfig().text, "c"))
     }
 
     @Test
