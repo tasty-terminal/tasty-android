@@ -240,7 +240,6 @@ class AppSignalHubTest {
                 "broker Foreground(transition=1)",
                 "gate Foreground(transition=1)",
                 "admit",
-                "notify CanReopen(reason=Foreground)",
                 "signalsMissing false",
                 "notify CanReopen(reason=Foreground)",
             ),
@@ -589,7 +588,7 @@ class AppSignalHubTest {
     }
 
     @Test
-    fun aForegroundAppliedInsideARestartIsToldAgainOnceItSucceeded() {
+    fun aForegroundAppliedInsideARestartIsToldOnceAfterItSucceeded() {
         failStarts = 1
         assertFalse(hub.start())
         // The restart's start replays the foreground, and the hub applies it before start returns.
@@ -599,10 +598,10 @@ class AppSignalHubTest {
         }
         assertTrue(hub.restart())
         scheduler.runReady()
-        // Told while no attempt was taken, then again once attempts are taken.
+        // Told once, after attempts are taken.
         val taken = log.indexOf("signalsMissing false")
-        assertTrue(log.toString(), log.indexOf("notify CanReopen(reason=Foreground)") in 0 until taken)
-        assertTrue(log.toString(), log.subList(taken, log.size).contains("notify CanReopen(reason=Foreground)"))
+        assertEquals(log.toString(), 1, log.count { it == "notify CanReopen(reason=Foreground)" })
+        assertTrue(log.toString(), log.indexOf("notify CanReopen(reason=Foreground)") > taken)
     }
 
     @Test
@@ -642,19 +641,20 @@ class AppSignalHubTest {
     }
 
     @Test
-    fun aRestartThatFailsAfterItToldTheForegroundTakesNoAttempt() {
+    fun aRestartThatFailsAfterItAppliedTheForegroundTellsNothing() {
         failStarts = 1
         assertFalse(hub.start())
-        // The restart's start replays the foreground and the hub tells it; then the start network's
-        // task is refused, so the restart fails.
+        // The restart's start replays the foreground and the hub applies it; then the start
+        // network's task is refused, so the restart fails.
         onStart = {
             source.switchTo(foreground = true)
             scheduler.runReady()
             scheduler.refuse = 1
         }
         assertFalse(hub.restart())
-        assertTrue(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
-        // An owner that tried on that notice found no attempt taken, at any point of the restart.
+        assertTrue(log.toString(), log.contains("admit"))
+        // No owner was told to open, and no attempt was taken at any point of the restart.
+        assertFalse(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
         assertFalse(log.toString(), log.contains("signalsMissing false"))
         assertEquals("signalsMissing true", log.last())
     }

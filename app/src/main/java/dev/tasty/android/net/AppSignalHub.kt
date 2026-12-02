@@ -52,8 +52,8 @@ import java.util.concurrent.TimeUnit
  *   Wi-Fi 2.968 s and 4.396 s later, so [SETTLE] waits longer than both.
  *
  * Starting: [start] runs in `Application.onCreate`. Until a start succeeded the connections take no
- * attempt (the signals are missing); a foreground the start replays and the hub tells meanwhile is
- * told again once it succeeded. When the signals cannot start, the hub keeps the cause's name
+ * attempt (the signals are missing) and the hub tells no foreground; a foreground the start
+ * replays is told once it succeeded. When the signals cannot start, the hub keeps the cause's name
  * ([startFailure]) and the signals stay missing (and the side stays the background, before any
  * switch); [restart], called in each activity start, tries again.
  */
@@ -99,8 +99,9 @@ class AppSignalHub internal constructor(
     // thread when a start fails.
     @Volatile private var signalsRun = false
 
-    // Touched on the scheduler's thread only: a foreground was told while no attempt was taken.
-    private var foregroundToldEarly = false
+    // Touched on the scheduler's thread only: a foreground was applied while no attempt was taken,
+    // and is told once they are.
+    private var foregroundHeld = false
 
     // Touched on the scheduler's thread only.
     private var appliedBackground = 0L
@@ -141,9 +142,9 @@ class AppSignalHub internal constructor(
             }
         }
         return try {
-            // No attempt is taken until the start succeeded: a start that fails after it told the
-            // foreground leaves no attempt behind. The foreground the start may replay is told
-            // again once it succeeded (tellForegroundAgain).
+            // No attempt is taken until the start succeeded, and no foreground is told before: a
+            // start that fails leaves no attempt and no notice behind. The foreground the start may
+            // replay is told once it succeeded (tellHeldForeground).
             connections.signalsMissing(true)
             val first = startSignals()
             // Taken here, not from the first apply: a change right after the start is a change.
@@ -154,7 +155,7 @@ class AppSignalHub internal constructor(
             scheduler.execute {
                 connections.signalsMissing(false)
                 signalsRun = true
-                tellForegroundAgain()
+                tellHeldForeground()
             }
             // Only now: a start whose tasks could not be handed to the hub's thread is tried again.
             started = true
@@ -211,15 +212,19 @@ class AppSignalHub internal constructor(
         appliedSide = event
         followers.forEach { it(event) }
         connections.admit()
-        // Read before the notice: when false, an owner may still have met the missing signals.
-        if (!signalsRun) foregroundToldEarly = true
-        connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
+        // Told only once attempts are taken: an owner that opens on the notice is not refused for
+        // the missing signals, and hears the notice once.
+        if (signalsRun) {
+            connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
+        } else {
+            foregroundHeld = true
+        }
     }
 
-    /** After a start succeeded: a foreground told while no attempt was taken is told again. */
-    private fun tellForegroundAgain() {
-        if (!foregroundToldEarly) return
-        foregroundToldEarly = false
+    /** After a start succeeded: a foreground applied while no attempt was taken is told now. */
+    private fun tellHeldForeground() {
+        if (!foregroundHeld) return
+        foregroundHeld = false
         if (appliedForeground) connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
     }
 
