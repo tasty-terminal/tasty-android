@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="terminal_exited">シェルが終了しました。タップして新しいシェルを開始してください。</string>
+  <string name="terminal_start_failed">シェルを起動できません: %1$s</string>
+  <string name="menu_open">Tasty メニュー</string>
+  <string name="menu_workspaces">ワークスペース</string>
+  <string name="workspace_new">新しいワークスペース</string>
+  <string name="workspace_close">ワークスペースを閉じる</string>
+  <string name="pane_split_right">ペインを右に分割</string>
+  <string name="pane_split_down">ペインを下に分割</string>
+  <string name="pane_close">ペインを閉じる</string>
+  <string name="surface_split_right">サーフェスを右に分割</string>
+  <string name="surface_split_down">サーフェスを下に分割</string>
+  <string name="surface_close">サーフェスを閉じる</string>
+  <string name="tab_new">新しいタブ</string>
+  <string name="tab_close">タブを閉じる</string>
+  <string name="tab_rename">タブ名を変更</string>
+  <string name="tab_name">タブの名前</string>
+  <string name="rename">名前を変更</string>
+  <string name="cancel">キャンセル</string>
+  <string name="tab_move_left">左へ移動</string>
+  <string name="tab_move_right">右へ移動</string>
+  <string name="about">このアプリについて</string>
+  <string name="about_version">バージョン %1$s</string>
+  <string name="open_source_licenses">オープンソースライセンス</string>
+</resources>
