@@ -920,6 +920,48 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun inspectWithoutTargetWhenEnsureFails() {
+        val reads = CopyOnWriteArrayList<String?>()
+        val diagnosis = SshDiagnosis(connections) { alias, _ -> "read ${alias ?: "none"}".also { reads += alias } }
+        val held = diagnosis.run(owner, "p1", SshPurposeInput.Sftp)
+        assertTrue(held is SshDiagnosis.Result.ForTarget)
+        assertEquals("read box", (held as SshDiagnosis.Result.ForTarget).record)
+        // A failed registration still gives the reading without a target, with the failure.
+        backend.onEnsure = { _, _ -> throw SshTargetException(SshTargetException.Kind.KeyMissing, "k") }
+        val failed = diagnosis.run(owner, "p1", SshPurposeInput.Sftp)
+        assertTrue(failed.toString(), failed is SshDiagnosis.Result.WithoutTarget)
+        failed as SshDiagnosis.Result.WithoutTarget
+        assertEquals("read none", failed.record)
+        assertTrue(failed.failure is OpenFailure.Target)
+        assertEquals(listOf("box", null), reads.toList())
+    }
+
+    @Test
+    fun aLateInspectIsDropped() {
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var changeWhileReading = false
+        val diagnosis =
+            SshDiagnosis(connections) { alias, _ ->
+                if (changeWhileReading) backend.reregister("p1")
+                if (alias == "box" && reading.count > 0) {
+                    reading.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                "read $alias"
+            }
+        val first = threads.submit<SshDiagnosis.Result<String>?> { diagnosis.run(owner, "p1", SshPurposeInput.Sftp) }
+        assertTrue(reading.await(5, TimeUnit.SECONDS))
+        // A later run comes back first; the earlier one's result is dropped when it comes.
+        assertTrue(diagnosis.run(owner, "p2", SshPurposeInput.Sftp) is SshDiagnosis.Result.ForTarget)
+        release.countDown()
+        assertNull(first.get(5, TimeUnit.SECONDS))
+        // A registration that changed before the reading came back drops it too.
+        changeWhileReading = true
+        assertNull(diagnosis.run(owner, "p1", SshPurposeInput.Sftp))
+    }
+
+    @Test
     fun aKeyDeleteDropsTheReferencesFirstWithTheUsersMarked() {
         val store = Store(ProfileSave.Published)
         store.users = listOf("p1")
