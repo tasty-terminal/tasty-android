@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="terminal_exited">Shell 已退出。点按以启动新的 Shell。</string>
+  <string name="terminal_start_failed">无法启动 Shell：%1$s</string>
+  <string name="menu_open">Tasty 菜单</string>
+  <string name="menu_workspaces">工作区</string>
+  <string name="workspace_new">新建工作区</string>
+  <string name="workspace_close">关闭工作区</string>
+  <string name="pane_split_right">向右拆分窗格</string>
+  <string name="pane_split_down">向下拆分窗格</string>
+  <string name="pane_close">关闭窗格</string>
+  <string name="surface_split_right">向右拆分 Surface</string>
+  <string name="surface_split_down">向下拆分 Surface</string>
+  <string name="surface_close">关闭 Surface</string>
+  <string name="tab_new">新建标签页</string>
+  <string name="tab_close">关闭标签页</string>
+  <string name="tab_rename">重命名标签页</string>
+  <string name="tab_name">标签页名称</string>
+  <string name="rename">重命名</string>
+  <string name="cancel">取消</string>
+  <string name="tab_move_left">左移</string>
+  <string name="tab_move_right">向右移动</string>
+  <string name="about">关于</string>
+  <string name="about_version">版本 %1$s</string>
+  <string name="open_source_licenses">开源许可证</string>
+</resources>
