@@ -2,6 +2,7 @@ package dev.tasty.android.net
 
 import android.content.Context
 import androidx.annotation.WorkerThread
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
@@ -20,14 +21,29 @@ import java.io.File
  * it when the alias changes. Each change reads the file, changes it and writes it whole, under
  * one lock for the process.
  *
- * The calls read and write files, so they must not run on the UI thread. They throw
+ * The changes of a stored profile ([rename], [update], [remove]) tell the result of the save as
+ * [ProfileSave]: nothing to change, not published (with the failure), published, or published
+ * with the folder not synced after it. They are the store [SshConnections] changes profiles
+ * through; the app calls them only there, so a profile is marked as changing meanwhile.
+ *
+ * The other calls read and write files too, so none may run on the UI thread. They throw
  * [SshProfileException]: `Invalid` when a change breaks a rule (for one, an alias another profile
  * has), `BadFile` when the file on disk does not read (it is kept as it is), and the file and
  * random source failures.
  */
-class SshProfiles(
+class SshProfiles internal constructor(
     val dir: File,
-) {
+    private val saveFile: (dir: String, profiles: List<SshProfile>) -> FileChange,
+) : ProfileStore {
+    constructor(dir: File) : this(dir, ::sshProfilesSave)
+
+    /** The result of [addProfile]: the profile, and the save that added it. */
+    data class Added(
+        val profile: SshProfile,
+        /** [ProfileSave.Published] or [ProfileSave.PublishedSyncFailed]. */
+        val save: ProfileSave,
+    )
+
     /** The profiles, in the order they were added. */
     @WorkerThread
     fun list(): List<SshProfile> = synchronized(LOCK) { load() }
@@ -36,57 +52,97 @@ class SshProfiles(
     @WorkerThread
     fun get(id: String): SshProfile? = list().find { it.id == id }
 
-    /** Adds a profile for the Host [alias] with a new ID and returns it. */
+    /**
+     * Adds a profile for the Host [alias] with a new ID and returns it. A folder that could not be
+     * synced after the file was replaced is not told here; [addProfile] tells it.
+     */
     @WorkerThread
     fun add(
         alias: String,
         keyNames: List<String> = emptyList(),
         discovery: TastyDiscovery = NO_DISCOVERY,
-    ): SshProfile =
+    ): SshProfile = addProfile(alias, keyNames, discovery).profile
+
+    /**
+     * Adds a profile for the Host [alias] with a new ID, and tells whether the folder synced after
+     * the file was replaced.
+     *
+     * @throws SshProfileException when nothing was added.
+     */
+    @WorkerThread
+    fun addProfile(
+        alias: String,
+        keyNames: List<String> = emptyList(),
+        discovery: TastyDiscovery = NO_DISCOVERY,
+    ): Added =
         synchronized(LOCK) {
             val profile = SshProfile(sshProfileNewId(), alias, keyNames, discovery)
-            save(load() + profile)
-            profile
+            Added(profile, save(load() + profile))
         }
 
-    /** Gives the profile [id] the Host alias [alias], keeping its ID. Returns null when there is none. */
+    /** Gives the profile [id] the Host alias [alias], keeping its ID; [ProfileSave.Unchanged] when there is none. */
     @WorkerThread
-    fun rename(
+    override fun rename(
         id: String,
         alias: String,
-    ): SshProfile? = change(id) { it.copy(alias = alias) }
+    ): ProfileSave = change(id) { it.copy(alias = alias) }
 
-    /** Replaces the profile with the ID of [profile]. Returns false when there is none. */
+    /** Replaces the profile with the ID of [profile]. [ProfileSave.Unchanged] when there is none. */
     @WorkerThread
-    fun update(profile: SshProfile): Boolean = change(profile.id) { profile } != null
+    override fun update(profile: SshProfile): ProfileSave = change(profile.id) { profile }
 
-    /** Removes the profile [id]. Returns whether there was one. */
+    /** Removes the profile [id]. [ProfileSave.Unchanged] when there is none. */
     @WorkerThread
-    fun remove(id: String): Boolean =
-        synchronized(LOCK) {
-            val profiles = load()
-            val kept = profiles.filter { it.id != id }
-            if (kept.size == profiles.size) return false
-            save(kept)
-            true
+    override fun remove(id: String): ProfileSave =
+        saving {
+            synchronized(LOCK) {
+                val profiles = load()
+                val kept = profiles.filter { it.id != id }
+                if (kept.size == profiles.size) ProfileSave.Unchanged else save(kept)
+            }
         }
 
     private fun change(
         id: String,
         block: (SshProfile) -> SshProfile,
-    ): SshProfile? =
-        synchronized(LOCK) {
-            val profiles = load()
-            val index = profiles.indexOfFirst { it.id == id }
-            if (index < 0) return null
-            val changed = block(profiles[index])
-            save(profiles.toMutableList().apply { set(index, changed) })
-            changed
+    ): ProfileSave =
+        saving {
+            synchronized(LOCK) {
+                val profiles = load()
+                val index = profiles.indexOfFirst { it.id == id }
+                if (index < 0) {
+                    ProfileSave.Unchanged
+                } else {
+                    save(profiles.toMutableList().apply { set(index, block(profiles[index])) })
+                }
+            }
+        }
+
+    /** Runs [block]; a failure before the file was replaced (also a rule broken) is [ProfileSave.NotPublished]. */
+    private inline fun saving(block: () -> ProfileSave): ProfileSave =
+        try {
+            block()
+        } catch (e: SshProfileException) {
+            ProfileSave.NotPublished(e)
         }
 
     private fun load(): List<SshProfile> = sshProfilesLoad(dir.absolutePath)
 
-    private fun save(profiles: List<SshProfile>) = sshProfilesSave(dir.absolutePath, profiles)
+    /** Replaces the file with [profiles]: published, or published with the folder not synced. */
+    private fun save(profiles: List<SshProfile>): ProfileSave =
+        when (val change = saveFile(dir.absolutePath, profiles)) {
+            FileChange.Unchanged -> {
+                ProfileSave.Unchanged
+            }
+
+            FileChange.Published -> {
+                ProfileSave.Published
+            }
+
+            is FileChange.PublishedUnsynced -> {
+                ProfileSave.PublishedSyncFailed(SshProfileException.Io(change.reason))
+            }
+        }
 
     companion object {
         /** The folder under [Context.getFilesDir] that holds the app's own Tasty files. */

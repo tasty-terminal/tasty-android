@@ -26,6 +26,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::file_change::FileChange;
 use crate::secret_file::{self, SecretFileError};
 use crate::wrapped_keys::{is_valid_name, open_regular};
 
@@ -321,11 +322,16 @@ pub fn ssh_profiles_load(dir: String) -> Result<Vec<SshProfile>, SshProfileError
 }
 
 /// Replaces the profiles in the folder `dir` with `profiles`, after checking every rule. The
-/// folder is created when missing.
+/// folder is created when missing. [`FileChange::PublishedUnsynced`] when the new file is in
+/// place but the folder could not be synced after it; an error means the old file is still
+/// there.
 ///
 /// This does file I/O and must not be called on the UI thread.
 #[uniffi::export]
-pub fn ssh_profiles_save(dir: String, profiles: Vec<SshProfile>) -> Result<(), SshProfileError> {
+pub fn ssh_profiles_save(
+    dir: String,
+    profiles: Vec<SshProfile>,
+) -> Result<FileChange, SshProfileError> {
     check_profiles(&profiles).map_err(|reason| SshProfileError::Invalid { reason })?;
     let file = ProfileFile {
         version: VERSION,
@@ -341,12 +347,9 @@ pub fn ssh_profiles_save(dir: String, profiles: Vec<SshProfile>) -> Result<(), S
         });
     }
     let dir = Path::new(&dir);
-    Ok(secret_file::replace(
-        dir,
-        "profiles",
-        &dir.join(FILE_NAME),
-        text.as_bytes(),
-    )?)
+    let path = dir.join(FILE_NAME);
+    let change = secret_file::replace_reporting(dir, "profiles", &path, text.as_bytes())?;
+    Ok(change.into())
 }
 
 /// Why a profile's Host alias cannot be handed to the SSH library as the destination. The app
@@ -687,6 +690,39 @@ mod tests {
         ssh_profiles_save(dir.dir_string(), longest).expect("save");
         ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "me@host.example-1")])
             .expect("save");
+    }
+
+    #[test]
+    fn a_save_whose_sync_fails_reports_the_new_file_published() {
+        let dir = TempDir::new("save-sync");
+        assert_eq!(
+            ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "a")]).expect("save"),
+            FileChange::Published
+        );
+        let saved = {
+            let _failure = crate::secret_file::fault::fail_sync();
+            ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "b")])
+                .expect("the file is replaced before the sync")
+        };
+        assert!(
+            matches!(&saved, FileChange::PublishedUnsynced { reason } if reason.contains("sync")),
+            "{saved:?}"
+        );
+        assert_eq!(
+            ssh_profiles_load(dir.dir_string()).expect("load"),
+            vec![profile(ID_A, "b")]
+        );
+    }
+
+    #[test]
+    fn a_save_that_fails_before_publishing_keeps_the_old_file() {
+        let dir = TempDir::new("save-fails");
+        // A folder with an entry under the file's name: the rename onto it fails.
+        std::fs::create_dir_all(dir.file().join("in-the-way")).expect("make the folder");
+        let error = ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "a")])
+            .expect_err("the rename fails");
+        assert!(matches!(error, SshProfileError::Io { .. }), "{error:?}");
+        assert!(dir.file().join("in-the-way").is_dir());
     }
 
     #[test]

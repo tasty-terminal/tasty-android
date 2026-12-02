@@ -4,10 +4,11 @@ import android.system.Os
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshProfileException
+import dev.tasty.android.core.sshProfilesSave
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -48,7 +49,7 @@ class SshProfilesTest {
         val home = profiles.add("home")
         assertEquals(32, work.id.length)
         assertNotEquals(work.id, home.id)
-        val renamed = profiles.rename(work.id, "work-new")!!
+        val renamed = profiles.renamed(work.id, "work-new")!!
         assertEquals(work.id, renamed.id)
         // Another instance on the same folder reads what was written.
         val loaded = SshProfiles(profiles.dir).list()
@@ -56,7 +57,7 @@ class SshProfilesTest {
         assertEquals(listOf(work.id, home.id), loaded.map { it.id })
         assertEquals(listOf("work-new", "home"), loaded.map { it.alias })
         assertEquals(listOf("phone"), loaded[0].keyNames)
-        assertNull(profiles.rename("0".repeat(32), "x"))
+        assertEquals(ProfileSave.Unchanged, profiles.rename("0".repeat(32), "x"))
         assertEquals(listOf("700", "600"), listOf(mode(profiles.dir), mode(file())))
     }
 
@@ -71,14 +72,14 @@ class SshProfilesTest {
         val added = profiles.add("work", listOf("phone", "old"), discovery)
         assertEquals(added, profiles.get(added.id))
         val explicit = discovery.copy(portFile = null, explicitPortFile = "/run/tasty/port")
-        assertTrue(profiles.update(added.copy(keyNames = listOf("old"), discovery = explicit)))
+        assertEquals(ProfileSave.Published, profiles.update(added.copy(keyNames = listOf("old"), discovery = explicit)))
         val updated = profiles.get(added.id)!!
         assertEquals(listOf("old"), updated.keyNames)
         assertNull(updated.discovery.portFile)
         assertEquals("/run/tasty/port", updated.discovery.explicitPortFile)
-        assertFalse(profiles.update(added.copy(id = "f".repeat(32))))
-        assertTrue(profiles.remove(added.id))
-        assertFalse(profiles.remove(added.id))
+        assertEquals(ProfileSave.Unchanged, profiles.update(added.copy(id = "f".repeat(32))))
+        assertEquals(ProfileSave.Published, profiles.remove(added.id))
+        assertEquals(ProfileSave.Unchanged, profiles.remove(added.id))
         assertEquals(emptyList<Any>(), profiles.list())
     }
 
@@ -89,8 +90,31 @@ class SshProfilesTest {
         assertThrows(SshProfileException.Invalid::class.java) { profiles.add("work") }
         assertThrows(SshProfileException.Invalid::class.java) { profiles.add("a b") }
         assertThrows(SshProfileException.Invalid::class.java) { profiles.add("x", listOf("bad/name")) }
-        assertThrows(SshProfileException.Invalid::class.java) { profiles.rename(work.id, "*") }
+        assertThrows(SshProfileException.Invalid::class.java) { profiles.renamed(work.id, "*") }
+        val refused = profiles.update(work.copy(alias = "a b"))
+        assertTrue(refused is ProfileSave.NotPublished)
+        assertTrue((refused as ProfileSave.NotPublished).failure is SshProfileException.Invalid)
         assertEquals(before, file().readText())
+    }
+
+    @Test
+    fun aProfileSaveWhoseSyncFailsReportsPublished() {
+        val work = profiles.add("work")
+        // The real save, reported as the folder sync failing after it.
+        val failing =
+            SshProfiles(profiles.dir) { dir, list ->
+                sshProfilesSave(dir, list)
+                FileChange.PublishedUnsynced("sync failed for the test")
+            }
+        assertTrue(failing.rename(work.id, "work-2") is ProfileSave.PublishedSyncFailed)
+        assertEquals("work-2", profiles.get(work.id)!!.alias)
+        assertTrue(failing.remove(work.id) is ProfileSave.PublishedSyncFailed)
+        assertEquals(emptyList<Any>(), profiles.list())
+        // Removing it again is the normal retry: nothing to save.
+        assertEquals(ProfileSave.Unchanged, failing.remove(work.id))
+        val added = failing.addProfile("home")
+        assertTrue(added.save is ProfileSave.PublishedSyncFailed)
+        assertEquals(listOf(added.profile), profiles.list())
     }
 
     @Test

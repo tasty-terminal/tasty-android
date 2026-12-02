@@ -173,12 +173,12 @@ class SshTargetsTest {
         targets.ensure(profile)
 
         profile.discovery.portFile = "other.port"
-        check(profiles.update(profile))
+        check(profiles.update(profile) == ProfileSave.Published)
         assertEquals(2, targets.ensure(profile).fingerprints.size)
         assertEquals("other.port", registered().getValue("box").discovery?.portFile)
 
         names.reverse()
-        check(profiles.update(profile))
+        check(profiles.update(profile) == ProfileSave.Published)
         assertEquals(2, targets.ensure(profile).fingerprints.size)
         assertEquals(listOf(fingerprintOf(b), fingerprintOf(a)), registeredKeys("box"))
         maker.checkClosed()
@@ -262,7 +262,7 @@ class SshTargetsTest {
         val first = profiles.add("box", listOf("k"))
         targets.ensure(first)
         val second = first.copy(keyNames = listOf("locked"))
-        check(profiles.update(second))
+        check(profiles.update(second) == ProfileSave.Published)
 
         val noAnswer = failure { targets.ensure(second) }
         assertEquals(SshTargetException.Kind.PassphraseRequired, noAnswer.kind)
@@ -328,7 +328,7 @@ class SshTargetsTest {
         maker.checkClosed()
 
         val two = profile.copy(keyNames = listOf("a", "b"))
-        check(profiles.update(two))
+        check(profiles.update(two) == ProfileSave.Published)
         assertEquals(2, targets.ensure(two).fingerprints.size)
         assertEquals(4, maker.made.size)
         maker.checkClosed()
@@ -551,7 +551,7 @@ class SshTargetsTest {
         var renamed: SshProfile? = null
         val made =
             targets.ensure(profile) {
-                if (renamed == null) renamed = profiles.rename(profile.id, "box-2")
+                if (renamed == null) renamed = profiles.renamed(profile.id, "box-2")
                 "test passphrase".toCharArray()
             }
         assertEquals(1, made.fingerprints.size)
@@ -563,7 +563,7 @@ class SshTargetsTest {
         maker.checkClosed()
 
         // A removed profile is forgotten first; registering it again finds it gone.
-        check(profiles.remove(profile.id))
+        check(profiles.remove(profile.id) == ProfileSave.Published)
         assertTrue(targets.forget(profile.id))
         val removed = failure { targets.ensure(renamed!!) { "test passphrase".toCharArray() } }
         assertEquals(SshTargetException.Kind.Changed, removed.kind)
@@ -626,7 +626,7 @@ class SshTargetsTest {
         keys.make("k", "c")
         val profile = profiles.add("box", listOf("k"))
         targets.ensure(profile)
-        val renamed = profiles.rename(profile.id, "box-2")!!
+        val renamed = profiles.renamed(profile.id, "box-2")!!
         targets.ensure(renamed)
         assertEquals(listOf("box-2"), registered().keys.toList())
 
@@ -641,7 +641,7 @@ class SshTargetsTest {
         val b = keys.make("b", "b").publicLine!!
         val first = profiles.add("box", listOf("a"))
         targets.ensure(first)
-        val moved = profiles.rename(first.id, "box-2")!!
+        val moved = profiles.renamed(first.id, "box-2")!!
         val second = profiles.add("box", listOf("b"))
         targets.ensure(second)
         assertEquals(listOf(fingerprintOf(b)), registeredKeys("box"))
@@ -666,9 +666,9 @@ class SshTargetsTest {
         targets.ensure(first)
         targets.ensure(second)
 
-        checkNotNull(profiles.rename(first.id, "box-swap"))
-        val secondSwapped = profiles.rename(second.id, "box")!!
-        val firstSwapped = profiles.rename(first.id, "box-2")!!
+        checkNotNull(profiles.renamed(first.id, "box-swap"))
+        val secondSwapped = profiles.renamed(second.id, "box")!!
+        val firstSwapped = profiles.renamed(first.id, "box-2")!!
         targets.ensure(firstSwapped)
         targets.ensure(secondSwapped)
         assertEquals(setOf("box", "box-2"), registered().keys)
