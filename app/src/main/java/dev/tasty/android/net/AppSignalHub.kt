@@ -91,6 +91,14 @@ class AppSignalHub internal constructor(
     private var collecting = false
     private var started = false
 
+    // Set when the hub's thread took no apply of an event: the signals count as missing, and the
+    // next start runs again. Set under takeLock, where the start's last task reads it.
+    @Volatile private var applyLost = false
+
+    // Held while the attempts are taken again or stopped for a lost apply, so neither comes between
+    // the other's check and its change.
+    private val takeLock = Any()
+
     /** The class name of the latest failure of [start] or [restart]; null when the signals run. */
     @Volatile var startFailure: String? = null
         private set
@@ -125,21 +133,11 @@ class AppSignalHub internal constructor(
     /** Starts the signals once; true when they run. */
     @MainThread
     fun start(): Boolean {
-        if (started) return true
+        if (started && !applyLost) return true
         if (!collecting) {
             collecting = true
             // Undispatched: the collector is subscribed when launch returns, before the signals start.
-            // A refused apply drops only that event: the start's own apply or the next event's
-            // applies the latest state, as every apply reads it.
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                signals.events.collect {
-                    try {
-                        post()
-                    } catch (_: RejectedExecutionException) {
-                        // Collecting goes on.
-                    }
-                }
-            }
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { signals.events.collect { postForEvent() } }
         }
         return try {
             // No attempt is taken until the start succeeded, and no foreground is told before: a
@@ -151,10 +149,15 @@ class AppSignalHub internal constructor(
             scheduler.execute { knowStart(first) }
             post()
             // The last task: it runs only when every task of the start was handed over, so the
-            // attempts are taken again only by a start that succeeded.
+            // attempts are taken again only by a start that succeeded, and by none whose apply of
+            // an event was lost after it.
+            applyLost = false
             scheduler.execute {
-                connections.signalsMissing(false)
-                signalsRun = true
+                synchronized(takeLock) {
+                    if (applyLost) return@execute
+                    connections.signalsMissing(false)
+                    signalsRun = true
+                }
                 tellHeldForeground()
             }
             // Only now: a start whose tasks could not be handed to the hub's thread is tried again.
@@ -162,6 +165,7 @@ class AppSignalHub internal constructor(
             startFailure = null
             true
         } catch (e: Throwable) {
+            started = false
             signalsRun = false
             startFailure = e.javaClass.name
             connections.signalsMissing(true)
@@ -169,11 +173,33 @@ class AppSignalHub internal constructor(
         }
     }
 
-    /** Tries [start] again after a failure; does nothing while the signals run. */
+    /** Tries [start] again after a failure or a lost apply; does nothing while the signals run. */
     @MainThread
     fun restart(): Boolean = start()
 
     private fun post() = scheduler.execute(::applyNow)
+
+    /**
+     * Hands an event's apply to the hub's thread, which applies the latest state, as every apply
+     * reads it. A refused apply is handed once more; when that is refused too, no attempt is taken
+     * (the signals count as missing) and the next [restart] starts again, so a side the hub could
+     * not apply leaves no attempt behind. Collecting goes on either way.
+     */
+    private fun postForEvent() {
+        repeat(2) {
+            try {
+                post()
+                return
+            } catch (_: RejectedExecutionException) {
+                // Handed again below, or given up.
+            }
+        }
+        synchronized(takeLock) {
+            signalsRun = false
+            applyLost = true
+            connections.signalsMissing(true)
+        }
+    }
 
     /**
      * Runs [task] on the hub's thread with the side the hub applied last, so a switch the hub

@@ -672,4 +672,30 @@ class AppSignalHubTest {
         scheduler.runReady()
         assertTrue(log.toString(), log.contains("signalsMissing false"))
     }
+
+    @Test
+    fun aBackgroundWhoseApplyIsRefusedOnceIsStillApplied() {
+        started()
+        // After the start: the hub's thread refuses the background's apply once, and no other
+        // event follows.
+        scheduler.refuse = 1
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        assertEquals(backgroundStage, log.take(backgroundStage.size))
+    }
+
+    @Test
+    fun aBackgroundWhoseApplyIsLostTakesNoAttemptUntilARestart() {
+        started()
+        scheduler.refuse = 2
+        source.switchTo(foreground = false)
+        // The apply was refused twice: no attempt is taken, as the side could not be applied.
+        assertEquals(listOf("signalsMissing true"), log)
+        onStart = {}
+        assertTrue(hub.restart())
+        assertEquals(2, startCalls)
+        scheduler.runReady()
+        assertTrue(log.toString(), log.containsAll(backgroundStage))
+        assertEquals("signalsMissing false", log.last())
+    }
 }
