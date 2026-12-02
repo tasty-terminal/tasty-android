@@ -30,6 +30,9 @@ internal object LiveText {
         EnsureTimes("ensure us, new or kept then kept"),
         SessionsAfterTheClose("session list after the close"),
         AppEntryGate("app entry gate"),
+        Question("question round trip"),
+        UserName("user name"),
+        Blocked("a check that says yes without the permission"),
     }
 
     /** The name of a field of a log line, fixed here as the labels are. */
@@ -54,6 +57,8 @@ internal object LiveText {
         Sessions("list"),
         Requests("requests"),
         Cause("cause"),
+        Kind("kind"),
+        Answered("answered"),
     }
 
     /**

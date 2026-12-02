@@ -10,6 +10,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
+import dev.tasty.android.core.FileChange
+import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.net.LiveText.Key
 import dev.tasty.android.net.LiveText.Label
@@ -22,14 +24,18 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
+import uniffi.tasty_net.HostKeyQuestionRecord
 import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.SftpFailure
+import uniffi.tasty_net.SshPrompt
+import uniffi.tasty_net.SshPurposeInput
 import uniffi.tasty_net.SshSessionCauseKind
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.SshSessionStateKind
@@ -41,6 +47,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Connects to a real SSH server when the run names one with the instrumentation arguments
@@ -49,8 +56,10 @@ import java.util.concurrent.TimeUnit
  * that connects is skipped; the app entry gate test and the test of a rig that fails while it is
  * made need no server. A run from cleared app data names `freshAppData=true`, and the gate test
  * then fails instead of being skipped when the state cleared app data gives is not there (the
- * permission not held, no SSH configuration). Nothing here shows a screen to answer: the host key
- * is known beforehand, and the key has no passphrase.
+ * permission not held, no SSH configuration). The server is also to accept
+ * [SshKeyFixtures.OPENSSH_LOCKED]: one test leaves the host unknown and names that locked key as a
+ * file, and a screen of its own answers the host key and passphrase questions; the other tests
+ * know the host beforehand and use a key with no passphrase.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
@@ -134,6 +143,8 @@ class SshLiveTest {
         closer: Closer,
         checkOf: (LocalNetworkGate) -> LocalNetworkCheck,
         afterEntry: (NetworkEntry) -> Unit,
+        promptOf: (SshPromptBroker) -> SshPrompt,
+        setup: Setup,
     ) {
         val dir = closer.add(File(context.cacheDir, "ssh-live-${System.nanoTime()}")) { it.deleteRecursively() }
         val vaultAlias =
@@ -143,7 +154,8 @@ class SshLiveTest {
         val testPermission = TestPermission(permission)
         val prompts = SshPromptBroker()
         val gate = LocalNetworkGate(testPermission, ContextCompat.getMainExecutor(context))
-        val entry = closer.add(NetworkEntry.open(File(dir, "keys"), prompts, checkOf(gate))) { it.close() }
+        val entry =
+            closer.add(NetworkEntry.open(File(dir, "keys"), prompts, checkOf(gate), promptOf(prompts))) { it.close() }
 
         init {
             afterEntry(entry)
@@ -151,7 +163,7 @@ class SshLiveTest {
 
         val vault = KeyVault(File(dir, "vault"), vaultAlias)
         val profiles = SshProfiles(File(dir, "profiles"))
-        val profile = setUp(entry.sshFolder, vault, profiles)
+        val profile = setUp(entry.sshFolder, vault, profiles, setup)
         val backend = closer.add(SshOpenBackendNet({ entry }, vault, profiles)) { it.close() }
 
         // Closed before the backend: a handle a failed test left open is closed too.
@@ -214,13 +226,15 @@ class SshLiveTest {
     private fun <T> rig(
         check: (LocalNetworkGate) -> LocalNetworkCheck = { it },
         afterEntry: (NetworkEntry) -> Unit = {},
+        promptOf: (SshPromptBroker) -> SshPrompt = { it },
+        setup: Setup = Setup.KnownHostAppKey,
         test: (Rig) -> T,
     ): T {
         val appKeyBefore = keyStore().containsAlias(KeyVault.APP_ALIAS)
         val closer = Closer()
         var made: Rig? = null
         try {
-            made = Rig(closer, check, afterEntry)
+            made = Rig(closer, check, afterEntry, promptOf, setup)
             return test(made)
         } finally {
             closer.closeAll()
@@ -237,17 +251,53 @@ class SshLiveTest {
 
     private fun keyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    /** Writes the Host [ALIAS], the known host and the test key, and adds a profile to [profiles]. */
+    /** What a rig's SSH folder holds besides the Host [ALIAS]. */
+    private enum class Setup {
+        /** The known host and the test key [SshKeyFixtures.OPENSSH_PLAIN] in the app's key store. */
+        KnownHostAppKey,
+
+        /**
+         * No known host, so the library asks about the host key, and only the locked key
+         * [SshKeyFixtures.OPENSSH_LOCKED] as a file the config names, so it asks for its passphrase.
+         */
+        UnknownHostLockedFile,
+
+        /** As [KnownHostAppKey], with no `User` line: the open ends with no user name. */
+        KnownHostAppKeyNoUser,
+    }
+
+    /** Writes the Host [ALIAS] and what [setup] names, and adds a profile to [profiles]. */
     private fun setUp(
         folder: SshFolder,
         vault: KeyVault,
         profiles: SshProfiles,
+        setup: Setup,
     ): SshProfile {
         folder.prepare()
-        folder.writeConfig("Host $ALIAS\n  HostName $host\n  Port $port\n  User $user\n".toByteArray())
-        folder.knownHostsFile.writeText(knownHosts + "\n")
-        SshKeys(vault, folder).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
-        return profiles.add(ALIAS, listOf(KEY_NAME))
+        val config = "Host $ALIAS\n  HostName $host\n  Port $port\n  User $user\n"
+        return when (setup) {
+            Setup.KnownHostAppKey -> {
+                folder.writeConfig(config.toByteArray())
+                folder.knownHostsFile.writeText(knownHosts + "\n")
+                SshKeys(vault, folder).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+                profiles.add(ALIAS, listOf(KEY_NAME))
+            }
+
+            Setup.KnownHostAppKeyNoUser -> {
+                folder.writeConfig("Host $ALIAS\n  HostName $host\n  Port $port\n".toByteArray())
+                folder.knownHostsFile.writeText(knownHosts + "\n")
+                SshKeys(vault, folder).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+                profiles.add(ALIAS, listOf(KEY_NAME))
+            }
+
+            Setup.UnknownHostLockedFile -> {
+                val locked = File(folder.dir, LOCKED_FILE)
+                locked.writeText(SshKeyFixtures.OPENSSH_LOCKED)
+                check(locked.setReadable(false, false) && locked.setReadable(true, true))
+                folder.writeConfig((config + "  IdentityFile ${locked.absolutePath}\n").toByteArray())
+                profiles.add(ALIAS)
+            }
+        }
     }
 
     private fun grantLocalNetwork() {
@@ -331,6 +381,164 @@ class SshLiveTest {
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 assertEquals(SshNotice.CanReopen(ReopenReason.Foreground), notices.poll(10, TimeUnit.SECONDS))
                 say(Label.BackgroundThenForeground)
+            }
+            rig.connections.release(owner)
+        }
+    }
+
+    /** Records each question the library asks, then hands it to the broker. */
+    private class RecordingPrompt(
+        private val broker: SshPromptBroker,
+        private val calls: MutableList<List<Pair<Key, Value>>>,
+    ) : SshPrompt by broker {
+        private fun record(
+            kind: String,
+            answered: Boolean,
+        ) {
+            val thread = Thread.currentThread()
+            calls +=
+                listOf(
+                    Key.Kind to Value.of(Asked.valueOf(kind)),
+                    Key.ThreadName to Value.of(thread),
+                    Key.Looper to Value.of(Looper.myLooper() != null),
+                    Key.Answered to Value.of(answered),
+                )
+        }
+
+        override fun passphrase(keyFile: String): String? =
+            broker.passphrase(keyFile).also { record(Asked.Passphrase.name, it != null) }
+
+        override fun confirmHostKey(question: HostKeyQuestionRecord): Boolean =
+            broker.confirmHostKey(question).also { record(Asked.HostKey.name, it) }
+    }
+
+    private enum class Asked { Passphrase, HostKey }
+
+    @Test
+    fun questionsRoundTripThroughTheScreenOnTheLibrarysThread() {
+        needsAServer()
+        grantLocalNetwork()
+        val calls = CopyOnWriteArrayList<List<Pair<Key, Value>>>()
+        val recording = { broker: SshPromptBroker -> RecordingPrompt(broker, calls) }
+        rig(promptOf = recording, setup = Setup.UnknownHostLockedFile) { rig ->
+            rig.startSignals()
+            val shown = CopyOnWriteArrayList<String>()
+            val trust = AtomicBoolean(false)
+            // Answers on the screen thread while the show runs: the broker holds the answer until
+            // the show ended, then hands it on.
+            val screen =
+                object : SshQuestionScreen {
+                    override fun show(question: SshQuestionHandle) {
+                        shown += question.question.javaClass.simpleName
+                        when (question.question) {
+                            is SshQuestion.HostKey -> question.confirm(trust.get())
+                            is SshQuestion.Passphrase -> question.answer(LOCKED_PASSPHRASE.toCharArray())
+                            else -> question.dismiss()
+                        }
+                    }
+
+                    override fun hide(question: SshQuestionHandle) {}
+                }
+            instrumentation.runOnMainSync { rig.prompts.attach(screen) }
+            val owner = SshOwner { }
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    // The host key refused: the open ends with an unknown host key, nothing is known.
+                    val refused = openOnceForeground(rig, owner)
+                    say(Label.Question, Key.Result to Value.of(refused))
+                    val failure = (refused as OpenResult.Failed).failure
+                    val unknown = failure is OpenFailure.Ssh && failure.cause is SshCause.HostKeyUnknown
+                    assertTrue(describe(refused), unknown)
+                    assertEquals(
+                        0L,
+                        rig.entry.sshFolder.knownHostsFile
+                            .length(),
+                    )
+                    trust.set(true)
+                    val result = openOnceForeground(rig, owner)
+                    say(Label.Question, Key.Result to Value.of(result))
+                    for (call in calls) say(Label.Question, *call.toTypedArray())
+                    assertTrue(describe(result), result is OpenResult.Opened)
+                    (result as OpenResult.Opened).value.close()
+                    assertEquals(listOf("HostKey", "Passphrase"), shown.distinct())
+                    assertTrue(calls.any { it.contains(Key.Answered to Value.of(false)) })
+                    assertTrue(calls.any { it.contains(Key.Kind to Value.of(Asked.HostKey)) })
+                    assertTrue(calls.any { it.contains(Key.Kind to Value.of(Asked.Passphrase)) })
+                    // The host the screen accepted is now known.
+                    assertTrue(
+                        rig.entry.sshFolder.knownHostsFile
+                            .length() > 0,
+                    )
+                }
+            } finally {
+                instrumentation.runOnMainSync { rig.prompts.detach(screen) }
+                rig.connections.release(owner)
+            }
+        }
+    }
+
+    /**
+     * Observes `LocalNetworkBlocked`: the app's check answers yes while the device does not hold
+     * the permission, so a block can only come from the system. It records what the open gave
+     * and asserts only that it is an open or that block: whether the system blocks depends on
+     * whether it takes the server for a local network host (the emulator's own network is not
+     * the server's). Run from cleared app data on API 37.
+     */
+    @Test
+    fun aConnectionTheSystemBlocksIsLocalNetworkBlocked() {
+        needsAServer()
+        needsState("the permission applies and is not held", permission.required() && !permission.granted())
+        val yes = { _: LocalNetworkGate ->
+            object : LocalNetworkCheck {
+                override fun allow(
+                    host: String,
+                    addr: String?,
+                ): Boolean = true
+            }
+        }
+        rig(yes) { rig ->
+            rig.gate.follow(AppEvent.Foreground(1))
+            rig.prompts.follow(AppEvent.Foreground(1))
+            rig.connections.admit()
+            val owner = SshOwner { }
+            val result = rig.connections.openSftp(owner, rig.profile.id).await()
+            say(Label.Blocked, Key.Result to Value.of(result))
+            val blocked =
+                result is OpenResult.Failed &&
+                    (result.failure as? OpenFailure.Ssh)?.cause is SshCause.LocalNetworkBlocked
+            (result as? OpenResult.Opened)?.value?.close()
+            assertTrue(describe(result), blocked || result is OpenResult.Opened)
+            rig.connections.release(owner)
+        }
+    }
+
+    @Test
+    fun aMissingUserIsOfferedForTheProfilesOwnBlockAndThenOpens() {
+        needsAServer()
+        grantLocalNetwork()
+        rig(setup = Setup.KnownHostAppKeyNoUser) { rig ->
+            rig.startSignals()
+            val owner = SshOwner { }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val failed = openOnceForeground(rig, owner)
+                say(Label.UserName, Key.Result to Value.of(failed))
+                val cause = ((failed as OpenResult.Failed).failure as OpenFailure.Ssh).cause
+                assertTrue(describe(failed), cause is SshCause.UserRequired)
+                val folder = rig.entry.sshFolder
+                val before = folder.readConfig()
+                val diagnosis = SshDiagnosis.of(rig.connections).run(owner, rig.profile.id, SshPurposeInput.Sftp)
+                val after = folder.readConfig()
+                val record = (diagnosis as SshDiagnosis.Result.ForTarget).record
+                val failedHost = (cause as SshCause.UserRequired).failure.host
+                val proposal = UserNameProposal.decide(ALIAS, failedHost, before, record, after)
+                say(Label.UserName, Key.Kind to Value.kindOf(proposal))
+                val offer = proposal as UserNameProposal.Offer
+                assertEquals(FileChange.Published, offer.write(folder, checkNotNull(user)).change)
+                // A second write over the same bytes is refused: the config changed.
+                assertThrows(SshFileException.Changed::class.java) { offer.write(folder, "other") }
+                val opened = openOnceForeground(rig, owner)
+                say(Label.UserName, Key.Result to Value.of(opened))
+                (opened as OpenResult.Opened).value.close()
             }
             rig.connections.release(owner)
         }
@@ -556,6 +764,20 @@ class SshLiveTest {
         val ensureNanos: Long,
     )
 
+    /** One open of the rig's profile, tried again while the app is not yet in the foreground. */
+    private fun openOnceForeground(
+        rig: Rig,
+        owner: SshOwner,
+    ): OpenResult<SftpHandle> {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (true) {
+            val result = rig.connections.openSftp(owner, rig.profile.id).await()
+            val waiting = result is OpenResult.Stopped && result.reason == StopReason.Background
+            if (!waiting || System.nanoTime() > end) return result
+            Thread.sleep(100)
+        }
+    }
+
     /** Opens once the hub applied the foreground: an attempt before that ends with the background. */
     private fun openWhenForeground(
         rig: Rig,
@@ -603,6 +825,8 @@ class SshLiveTest {
         const val TAG = "SshLive"
         const val ALIAS = "livebox"
         const val KEY_NAME = "live-test"
+        const val LOCKED_FILE = "live-locked"
+        const val LOCKED_PASSPHRASE = "test passphrase"
 
         fun fromHex(hex: String): String =
             hex
