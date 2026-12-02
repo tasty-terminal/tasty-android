@@ -17,7 +17,10 @@ import kotlin.concurrent.withLock
 
 /** A question of an SSH connection, with only what the library gave for it. */
 sealed interface SshQuestion {
-    /** The passphrase of the key file [keyFile] (a path the configuration names). */
+    /**
+     * The passphrase of the key file [keyFile], the path the library gives: one the configuration
+     * names, or a default key file the library tries when the configuration names none.
+     */
     data class Passphrase(
         val keyFile: String,
     ) : SshQuestion
