@@ -24,4 +24,23 @@
   <string name="about">About</string>
   <string name="about_version">Version %1$s</string>
   <string name="open_source_licenses">Open source licenses</string>
+  <string name="ssh_password_title">Password</string>
+  <string name="ssh_password_for">Password for %1$s on %2$s</string>
+  <string name="ssh_sign_in">Sign in</string>
+  <string name="ssh_passphrase_title">Key passphrase</string>
+  <string name="ssh_passphrase_of_file">Passphrase of the key file %1$s</string>
+  <string name="ssh_unlock">Unlock</string>
+  <string name="ssh_round_title">Sign-in questions</string>
+  <string name="ssh_server_says">The server says</string>
+  <string name="ssh_server_asks">The server asks</string>
+  <string name="ssh_send">Send</string>
+  <string name="ssh_host_key_title">New host key</string>
+  <string name="ssh_host_key_unknown">%1$s is not in the known hosts yet.</string>
+  <string name="ssh_host_key_type">Key type</string>
+  <string name="ssh_host_key_fingerprint">Fingerprint</string>
+  <string name="ssh_host_key_check">Trust it only if this fingerprint matches the one the host shows.</string>
+  <string name="ssh_host_key_reject">Don\'t trust</string>
+  <string name="ssh_host_key_trust">Trust</string>
+  <string name="ssh_key_passphrase_title">App key passphrase</string>
+  <string name="ssh_key_passphrase_of">Passphrase of the key %1$s</string>
 </resources>

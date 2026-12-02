@@ -7,15 +7,21 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
+import dev.tasty.android.ui.remote.KeyPassphraseHost
+import dev.tasty.android.ui.remote.KeyPassphrasePopup
+import dev.tasty.android.ui.remote.SshQuestionHost
+import dev.tasty.android.ui.remote.SshQuestionPopup
 import dev.tasty.android.ui.theme.TastyTheme
 import dev.tasty.android.workspace.WorkspaceScreen
 
 /**
- * The one activity. While it is started it is the screen of the local network permission
- * request: it attaches it in [onStart] and detaches it in [onStop], so a request never waits on a
- * screen the user cannot see.
+ * The one activity. While it is started it is the screen of the SSH questions, of the passphrases
+ * of app keys and of the local network permission request: it attaches them in [onStart] and
+ * detaches them in [onStop], so a question or a request never waits on a screen the user cannot
+ * see.
  *
  * The permission request carries the gate's generation. The generation of the request on screen is
  * kept across a recreation of the activity (`savedInstanceState`), and the system hands the
@@ -23,6 +29,9 @@ import dev.tasty.android.workspace.WorkspaceScreen
  * only the waits of that generation, and a late one only updates the permission state.
  */
 class MainActivity : ComponentActivity() {
+    private val questions = SshQuestionHost()
+    private val passphrases = KeyPassphraseHost()
+
     // The generation of the request on screen, or NO_REQUEST.
     private var requested = NO_REQUEST
 
@@ -49,7 +58,11 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             TastyTheme(darkTheme = true) {
-                WorkspaceScreen()
+                Box {
+                    WorkspaceScreen()
+                    SshQuestionPopup(questions)
+                    KeyPassphrasePopup(passphrases)
+                }
             }
         }
     }
@@ -60,11 +73,17 @@ class MainActivity : ComponentActivity() {
         // The app signals start with the process; when that failed, each start tries again.
         net.hub.restart()
         net.gate.attach(requester)
+        net.prompts.attach(questions)
+        net.connections.passphraseScreen = passphrases
     }
 
     override fun onStop() {
         val net = AppNet.of(this)
         net.gate.detach(requester)
+        net.prompts.detach(questions)
+        if (net.connections.passphraseScreen === passphrases) net.connections.passphraseScreen = null
+        // A passphrase asked on this screen gets none: the open does not wait on a screen that left.
+        passphrases.request.value?.dismiss()
         super.onStop()
     }
 
