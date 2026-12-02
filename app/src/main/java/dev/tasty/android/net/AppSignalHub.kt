@@ -99,6 +99,9 @@ class AppSignalHub internal constructor(
     // the other's check and its change.
     private val takeLock = Any()
 
+    // The number of the latest start, under takeLock: only that start's last task takes attempts.
+    private var startNumber = 0
+
     /** The class name of the latest failure of [start] or [restart]; null when the signals run. */
     @Volatile var startFailure: String? = null
         private set
@@ -142,7 +145,12 @@ class AppSignalHub internal constructor(
         return try {
             // Cleared before anything of the start: an apply lost from here on keeps the start's
             // last task from taking attempts, and one lost before is applied by the start's own.
-            applyLost = false
+            // The last task of an earlier start, still waiting on the hub's thread, takes none.
+            val number =
+                synchronized(takeLock) {
+                    applyLost = false
+                    ++startNumber
+                }
             // No attempt is taken until the start succeeded, and no foreground is told before: a
             // start that fails leaves no attempt and no notice behind. The foreground the start may
             // replay is told once it succeeded (tellHeldForeground).
@@ -156,7 +164,7 @@ class AppSignalHub internal constructor(
             // an event was lost after the start began.
             scheduler.execute {
                 synchronized(takeLock) {
-                    if (applyLost) return@execute
+                    if (applyLost || number != startNumber) return@execute
                     connections.signalsMissing(false)
                     signalsRun = true
                 }

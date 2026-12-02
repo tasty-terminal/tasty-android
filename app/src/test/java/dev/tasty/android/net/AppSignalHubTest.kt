@@ -167,6 +167,11 @@ class AppSignalHubTest {
             while (ready.isNotEmpty()) ready.removeFirst()()
         }
 
+        /** Runs the first [count] tasks ready, in order. */
+        fun runFirst(count: Int) {
+            repeat(count) { ready.removeFirst()() }
+        }
+
         fun advance(by: Duration) {
             val end = now + by.toNanos()
             while (true) {
@@ -715,6 +720,35 @@ class AppSignalHubTest {
         scheduler.runReady()
         assertTrue(log.toString(), log.containsAll(backgroundStage))
         assertEquals("signalsMissing false", log.last())
+    }
+
+    @Test
+    fun theLastTaskOfAnEarlierStartTakesNoAttemptForARestart() {
+        source.network(1, send = false)
+        // The start hands over the foreground it replays (1), the start network (2), its apply (3)
+        // and its last task (4); none of them runs yet.
+        assertTrue(hub.start())
+        // The apply of a network change is refused twice: the next restart starts again.
+        scheduler.refuse = 2
+        source.network(2)
+        onStart = {}
+        // The restart hands over the start network (5) and its apply (6). Then the hub's thread runs
+        // the first start's tasks, its last task too, and refuses the restart's last task.
+        scheduler.afterTaking[6] = {
+            scheduler.runFirst(4)
+            scheduler.refuse = 1
+        }
+        assertFalse(hub.restart())
+        // The restart failed: no attempt was taken at any point, and no owner was told to open.
+        assertFalse(log.toString(), log.contains("signalsMissing false"))
+        assertFalse(log.toString(), log.contains("notify CanReopen(reason=Foreground)"))
+        assertEquals("signalsMissing true", log.last())
+        // The next restart takes attempts, then tells the held foreground once.
+        assertTrue(hub.restart())
+        scheduler.runReady()
+        val taken = log.indexOf("signalsMissing false")
+        assertEquals(log.toString(), 1, log.count { it == "notify CanReopen(reason=Foreground)" })
+        assertTrue(log.toString(), taken in 0 until log.indexOf("notify CanReopen(reason=Foreground)"))
     }
 
     @Test
