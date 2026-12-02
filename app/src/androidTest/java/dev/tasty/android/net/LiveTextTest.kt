@@ -67,10 +67,10 @@ class LiveTextTest {
 
     @Test
     fun aValueNamedLikeTheTestsOwnWordsIsNoLeak() {
-        val check = LiveText.fields(LiveText.check("192.168.0.12", null, "Thread-9", looper = false, userSet = false))
+        val check = LiveText.fields(LiveText.check("192.0.2.12", null, "Thread-9", looper = false, userSet = false))
         // Users named like the label, a field name or a value's part, and a one-letter user.
         for (user in listOf("user", "home", "check", "thread", "a", "e")) {
-            val run = listOf("192.168.0.12", user)
+            val run = listOf("192.0.2.12", user)
             LiveText.clean("check", check, run)
             LiveText.clean("home", LiveText.listing("/srv/$mark", 1), run)
             LiveText.clean(
@@ -86,13 +86,13 @@ class LiveTextTest {
 
     @Test
     fun aValueOfTheRunInAFieldIsRefusedAsWholeWords() {
-        val run = listOf("192.168.0.12", "user")
-        for (value in listOf("/home/user/x", "user@192.168.0.12", "addr 192.168.0.12:22")) {
+        val run = listOf("192.0.2.12", "user")
+        for (value in listOf("/home/user/x", "user@192.0.2.12", "addr 192.0.2.12:22")) {
             val refused = runCatching { LiveText.clean("line", listOf("value" to value), run) }.exceptionOrNull()
             assertTrue(value, refused is IllegalStateException)
         }
         // Part of a word, or another address, is not the value.
-        LiveText.clean("line", listOf("value" to "username", "addr" to "192.168.0.120"), run)
+        LiveText.clean("line", listOf("value" to "username", "addr" to "192.0.2.120"), run)
     }
 
     @Test
