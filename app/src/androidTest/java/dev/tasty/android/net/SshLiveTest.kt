@@ -402,8 +402,9 @@ class SshLiveTest {
      *
      * The hub's thread holds the gate's side for the check: a switch the hub applies meanwhile
      * waits, and comes after the gate is back on the side the hub applied. The test's requester is
-     * taken away first, and only when it is still the attached one; then the test checks that the
-     * requester and the side are back as they were.
+     * taken away first, and only when it is still the attached one; then the test checks that it is
+     * gone, that the requester attached before is back unless a screen attached another meanwhile,
+     * and that the side is back as it was.
      */
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
@@ -434,6 +435,7 @@ class SshLiveTest {
         val back = CountDownLatch(1)
         var restored: Pair<AppEvent, Boolean>? = null
         var holding = false
+        var replaced = false
         try {
             app.hub.withAppliedSide { side ->
                 try {
@@ -481,7 +483,8 @@ class SshLiveTest {
             try {
                 // Only the test's own requester is taken away: one a screen attached meanwhile stays.
                 instrumentation.runOnMainSync {
-                    if (app.gate.attachedRequester === requester) {
+                    replaced = app.gate.attachedRequester !== requester
+                    if (!replaced) {
                         val previous = before
                         if (previous != null) app.gate.attach(previous) else app.gate.detach(requester)
                     }
@@ -491,8 +494,11 @@ class SshLiveTest {
                 if (holding) check(back.await(10, TimeUnit.SECONDS)) { "the gate's side was not put back" }
             }
         }
-        // Back as found: the requester attached before, and the gate on the side the hub applied.
-        assertTrue(app.gate.attachedRequester === before)
+        // Back as found: the test's requester is gone, and the one attached before is back unless a
+        // screen attached its own meanwhile, which stays; the gate is on the side the hub applied.
+        val attached = app.gate.attachedRequester
+        assertTrue(attached !== requester)
+        if (!replaced) assertTrue(attached === before)
         val (side, inBackground) = checkNotNull(restored)
         assertEquals(side is AppEvent.Background, inBackground)
     }
