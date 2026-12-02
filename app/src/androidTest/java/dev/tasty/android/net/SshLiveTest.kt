@@ -388,8 +388,12 @@ class SshLiveTest {
      * looked up, no socket is opened and no file is written, and no server is needed. The library
      * reads the app's SSH configuration before the first hop, so the test needs it as a fresh
      * install has it. Where the permission or the configuration is not in that state the test is
-     * skipped, unless the run names `freshAppData=true`: then it fails. The gate's side goes back
-     * on the hub's thread, and the requester attached before goes back too.
+     * skipped, unless the run names `freshAppData=true`: then it fails.
+     *
+     * The hub's thread holds the gate's side for the check: a switch the hub applies meanwhile
+     * waits, and comes after the gate is back on the side the hub applied. The test's requester is
+     * taken away first, and only when it is still the attached one; then the test checks that the
+     * requester and the side are back as they were.
      */
     @Test
     fun aFirstCheckOfTheAppEntryAsksTheProcessGate() {
@@ -408,9 +412,26 @@ class SshLiveTest {
             before = app.gate.attachedRequester
             app.gate.attach(requester)
         }
+        val held = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        val back = CountDownLatch(1)
+        var restored: Pair<AppEvent, Boolean>? = null
+        var holding = false
         try {
-            // The side and the turn an attempt of the app's connections would give.
-            app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
+            app.hub.withAppliedSide { side ->
+                try {
+                    // The side an attempt of the app's connections would give.
+                    app.gate.follow(AppEvent.Foreground(Long.MAX_VALUE))
+                    held.countDown()
+                    done.await(60, TimeUnit.SECONDS)
+                } finally {
+                    app.gate.follow(side)
+                    restored = side to app.gate.inBackground
+                    back.countDown()
+                }
+            }
+            holding = true
+            check(held.await(10, TimeUnit.SECONDS)) { "the hub's thread did not run" }
             app.gate.beginTurn()
             var entry: NetworkEntry? = null
             try {
@@ -440,19 +461,23 @@ class SshLiveTest {
                 }
             }
         } finally {
-            // Back to the side the hub applied, on the hub's thread: a switch the hub applies
-            // meanwhile comes after it, so the hub and the gate end on the same side.
-            val back = CountDownLatch(1)
-            app.hub.withAppliedSide { side ->
-                app.gate.follow(side)
-                back.countDown()
-            }
-            check(back.await(5, TimeUnit.SECONDS)) { "the hub's thread did not run" }
-            instrumentation.runOnMainSync {
-                val previous = before
-                if (previous != null) app.gate.attach(previous) else app.gate.detach(requester)
+            try {
+                // Only the test's own requester is taken away: one a screen attached meanwhile stays.
+                instrumentation.runOnMainSync {
+                    if (app.gate.attachedRequester === requester) {
+                        val previous = before
+                        if (previous != null) app.gate.attach(previous) else app.gate.detach(requester)
+                    }
+                }
+            } finally {
+                done.countDown()
+                if (holding) check(back.await(10, TimeUnit.SECONDS)) { "the gate's side was not put back" }
             }
         }
+        // Back as found: the requester attached before, and the gate on the side the hub applied.
+        assertTrue(app.gate.attachedRequester === before)
+        val (side, inBackground) = checkNotNull(restored)
+        assertEquals(side is AppEvent.Background, inBackground)
     }
 
     @Test
