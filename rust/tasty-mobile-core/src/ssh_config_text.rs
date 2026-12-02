@@ -242,6 +242,42 @@ pub(crate) fn add_block(text: &str, block: &[String]) -> String {
     out
 }
 
+/// The `Host` block of an alias as [`set_user`] sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UserBlock {
+    /// No `Host` line whose only pattern is the alias.
+    Missing,
+    /// More than one such line.
+    Several,
+    /// One such block, without a `User` line: [`set_user`] can put one in.
+    WithoutUser,
+    /// One such block with a `User` line.
+    WithUser,
+}
+
+/// The `Host` block of exactly `alias` in `text`.
+pub(crate) fn user_block(text: &str, alias: &str) -> UserBlock {
+    let all = lines(text);
+    let hosts: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i].is_host_of(alias))
+        .collect();
+    match hosts.as_slice() {
+        [] => UserBlock::Missing,
+        [host] => {
+            let has_user = all[host + 1..]
+                .iter()
+                .take_while(|line| !line.starts_block())
+                .any(|line| line.is("user"));
+            if has_user {
+                UserBlock::WithUser
+            } else {
+                UserBlock::WithoutUser
+            }
+        }
+        _ => UserBlock::Several,
+    }
+}
+
 /// Why [`set_user`] cannot change the text.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UserEdit {
@@ -444,6 +480,16 @@ mod tests {
         ));
         // A User line of the next block is not this block's.
         assert!(set_user("Host a\nHost b\n  User x\n", "a", "me", "me").is_ok());
+    }
+
+    #[test]
+    fn the_user_block_of_an_alias_is_told() {
+        let text = "Host a\n  User x\nHost b\n  Port 2\nHost c\nHost c\nHost d e\n";
+        assert_eq!(user_block(text, "a"), UserBlock::WithUser);
+        assert_eq!(user_block(text, "b"), UserBlock::WithoutUser);
+        assert_eq!(user_block(text, "c"), UserBlock::Several);
+        assert_eq!(user_block(text, "d"), UserBlock::Missing);
+        assert_eq!(user_block(text, "z"), UserBlock::Missing);
     }
 
     #[test]

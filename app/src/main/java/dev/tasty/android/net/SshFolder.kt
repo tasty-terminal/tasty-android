@@ -7,11 +7,13 @@ import dev.tasty.android.core.SshConfigRead
 import dev.tasty.android.core.SshConfigWritten
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshHostBlock
+import dev.tasty.android.core.SshUserBlock
 import dev.tasty.android.core.sshConfigAddHost
 import dev.tasty.android.core.sshConfigHosts
 import dev.tasty.android.core.sshConfigRead
 import dev.tasty.android.core.sshConfigReplace
 import dev.tasty.android.core.sshConfigSetUser
+import dev.tasty.android.core.sshConfigUserBlock
 import dev.tasty.android.core.sshConfigWrite
 import dev.tasty.android.core.sshFolderPrepare
 import dev.tasty.android.core.sshPublicKeyRead
@@ -166,5 +168,11 @@ class SshFolder(
          * order, each once: the hosts a profile can be made for.
          */
         fun hosts(text: ByteArray): List<String> = sshConfigHosts(text)
+
+        /** The `Host` block of exactly [alias] in [text], as [setUser] sees it. */
+        fun userBlock(
+            text: ByteArray,
+            alias: String,
+        ): SshUserBlock = sshConfigUserBlock(text, alias)
     }
 }

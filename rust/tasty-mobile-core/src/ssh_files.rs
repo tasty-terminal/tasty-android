@@ -437,6 +437,30 @@ pub fn ssh_config_hosts(text: Vec<u8>) -> Vec<String> {
     ssh_config_text::host_aliases(&String::from_utf8_lossy(&text))
 }
 
+/// The `Host` block of an alias in a config, as [`ssh_config_set_user`] sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SshUserBlock {
+    /// No `Host` line whose only pattern is the alias.
+    Missing,
+    /// More than one such line: [`ssh_config_set_user`] refuses.
+    Several,
+    /// One such block without a `User` line: [`ssh_config_set_user`] can put one in.
+    WithoutUser,
+    /// One such block with a `User` line.
+    WithUser,
+}
+
+/// The `Host` block of exactly `alias` in `text`. Bytes that are not UTF-8 are read as U+FFFD.
+#[uniffi::export]
+pub fn ssh_config_user_block(text: Vec<u8>, alias: String) -> SshUserBlock {
+    match ssh_config_text::user_block(&String::from_utf8_lossy(&text), &alias) {
+        ssh_config_text::UserBlock::Missing => SshUserBlock::Missing,
+        ssh_config_text::UserBlock::Several => SshUserBlock::Several,
+        ssh_config_text::UserBlock::WithoutUser => SshUserBlock::WithoutUser,
+        ssh_config_text::UserBlock::WithUser => SshUserBlock::WithUser,
+    }
+}
+
 fn config_text(bytes: &[u8]) -> Result<&str, SshFileError> {
     std::str::from_utf8(bytes).map_err(|_| SshFileError::InvalidContent {
         reason: "the config is not UTF-8 text".to_owned(),
