@@ -3,6 +3,7 @@ package dev.tasty.android.net
 /**
  * What the live tests write to the log and to failure messages: kinds, counts and states, never a
  * value the run gave (the server's address, the user) or text the server sent (messages, paths).
+ * A log line is the test's own label and fields, each a name and a value the run produced.
  */
 internal object LiveText {
     /**
@@ -16,6 +17,15 @@ internal object LiveText {
         val userSet: Boolean,
     )
 
+    /** The fields of [check], for its log line. */
+    fun fields(check: Check): List<Pair<String, Any?>> =
+        listOf(
+            "addrGiven" to check.addrGiven,
+            "thread" to check.thread,
+            "looper" to check.looper,
+            "userSet" to check.userSet,
+        )
+
     /** The record of a check of [host] at [addr]; neither is kept. */
     @Suppress("UNUSED_PARAMETER")
     fun check(
@@ -26,23 +36,50 @@ internal object LiveText {
         userSet: Boolean,
     ): Check = Check(addr != null, thread, looper, userSet)
 
+    /** The line of [label] and [fields]: the label, then each field as name=value. */
+    fun line(
+        label: String,
+        fields: List<Pair<String, Any?>>,
+    ): String = (listOf(label) + fields.map { (name, value) -> "$name=$value" }).joinToString(" ")
+
     /**
-     * [text] as it is, once it carries none of [values] (the run's host and user, and what the
-     * caller got from the server); else a failure that names none of them.
+     * The line of [label] and [fields], once it may be written; else a failure that names none
+     * of the values. No field's value may carry the run's host or user ([run]) or what the test
+     * got from the server ([sent]) as whole words. The label and the field names are the test's
+     * own words and are not looked at for those, so a value named like one of them ("user",
+     * "home", a letter) is no leak there.
      */
     fun clean(
-        text: String,
-        values: List<String?>,
+        label: String,
+        fields: List<Pair<String, Any?>>,
+        run: List<String?>,
+        sent: Collection<String> = emptyList(),
     ): String {
-        check(values.none { !it.isNullOrEmpty() && text.contains(it) }) { "the log text carries a value of the run" }
-        return text
+        val line = line(label, fields)
+        val inFields = fields.any { (_, value) -> (run + sent).any { carries(value.toString(), it) } }
+        check(!inFields) { "the log text carries a value of the run" }
+        return line
     }
 
-    /** A listing of the server's home: the home's length and the count of entries, not the path. */
+    /** Whether [text] holds the words of [value] in a row; a value with no word is never found. */
+    fun carries(
+        text: String,
+        value: String?,
+    ): Boolean {
+        val wanted = words(value ?: return false)
+        if (wanted.isEmpty()) return false
+        return words(text).windowed(wanted.size).any { it == wanted }
+    }
+
+    private fun words(text: String): List<String> = text.split(NOT_A_WORD).filter { it.isNotEmpty() }
+
+    private val NOT_A_WORD = Regex("[^A-Za-z0-9]+")
+
+    /** The fields of a listing of the server's home: its length and the count of entries, not the path. */
     fun listing(
         home: String,
         entries: Int,
-    ): String = "home length ${home.length}, $entries entries"
+    ): List<Pair<String, Any?>> = listOf("length" to home.length, "entries" to entries)
 
     /** The result's kind only; an [SftpResult.Ok] can hold a path the server sent. */
     fun kind(result: SftpResult<*>): String =

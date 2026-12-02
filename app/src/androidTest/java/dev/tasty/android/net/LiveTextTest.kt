@@ -35,9 +35,9 @@ class LiveTextTest {
 
     @Test
     fun aListingOfTheHomeCarriesNoPath() {
-        val text = LiveText.listing("/home/$mark", 3)
+        val text = LiveText.line("home", LiveText.listing("/home/$mark", 3))
         assertFalse(text.contains(mark))
-        assertTrue(text.contains("3 entries"))
+        assertEquals("home length=${"/home/$mark".length} entries=3", text)
     }
 
     @Test
@@ -58,9 +58,40 @@ class LiveTextTest {
 
     @Test
     fun aTextWithAValueOfTheRunIsRefused() {
-        assertEquals("home length 4", LiveText.clean("home length 4", listOf(mark, null, "")))
-        val refused = runCatching { LiveText.clean("home /$mark", listOf("host", mark)) }.exceptionOrNull()
+        assertEquals("home length=4", LiveText.clean("home", listOf("length" to 4), listOf(mark, null, "")))
+        val refused =
+            runCatching { LiveText.clean("home", listOf("path" to "/$mark"), listOf("host", mark)) }.exceptionOrNull()
         assertTrue(refused is IllegalStateException)
         assertFalse(refused?.message.orEmpty().contains(mark))
+    }
+
+    @Test
+    fun aValueNamedLikeTheTestsOwnWordsIsNoLeak() {
+        val check = LiveText.fields(LiveText.check("192.168.0.12", null, "Thread-9", looper = false, userSet = false))
+        // Users named like the label, a field name or a value's part, and a one-letter user.
+        for (user in listOf("user", "home", "check", "thread", "a", "e")) {
+            val run = listOf("192.168.0.12", user)
+            LiveText.clean("check", check, run)
+            LiveText.clean("home", LiveText.listing("/srv/$mark", 1), run)
+            LiveText.clean(
+                "session list after the close",
+                listOf(
+                    "closed" to true,
+                    "list" to listOf("1 CLOSED Released"),
+                ),
+                run,
+            )
+        }
+    }
+
+    @Test
+    fun aValueOfTheRunInAFieldIsRefusedAsWholeWords() {
+        val run = listOf("192.168.0.12", "user")
+        for (value in listOf("/home/user/x", "user@192.168.0.12", "addr 192.168.0.12:22")) {
+            val refused = runCatching { LiveText.clean("line", listOf("value" to value), run) }.exceptionOrNull()
+            assertTrue(value, refused is IllegalStateException)
+        }
+        // Part of a word, or another address, is not the value.
+        LiveText.clean("line", listOf("value" to "username", "addr" to "192.168.0.120"), run)
     }
 }
