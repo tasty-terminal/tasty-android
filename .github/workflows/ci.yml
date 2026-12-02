@@ -29,6 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Android Lint (below) catches a key missing from or extra in a language folder, but passes
+      # when a whole language folder is gone. This checks the folders and their keys.
+      - name: Translation folders and keys
+        run: python3 scripts/check-translations.py
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
