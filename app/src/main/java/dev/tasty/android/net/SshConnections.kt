@@ -1054,8 +1054,9 @@ class SshConnections internal constructor(
     }
 
     /**
-     * Marks [id] as changing (no attempt of it is taken or handed over), stops its attempts,
-     * closes its handles when [removing], runs [save], and takes the mark away whatever happens.
+     * Marks [id] as changing (no attempt of it is taken or handed over), stops its attempts but
+     * those a cleanup concerns, closes its handles when [removing], runs [save], and takes the
+     * mark away whatever happens.
      */
     private fun change(
         id: String,
@@ -1067,10 +1068,10 @@ class SshConnections internal constructor(
         val closing =
             lock.withLock {
                 changing[id] = (changing[id] ?: 0) + 1
+                // An attempt the cleanup concerns is left to it: it ends for the background, after
+                // the broker and the gate, and the mark keeps it from being handed over meanwhile.
                 for (entry in attempts.toList()) {
-                    if (entry.profileId ==
-                        id
-                    ) {
+                    if (entry.profileId == id && !claimedByCleanupLocked(entry)) {
                         cancelLocked(entry, StopReason.ProfileChanged)
                     }
                 }

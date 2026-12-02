@@ -1976,6 +1976,22 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun aProfileChangeAfterTheCleanupBeganLeavesItsAttemptToTheCleanup() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val running = run(connections.openSftp(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        connections.beginCleanup()
+        // The profile changes after the cleanup began and before it stops the attempts.
+        connections.renameProfile(Store(ProfileSave.Published), "p1", "box-2")
+        assertEquals(0, backend.tokens[0].cancels.get())
+        connections.cancelAll(StopReason.Background)
+        release.countDown()
+        assertEquals(StopReason.Background, running.result().stop())
+    }
+
+    @Test
     fun aHandOverCheckThatThrowsFreesTheOpenedHandle() {
         // The read of the stamp before the library's open works; the one before the hand-over throws.
         backend.onCurrentStamp = {
