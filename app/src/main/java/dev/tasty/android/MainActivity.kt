@@ -30,8 +30,11 @@ import dev.tasty.android.workspace.WorkspaceScreen
  * only the waits of that generation, and a late one only updates the permission state.
  */
 class MainActivity : ComponentActivity() {
-    private val questions = SshQuestionHost()
-    private val passphrases = KeyPassphraseHost()
+    /** The question screen; tests read it. */
+    internal val questions = SshQuestionHost()
+
+    /** The passphrase screen; tests read it. */
+    internal val passphrases = KeyPassphraseHost()
 
     // The generation of the request on screen, or NO_REQUEST.
     private var requested = NO_REQUEST

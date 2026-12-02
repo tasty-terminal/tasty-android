@@ -292,6 +292,9 @@ class SshPromptBroker internal constructor(
     /** The question the screen shows or is about to show; for tests. */
     internal val shownQuestion: SshQuestion? get() = lock.withLock { shown?.handle?.question }
 
+    /** The attached screen, or null; for tests. */
+    internal val attachedScreen: SshQuestionScreen? get() = lock.withLock { screen }
+
     /** The number of questions waiting in line behind the shown one; for tests. */
     internal val questionsInLine: Int get() = lock.withLock { queue.size }
 
