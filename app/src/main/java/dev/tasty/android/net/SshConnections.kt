@@ -437,7 +437,7 @@ class SshConnections internal constructor(
          */
         fun cancel() =
             lock.withLock {
-                if (!entry.held && !foreground) return@withLock
+                if (claimedByCleanupLocked(entry)) return@withLock
                 cancelLocked(entry, StopReason.UserCancel)
             }
 
@@ -1095,6 +1095,12 @@ class SshConnections internal constructor(
             }
         }
     }
+
+    /**
+     * Whether a cleanup that began concerns [entry]: one is under way (the side is not the
+     * foreground) and the attempt was not held during it. The cleanup stops such an attempt.
+     */
+    private fun claimedByCleanupLocked(entry: Entry): Boolean = !entry.held && !foreground
 
     /** Whether the profile [id] is being changed; for tests. */
     internal fun isChanging(id: String): Boolean = lock.withLock { id in changing }
