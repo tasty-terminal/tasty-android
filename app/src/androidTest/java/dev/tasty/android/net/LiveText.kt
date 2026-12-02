@@ -47,7 +47,8 @@ internal object LiveText {
      * of the values. No field's value may carry the run's host or user ([run]) or what the test
      * got from the server ([sent]) as whole words. The label and the field names are the test's
      * own words and are not looked at for those, so a value named like one of them ("user",
-     * "home", a letter) is no leak there.
+     * "home", a letter) is no leak there; but no part of the line may hold a value the server
+     * sent of [WHOLE_LINE] characters or more, such as a path.
      */
     fun clean(
         label: String,
@@ -57,9 +58,13 @@ internal object LiveText {
     ): String {
         val line = line(label, fields)
         val inFields = fields.any { (_, value) -> (run + sent).any { carries(value.toString(), it) } }
-        check(!inFields) { "the log text carries a value of the run" }
+        val inLine = sent.any { it.length >= WHOLE_LINE && line.contains(it) }
+        check(!inFields && !inLine) { "the log text carries a value of the run" }
         return line
     }
+
+    /** The length from which a value the server sent is looked for in the whole line. */
+    const val WHOLE_LINE = 8
 
     /** Whether [text] holds the words of [value] in a row; a value with no word is never found. */
     fun carries(

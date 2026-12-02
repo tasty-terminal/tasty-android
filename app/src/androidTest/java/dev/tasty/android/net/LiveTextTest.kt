@@ -94,4 +94,27 @@ class LiveTextTest {
         // Part of a word, or another address, is not the value.
         LiveText.clean("line", listOf("value" to "username", "addr" to "192.168.0.120"), run)
     }
+
+    @Test
+    fun aValueTheServerSentIsRefusedAnywhereInTheLine() {
+        val home = "/srv/$mark/home"
+        // Written into the label by the caller, not given as a field.
+        val inLabel =
+            runCatching {
+                LiveText.clean(
+                    "home $home",
+                    emptyList(),
+                    emptyList(),
+                    listOf(home),
+                )
+            }.exceptionOrNull()
+        assertTrue(inLabel is IllegalStateException)
+        val inField =
+            runCatching {
+                LiveText.clean("home", listOf("path" to home), emptyList(), listOf(home))
+            }.exceptionOrNull()
+        assertTrue(inField is IllegalStateException)
+        // A short value the server sent is looked for as whole words of the fields only.
+        LiveText.clean("home", LiveText.listing(home, 1), emptyList(), listOf("a", "home"))
+    }
 }

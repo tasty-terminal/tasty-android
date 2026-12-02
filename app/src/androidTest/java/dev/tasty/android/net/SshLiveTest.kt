@@ -331,6 +331,7 @@ class SshLiveTest {
                 val home = (handle.canonicalize(".") as SftpResult.Ok).value
                 sent += home
                 val entries = (handle.list(".") as SftpResult.Ok).value
+                sent += entries.map { it.name }
                 say("home", *LiveText.listing(home, entries.size).toTypedArray())
                 assertTrue(home.isNotEmpty())
                 val sessions = rig.events.sessions
