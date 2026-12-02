@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
+import uniffi.tasty_net.SshPrompt
 import uniffi.tasty_net.SshSetup
 import uniffi.tasty_net.TastyNet
 import uniffi.tasty_net.TastyNetConfig
@@ -54,8 +55,9 @@ class NetworkEntry private constructor(
          * Opens an entry over [keyDir], with the SSH home [SSH_HOME_DIR_NAME] and the SSH folder
          * [SshFolder.DIR_NAME] in the same parent folder, [prompts] answering the questions of SSH
          * connections and [localNetworkCheck] the library's local network check (with none, the
-         * library connects without asking; the defaults are for tests' own entries). The broker's
-         * wait for an answer is taken from the library's settings. It blocks on file I/O, so it
+         * library connects without asking; the defaults are for tests' own entries). The library
+         * asks [prompt], which is [prompts] unless a test puts a recorder in front of it. The
+         * broker's wait for an answer is taken from the library's settings. It blocks on file I/O, so it
          * must not run on the UI thread.
          *
          * @throws SetupFailure when the device key cannot be made or read, and
@@ -67,6 +69,7 @@ class NetworkEntry private constructor(
             keyDir: File,
             prompts: SshPromptBroker = SshPromptBroker(),
             localNetworkCheck: LocalNetworkCheck? = null,
+            prompt: SshPrompt = prompts,
         ): NetworkEntry {
             val parent = keyDir.absoluteFile.parentFile ?: keyDir.absoluteFile
             val sshHome = File(parent, SSH_HOME_DIR_NAME)
@@ -77,7 +80,7 @@ class NetworkEntry private constructor(
                     config(keyDir),
                     sshSetup(sshHome, sshFolder),
                     store,
-                    prompts,
+                    prompt,
                     localNetworkCheck,
                 )
             prompts.useSettings(net.settings())
