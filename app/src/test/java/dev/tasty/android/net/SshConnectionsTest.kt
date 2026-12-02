@@ -1,5 +1,6 @@
 package dev.tasty.android.net
 
+import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import org.junit.After
@@ -364,8 +365,8 @@ class SshConnectionsTest {
         SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM, timer)
 
     init {
-        backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), SshProfiles.NO_DISCOVERY)
-        backend.profiles["p2"] = SshProfile("p2", "other", emptyList(), SshProfiles.NO_DISCOVERY)
+        backend.profiles["p1"] = SshProfile("p1", "box", emptyList(), ProfileShell.AUTO, SshProfiles.NO_DISCOVERY)
+        backend.profiles["p2"] = SshProfile("p2", "other", emptyList(), ProfileShell.AUTO, SshProfiles.NO_DISCOVERY)
         connections.admit()
     }
 

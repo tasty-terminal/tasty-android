@@ -7,6 +7,11 @@
 //!   keyed by the profile (the trusted device ID of a remote Tasty, for one) stay with it;
 //! - `alias`: the Host alias of the profile in `ssh/config`;
 //! - `keys`: the names of the wrapped keys to hand the SSH library as the keys of this target;
+//! - `shell`: the shell the remote host runs commands in (`posix`, `powershell` or `cmd`), or
+//!   `auto` to find it out. `auto` is the default and is not written, so a file whose profiles
+//!   all leave the shell to the app reads in an app from before this value. An app from before
+//!   it reports a file with a chosen shell as unreadable (unknown key) and leaves it as it is;
+//!   the format version stays 1, since no released app reads this file;
 //! - `discovery`: how to find the port of the remote Tasty, in the shape of the SSH library's
 //!   port discovery settings (`PortDiscoveryConfig` of tasty-network v0.1.0). Each value is
 //!   optional; a missing one means the Tasty default. `port_file` (the file name inside
@@ -130,6 +135,29 @@ pub fn tasty_discovery_resolved(discovery: TastyDiscovery) -> ResolvedDiscovery 
     discovery.resolved()
 }
 
+/// The shell the remote host of a profile runs commands in, as the user gave it.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum ProfileShell {
+    /// Not given: the app finds the shell out each time it needs it and keeps no result here.
+    #[default]
+    Auto,
+    /// A POSIX shell (`sh`, `bash`, `zsh` and the like).
+    Posix,
+    /// Windows PowerShell or PowerShell 7.
+    PowerShell,
+    /// The Windows command prompt.
+    Cmd,
+}
+
+impl ProfileShell {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
 /// The app's values of one SSH profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 #[serde(deny_unknown_fields)]
@@ -142,6 +170,9 @@ pub struct SshProfile {
     /// The names of the wrapped keys for this target, in order, without repeats.
     #[serde(rename = "keys", default, skip_serializing_if = "Vec::is_empty")]
     pub key_names: Vec<String>,
+    /// The shell of the remote host; [`ProfileShell::Auto`], the default, is not written.
+    #[serde(default, skip_serializing_if = "ProfileShell::is_auto")]
+    pub shell: ProfileShell,
     /// How to find the port of the remote Tasty.
     #[serde(default, skip_serializing_if = "TastyDiscovery::is_empty")]
     pub discovery: TastyDiscovery,
@@ -548,6 +579,7 @@ mod tests {
             id: id.to_owned(),
             alias: alias.to_owned(),
             key_names: Vec::new(),
+            shell: ProfileShell::Auto,
             discovery: TastyDiscovery::default(),
         }
     }
@@ -561,6 +593,7 @@ mod tests {
                 id: ID_A.into(),
                 alias: "work".into(),
                 key_names: vec!["phone".into(), "old-key".into()],
+                shell: ProfileShell::PowerShell,
                 discovery: TastyDiscovery {
                     remote_program: Some("/opt/tasty/bin/tasty".into()),
                     remote_args: Some(vec!["port".into(), String::new()]),
@@ -591,7 +624,8 @@ mod tests {
              [[profile]]\n\
              id = \"{ID_A}\"\n\
              alias = \"work\"\n\
-             keys = [\"phone\", \"old-key\"]\n\n\
+             keys = [\"phone\", \"old-key\"]\n\
+             shell = \"powershell\"\n\n\
              [profile.discovery]\n\
              remote_program = \"/opt/tasty/bin/tasty\"\n\
              remote_args = [\"port\", \"\"]\n\
@@ -609,6 +643,53 @@ mod tests {
         // Saving none leaves a file with the version only.
         ssh_profiles_save(dir.dir_string(), Vec::new()).expect("save none");
         assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_auto_shell_is_not_written() {
+        let dir = TempDir::new("auto-shell");
+        ssh_profiles_save(dir.dir_string(), vec![profile(ID_A, "a")]).expect("save");
+        let text = std::fs::read_to_string(dir.file()).expect("read");
+        assert!(!text.contains("shell"), "{text}");
+        // A file from before the value reads with the default.
+        let old = format!("{HEADER}version = 1\n\n[[profile]]\nid = \"{ID_A}\"\nalias = \"a\"\n");
+        std::fs::write(dir.file(), old).expect("write");
+        let loaded = ssh_profiles_load(dir.dir_string()).expect("load");
+        assert_eq!(loaded[0].shell, ProfileShell::Auto);
+    }
+
+    #[test]
+    fn each_chosen_shell_round_trips_and_an_unknown_one_is_a_bad_file() {
+        let dir = TempDir::new("shells");
+        for (shell, word) in [
+            (ProfileShell::Posix, "posix"),
+            (ProfileShell::PowerShell, "powershell"),
+            (ProfileShell::Cmd, "cmd"),
+        ] {
+            let mut chosen = profile(ID_A, "a");
+            chosen.shell = shell;
+            ssh_profiles_save(dir.dir_string(), vec![chosen.clone()]).expect("save");
+            let text = std::fs::read_to_string(dir.file()).expect("read");
+            assert!(text.contains(&format!("shell = \"{word}\"\n")), "{text}");
+            assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(vec![chosen]));
+        }
+        for word in ["auto", "fish", "PowerShell"] {
+            let text = format!(
+                "{HEADER}version = 1\n\n[[profile]]\nid = \"{ID_A}\"\nalias = \"a\"\n\
+                 shell = \"{word}\"\n"
+            );
+            std::fs::write(dir.file(), &text).expect("write");
+            let loaded = ssh_profiles_load(dir.dir_string());
+            if word == "auto" {
+                // Written by hand, the default still reads.
+                assert_eq!(loaded.expect("load")[0].shell, ProfileShell::Auto);
+            } else {
+                assert!(
+                    matches!(loaded, Err(SshProfileError::BadFile { .. })),
+                    "{word}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@ package dev.tasty.android.net
 import android.content.Context
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.FileChange
+import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
@@ -15,7 +16,8 @@ import java.io.File
  * The app's own values of the SSH profiles, in `profiles.toml` in [dir]. A profile is one Host of
  * the app's `ssh/config` (see [SshFolder]); this file holds what OpenSSH config has no place for:
  * the profile's lasting ID, its Host alias, the names of the [KeyVault] keys to use for that
- * target, and how to find the port of the remote Tasty ([TastyDiscovery], every value optional).
+ * target, the shell of the remote host ([ProfileShell], [ProfileShell.AUTO] when not given), and
+ * how to find the port of the remote Tasty ([TastyDiscovery], every value optional).
  *
  * The ID is given once by [add] and kept by [rename], so records keyed by the profile stay with
  * it when the alias changes. Each change reads the file, changes it and writes it whole, under
@@ -61,7 +63,8 @@ class SshProfiles internal constructor(
         alias: String,
         keyNames: List<String> = emptyList(),
         discovery: TastyDiscovery = NO_DISCOVERY,
-    ): SshProfile = addProfile(alias, keyNames, discovery).profile
+        shell: ProfileShell = ProfileShell.AUTO,
+    ): SshProfile = addProfile(alias, keyNames, discovery, shell).profile
 
     /**
      * Adds a profile for the Host [alias] with a new ID, and tells whether the folder synced after
@@ -74,9 +77,10 @@ class SshProfiles internal constructor(
         alias: String,
         keyNames: List<String> = emptyList(),
         discovery: TastyDiscovery = NO_DISCOVERY,
+        shell: ProfileShell = ProfileShell.AUTO,
     ): Added =
         synchronized(LOCK) {
-            val profile = SshProfile(sshProfileNewId(), alias, keyNames, discovery)
+            val profile = SshProfile(sshProfileNewId(), alias, keyNames, shell, discovery)
             Added(profile, save(load() + profile))
         }
 
