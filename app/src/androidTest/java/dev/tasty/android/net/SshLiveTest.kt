@@ -436,6 +436,7 @@ class SshLiveTest {
         var restored: Pair<AppEvent, Boolean>? = null
         var holding = false
         var replaced = false
+        var attached: LocalNetworkRequester? = null
         try {
             app.hub.withAppliedSide { side ->
                 try {
@@ -482,12 +483,15 @@ class SshLiveTest {
         } finally {
             try {
                 // Only the test's own requester is taken away: one a screen attached meanwhile stays.
+                // What is attached is read in the same main-thread block, so a screen that attaches
+                // right after it cannot pass for the restore.
                 instrumentation.runOnMainSync {
                     replaced = app.gate.attachedRequester !== requester
                     if (!replaced) {
                         val previous = before
                         if (previous != null) app.gate.attach(previous) else app.gate.detach(requester)
                     }
+                    attached = app.gate.attachedRequester
                 }
             } finally {
                 done.countDown()
@@ -496,7 +500,6 @@ class SshLiveTest {
         }
         // Back as found: the test's requester is gone, and the one attached before is back unless a
         // screen attached its own meanwhile, which stays; the gate is on the side the hub applied.
-        val attached = app.gate.attachedRequester
         assertTrue(attached !== requester)
         if (!replaced) assertTrue(attached === before)
         val (side, inBackground) = checkNotNull(restored)
