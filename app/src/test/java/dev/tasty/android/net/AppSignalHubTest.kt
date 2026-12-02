@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
+import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -106,7 +107,14 @@ class AppSignalHubTest {
             log += "signalsMissing $missing"
         }
 
+        /** Runs once, when the hub next tells the owners, before the notice goes out. */
+        @Volatile var beforeTelling: (() -> Unit)? = null
+
         override fun notifyOwners(notice: SshNotice) {
+            beforeTelling?.let {
+                beforeTelling = null
+                it()
+            }
             log += "notify $notice"
         }
 
@@ -186,7 +194,8 @@ class AppSignalHubTest {
         }
     }
 
-    private val log = mutableListOf<String>()
+    // Written from a second thread too, in the tests of a loss while the hub tells the owners.
+    private val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val source = Source()
     private val connections = Connections(log)
     private val scheduler = Scheduler()
@@ -749,6 +758,52 @@ class AppSignalHubTest {
         val taken = log.indexOf("signalsMissing false")
         assertEquals(log.toString(), 1, log.count { it == "notify CanReopen(reason=Foreground)" })
         assertTrue(log.toString(), taken in 0 until log.indexOf("notify CanReopen(reason=Foreground)"))
+    }
+
+    /**
+     * When the hub next tells the owners, another thread loses the apply of a switch to the
+     * background (both handovers refused), and the notice waits up to a second for it.
+     */
+    private fun loseAnApplyWhileTelling(): Thread {
+        val losing =
+            Thread {
+                scheduler.refuse = 2
+                source.switchTo(foreground = false)
+            }
+        connections.beforeTelling = {
+            losing.start()
+            losing.join(1000)
+        }
+        return losing
+    }
+
+    /** The foreground was told once, before the loss stopped taking attempts again. */
+    private fun assertToldBeforeTheLoss(losing: Thread) {
+        losing.join(10_000)
+        assertFalse(losing.isAlive)
+        val told = log.indexOf("notify CanReopen(reason=Foreground)")
+        assertEquals(log.toString(), 1, log.count { it == "notify CanReopen(reason=Foreground)" })
+        assertTrue(log.toString(), told in 0 until log.lastIndexOf("signalsMissing true"))
+    }
+
+    @Test
+    fun anApplyLostWhileTheStartTellsTheHeldForegroundComesAfterTheNotice() {
+        source.network(1, send = false)
+        val losing = loseAnApplyWhileTelling()
+        assertTrue(hub.start())
+        scheduler.runReady()
+        assertToldBeforeTheLoss(losing)
+    }
+
+    @Test
+    fun anApplyLostWhileTheForegroundIsToldComesAfterTheNotice() {
+        started()
+        source.switchTo(foreground = false)
+        scheduler.runReady()
+        val losing = loseAnApplyWhileTelling()
+        source.switchTo(foreground = true)
+        scheduler.runReady()
+        assertToldBeforeTheLoss(losing)
     }
 
     @Test

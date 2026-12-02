@@ -96,7 +96,9 @@ class AppSignalHub internal constructor(
     @Volatile private var applyLost = false
 
     // Held while the attempts are taken again or stopped for a lost apply, so neither comes between
-    // the other's check and its change.
+    // the other's check and its change, and while the foreground is told: a loss then stops taking
+    // attempts after the notice went out, never between the check and the notice. An owner returns
+    // soon from a notice (SshOwner), so a start or a loss waits little for it.
     private val takeLock = Any()
 
     // The number of the latest start, under takeLock: only that start's last task takes attempts.
@@ -167,8 +169,8 @@ class AppSignalHub internal constructor(
                     if (applyLost || number != startNumber) return@execute
                     connections.signalsMissing(false)
                     signalsRun = true
+                    tellHeldForeground()
                 }
-                tellHeldForeground()
             }
             // Only now: a start whose tasks could not be handed to the hub's thread is tried again.
             started = true
@@ -250,14 +252,16 @@ class AppSignalHub internal constructor(
         connections.admit()
         // Told only once attempts are taken: an owner that opens on the notice is not refused for
         // the missing signals, and hears the notice once.
-        if (signalsRun) {
-            connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
-        } else {
-            foregroundHeld = true
+        synchronized(takeLock) {
+            if (signalsRun) {
+                connections.notifyOwners(SshNotice.CanReopen(ReopenReason.Foreground))
+            } else {
+                foregroundHeld = true
+            }
         }
     }
 
-    /** After a start succeeded: a foreground applied while no attempt was taken is told now. */
+    /** After a start succeeded, under takeLock: a foreground applied while no attempt was taken is told now. */
     private fun tellHeldForeground() {
         if (!foregroundHeld) return
         foregroundHeld = false
