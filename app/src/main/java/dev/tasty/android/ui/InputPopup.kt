@@ -46,7 +46,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
@@ -111,13 +113,20 @@ fun InputPopup(
     }
 }
 
+/**
+ * The one-line field of the Android popups. [visualTransformation] and [keyboardType] let a popup
+ * hide what is typed; [imeAction] other than Done moves on to the next field.
+ */
 @Composable
-private fun PopupField(
+internal fun PopupField(
     value: TextFieldValue,
     placeholder: String,
     focus: FocusRequester,
     onChange: (TextFieldValue) -> Unit,
     onDone: () -> Unit,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Done,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -130,7 +139,8 @@ private fun PopupField(
             interactionSource = interaction,
             textStyle = TextStyle(color = T.inputFg, fontSize = T.androidPopupFontSize),
             cursorBrush = SolidColor(T.textPrimary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            visualTransformation = visualTransformation,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
             decorationBox = { field ->
@@ -159,7 +169,7 @@ private fun PopupField(
 
 /** A button in the popup's action row. The primary one is filled; a disabled one stays in place. */
 @Composable
-private fun PopupButton(
+internal fun PopupButton(
     label: String,
     primary: Boolean,
     enabled: Boolean,
