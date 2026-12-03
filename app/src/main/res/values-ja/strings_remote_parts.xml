@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words the shared parts of the remote pages draw themselves. -->
+  <string name="page_back">戻る</string>
+  <string name="page_more">その他</string>
+  <plurals name="text_show_all">
+    <item quantity="other">すべて表示 (%1$d 行)</item>
+  </plurals>
+  <string name="text_show_less">折りたたむ</string>
+  <string name="btn_dismiss">閉じる</string>
+</resources>
