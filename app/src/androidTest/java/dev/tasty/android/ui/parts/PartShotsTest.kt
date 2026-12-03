@@ -327,6 +327,66 @@ class PartShotsTest {
     }
 
     @Test
+    fun contentTallerThanItsAreaShowsTheLane() {
+        stage()
+        shot("form-scrolling", height = 300.dp) {
+            PageFrame(
+                "Add host",
+                onBack = {},
+                bar = { FormBar { FrameButton("Add", onClick = {}, primary = true, enabled = false) } },
+            ) {
+                Form {
+                    FormField("Alias", "my host", {}, invalid = true, reason = ALIAS_RULES)
+                    FormField("HostName", "build.example.com", {}, mono = true)
+                    FormField("User", "", {}, placeholder = "git")
+                    FormField("Port", "70000", {}, invalid = true, reason = "Use a number from 1 to 65535", mono = true)
+                }
+            }
+        }
+        shot("feedback-replace-scrolling", height = 240.dp) {
+            PageFrame("Explorer", onBack = {}, sub = "/home/dev", subIsPath = true) {
+                Replace(
+                    "SSH ended before SFTP started",
+                    body = "Exit status: 255",
+                    detail = { RemoteText("Sent by the remote", STDERR) },
+                    actions = { FrameButton("Reconnect", onClick = {}, primary = true, block = true) },
+                )
+            }
+        }
+        shot("progress-block-scrolling", height = 160.dp) {
+            ProgressBlock(
+                "Connecting to build-box",
+                body = "Waiting for the host to answer.",
+                actions = { FrameButton("Cancel", onClick = {}, block = true) },
+            )
+        }
+        val long = (1..40).joinToString("\n") { if (it % 4 == 1) "Host runner-$it" else "    User ci-$it" }
+        shot("editor-scrolling", height = 300.dp) {
+            var value by remember { mutableStateOf(TextFieldValue(long)) }
+            PageFrame("SSH config", onBack = {}, actions = listOf(TitleAction(TastyIcons.check, "Save") {})) {
+                Editor(value, { value = it })
+            }
+        }
+    }
+
+    /** In a place without a height of its own, such as a list that scrolls, these parts do not scroll. */
+    @Test
+    fun partsThatScrollCanStandInsideAListThatScrolls() {
+        stage()
+        shot("blocks-inside-a-list", height = 300.dp) {
+            RowList {
+                item { Replace("No hosts", tone = FeedbackTone.Empty, glyph = TastyIcons.remote) }
+                item { Form { FormField("User", "", {}, placeholder = "git") } }
+                item {
+                    var value by remember { mutableStateOf(TextFieldValue("Host nas\n    User admin")) }
+                    Editor(value, { value = it })
+                }
+            }
+        }
+        rule.onNodeWithText("No hosts").assertExists()
+    }
+
+    @Test
     fun feedback() {
         stage()
         val add = TitleAction(TastyIcons.plus, "Add host") {}

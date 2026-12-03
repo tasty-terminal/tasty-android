@@ -37,6 +37,19 @@ internal data class LanePlace(
             val shown = visible.coerceAtLeast(1)
             return LanePlace(shown.toFloat() / total, (first.toFloat() / (total - shown)).coerceIn(0f, 1f))
         }
+
+        /**
+         * The place of content scrolled [value] pixels of the [most] it can be, in an area [viewport]
+         * pixels tall. Content with nothing out of view is all in view, at its start.
+         */
+        fun ofScroll(
+            value: Int,
+            most: Int,
+            viewport: Int,
+        ): LanePlace {
+            if (most <= 0 || viewport <= 0) return LanePlace(1f, 0f)
+            return LanePlace(viewport.toFloat() / (viewport + most), (value.toFloat() / most).coerceIn(0f, 1f))
+        }
     }
 }
 

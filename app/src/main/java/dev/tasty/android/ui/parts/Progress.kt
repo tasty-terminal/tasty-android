@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -21,8 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -37,7 +34,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import dev.tasty.android.ui.TastyTokens as T
 
 /** Where the filled part of a progress bar lies, each as a share of the bar's length. */
@@ -179,21 +175,20 @@ fun ProgressBlock(
 
 /**
  * A block in the middle of the area it fills, as wide as a popup at most, its parts centred in a
- * column. The area scrolls when the block is taller than it.
+ * column. When the block is taller than the area it scrolls there and the page's scroll lane
+ * stands at its end. In a place without a height of its own it is as tall as the block and does
+ * not scroll.
  */
 @Composable
 internal fun CenteredBlock(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        // An area without a height of its own, such as a scrolling one, is as tall as the block.
-        val least = if (constraints.hasBoundedHeight) maxHeight else 0.dp
+    PageScroll(modifier.fillMaxSize()) { area ->
         Box(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = least)
+                .heightIn(min = area)
                 .padding(horizontal = T.androidPopupPaddingX, vertical = T.spaceXl),
             contentAlignment = Alignment.Center,
         ) {

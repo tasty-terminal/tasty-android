@@ -28,4 +28,22 @@ class LanePlaceTest {
         assertEquals(0.25f, place.share, 1e-6f)
         assertEquals(1f, place.at, 1e-6f)
     }
+
+    @Test
+    fun contentThatFitsItsAreaIsWholeAtItsStart() {
+        assertEquals(LanePlace(1f, 0f), LanePlace.ofScroll(value = 0, most = 0, viewport = 600))
+        assertEquals(LanePlace(1f, 0f), LanePlace.ofScroll(value = 0, most = 300, viewport = 0))
+    }
+
+    @Test
+    fun theShareOfScrolledContentIsTheAreaOverTheContent() {
+        assertEquals(0.25f, LanePlace.ofScroll(value = 0, most = 1800, viewport = 600).share, 1e-6f)
+    }
+
+    @Test
+    fun thePlaceOfScrolledContentRunsFromTheStartToTheEnd() {
+        assertEquals(0f, LanePlace.ofScroll(value = 0, most = 1800, viewport = 600).at, 1e-6f)
+        assertEquals(0.5f, LanePlace.ofScroll(value = 900, most = 1800, viewport = 600).at, 1e-6f)
+        assertEquals(1f, LanePlace.ofScroll(value = 1800, most = 1800, viewport = 600).at, 1e-6f)
+    }
 }

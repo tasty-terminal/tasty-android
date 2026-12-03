@@ -14,14 +14,12 @@ import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -154,19 +152,22 @@ fun FormField(
 }
 
 /**
- * The fields of a form in a column, with the form's inset. It scrolls when the fields do not fit,
- * as under an open on-screen keyboard.
+ * The fields of a form in a column, with the form's inset. When the fields do not fit, as under an
+ * open on-screen keyboard, the form scrolls in the area it is given and the page's scroll lane
+ * stands at its end. In a place without a height of its own it does not scroll.
  */
 @Composable
 fun Form(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(T.androidPopupPaddingX),
-        verticalArrangement = Arrangement.spacedBy(T.androidPopupPaddingX),
-        content = content,
-    )
+    PageScroll(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(T.androidPopupPaddingX),
+            verticalArrangement = Arrangement.spacedBy(T.androidPopupPaddingX),
+            content = content,
+        )
+    }
 }
 
 /**
