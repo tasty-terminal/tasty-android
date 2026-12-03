@@ -259,7 +259,7 @@ private fun PopupRow(
  * and dimmed at that end; the thumb shows the share in view and the place. Not a target.
  */
 @Composable
-private fun ScrollLane(
+internal fun ScrollLane(
     above: Boolean,
     below: Boolean,
     share: Float,
