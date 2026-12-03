@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -113,12 +112,8 @@ class RemotePopupShotsTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
                 it.setContent {
-                    TastyTheme(darkTheme = true) {
-                        Box {
-                            WorkspaceScreen()
-                            popup()
-                        }
-                    }
+                    // Where the activity puts its own popups.
+                    TastyTheme(darkTheme = true) { WorkspaceScreen { popup() } }
                 }
             }
             shot(name)

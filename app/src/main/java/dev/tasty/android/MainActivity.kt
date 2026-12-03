@@ -7,7 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
 import dev.tasty.android.ui.remote.KeyPassphraseHost
@@ -73,8 +72,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             TastyTheme(darkTheme = true) {
-                Box {
-                    WorkspaceScreen()
+                // Inside the workspace's own area, so the popups end above the keyboard.
+                WorkspaceScreen {
                     SshQuestionPopup(questions)
                     KeyPassphrasePopup(passphrases)
                 }

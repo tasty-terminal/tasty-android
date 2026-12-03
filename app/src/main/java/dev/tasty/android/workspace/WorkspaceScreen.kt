@@ -59,11 +59,15 @@ import dev.tasty.android.ui.TastyTokens
  * Menus open as a [ListPopup] over the whole screen area. That area ends above an open on-screen
  * keyboard, so the keyboard stays open and the popup sits above it. A [Page] such as About covers
  * the workspace, which keeps running under it; going back closes the page.
+ *
+ * [overlay] is drawn over all of it in the same area, so a popup the activity puts there (an SSH
+ * question, for one) also ends above the keyboard and inside the system bars, as the menus do.
  */
 @Composable
 fun WorkspaceScreen(
     modifier: Modifier = Modifier,
     model: WorkspaceViewModel = viewModel(),
+    overlay: @Composable () -> Unit = {},
 ) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val statuses by model.statuses.collectAsStateWithLifecycle()
@@ -125,6 +129,7 @@ fun WorkspaceScreen(
                     Unit
                 }
             }
+            overlay()
         }
     }
 }
