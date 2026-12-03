@@ -35,6 +35,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import dev.tasty.android.ui.TastyTokens as T
@@ -45,6 +49,9 @@ import dev.tasty.android.ui.TastyTokens as T
  * it. A field that is [invalid] draws the same two lines in the refusal color, and its [reason]
  * says why with a glyph, so a refusal is never told by color alone. [mono] draws a value that is
  * not a word, such as a host name.
+ *
+ * To a screen reader the field is named by its [label], and a field that is [invalid] is in error
+ * with its [reason] as the error, so each is read once, with the field.
  */
 @Composable
 fun FormField(
@@ -70,7 +77,12 @@ fun FormField(
     val ring = invalid || focused
     val shape = RoundedCornerShape(T.inputRadius)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(T.spaceXs)) {
-        Text(text = label, style = lineStyle(T.fontSizeCaption, T.textSecondary, T.fontWeightSemibold))
+        // The field itself is named by the label, so the label is not read a second time.
+        Text(
+            text = label,
+            style = lineStyle(T.fontSizeCaption, T.textSecondary, T.fontWeightSemibold),
+            modifier = Modifier.clearAndSetSemantics {},
+        )
         CompositionLocalProvider(
             LocalTextSelectionColors provides TextSelectionColors(T.inputBorderFocus, T.selectionBg),
         ) {
@@ -88,7 +100,11 @@ fun FormField(
                 cursorBrush = SolidColor(T.textPrimary),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = label
+                        if (invalid) error(reason.orEmpty())
+                    },
                 decorationBox = { field ->
                     Box(
                         Modifier
@@ -127,7 +143,12 @@ fun FormField(
             )
         }
         if (reason != null) {
-            Reason(reason, tone = if (invalid) ReasonTone.Error else ReasonTone.Muted)
+            // The reason of a refusal is the field's error, read with the field.
+            Reason(
+                reason,
+                modifier = if (invalid) Modifier.clearAndSetSemantics {} else Modifier,
+                tone = if (invalid) ReasonTone.Error else ReasonTone.Muted,
+            )
         }
     }
 }
