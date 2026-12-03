@@ -83,7 +83,8 @@ fun PathText(
  *
  * A row that is not [enabled] stays in place and is not a target; its [reason] takes the detail
  * line. [detailTone] replaces the detail ink, for a result such as a connection that failed.
- * [rule] starts a group that has no heading, and [selected] marks the one row in effect. Without
+ * [rule] starts a group that has no heading, and [selected] marks the one row in effect. [held]
+ * keeps the pressed ground while something the row opened, such as its list, is open. Without
  * [onClick] the row is read only.
  */
 @Composable
@@ -104,11 +105,12 @@ fun ListRow(
     reason: String? = null,
     rule: Boolean = false,
     selected: Boolean = false,
+    held: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
-    val pressed = isPressed && enabled && onClick != null
+    val pressed = (isPressed || held) && enabled && onClick != null
     val sub = if (!enabled && reason != null) reason else detail
     val subInk =
         when {
