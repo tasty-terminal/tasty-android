@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -80,14 +81,15 @@ class LanguageSetting internal constructor(
         /**
          * A stored value read as a list of language tags; empty when it holds no language. The
          * platform reads text that is no language tag as the tag `und`, which names no language,
-         * so those are left out.
+         * so those are left out. A language named twice is kept once: before Android 13 a locale
+         * list with a repeated language cannot be made.
          */
-        internal fun parseTags(value: String): String {
-            val locales = LocaleList.forLanguageTags(value)
-            return (0 until locales.size())
-                .map { locales[it] }
+        internal fun parseTags(value: String): String =
+            value
+                .split(',')
+                .map { Locale.forLanguageTag(it) }
                 .filter { it.language.isNotEmpty() }
+                .distinct()
                 .joinToString(",") { it.toLanguageTag() }
-        }
     }
 }
