@@ -1,5 +1,6 @@
 package dev.tasty.android
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
+import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.remote.KeyPassphraseHost
 import dev.tasty.android.ui.remote.KeyPassphrasePopup
 import dev.tasty.android.ui.remote.LocalNetworkAsk
@@ -60,6 +62,13 @@ class MainActivity : ComponentActivity() {
         LocalNetworkAsk(this, AndroidLocalNetworkPermission(this)) {
             if (requested == NO_REQUEST) permission.launch(AndroidLocalNetworkPermission.NAME)
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        // From Android 13 on the system applies the app language; a choice kept from an older
+        // Android moves there once. Before that the app puts its own choice over the device's.
+        LanguageSetting.moveToSystemOnce(newBase)
+        super.attachBaseContext(LanguageSetting.localized(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
