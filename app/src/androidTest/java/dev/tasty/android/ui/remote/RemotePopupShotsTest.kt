@@ -131,6 +131,13 @@ class RemotePopupShotsTest {
                         R.string.feedback_local_network_denied,
                         actions = listOf(FeedbackAction.RequestPermission),
                     ),
+                "feedback-local-network-blocked" to
+                    Feedback(
+                        R.string.feedback_local_network_title,
+                        R.string.feedback_local_network_blocked,
+                        args = listOf("build.example.org"),
+                        actions = listOf(FeedbackAction.OpenSettings),
+                    ),
                 "feedback-remote-text" to
                     Feedback(
                         R.string.feedback_connection_title,
