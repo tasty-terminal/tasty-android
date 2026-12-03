@@ -252,6 +252,7 @@ internal class MenuLabels(
     val moveLeft: String,
     val moveRight: String,
     val closeTab: String,
+    val settings: String,
     val about: String,
 ) {
     companion object {
@@ -276,6 +277,7 @@ internal class MenuLabels(
                     moveLeft = res.getString(R.string.tab_move_left),
                     moveRight = res.getString(R.string.tab_move_right),
                     closeTab = res.getString(R.string.tab_close),
+                    settings = res.getString(R.string.menu_settings),
                     about = res.getString(R.string.about),
                 )
             }
@@ -316,7 +318,7 @@ private fun tabMenu(
     )
 }
 
-/** The menu the logo opens: workspaces, then the focused pane's and surface's actions, then About. */
+/** The menu the logo opens: workspaces, then the focused pane's and surface's actions, then Settings and About. */
 private fun tastyMenu(
     context: WorkspaceContext,
     title: String,
@@ -362,6 +364,8 @@ private fun tastyMenu(
     }
     val workspaceId = snapshot.activeWorkspace.toLong()
     items += PopupItem.Action(labels.closeWorkspace, rule = true) { model.closeWorkspace(workspaceId) }
-    items += PopupItem.Action(labels.about, rule = true) { context.openPage(Page.About) }
+    // The last group holds the pages that cover the workspace: Settings, then About.
+    items += PopupItem.Action(labels.settings, rule = true) { context.openPage(Page.Settings) }
+    items += PopupItem.Action(labels.about) { context.openPage(Page.About) }
     return Popup.Menu(title, items)
 }

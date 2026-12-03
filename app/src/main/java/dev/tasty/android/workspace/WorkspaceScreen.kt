@@ -49,6 +49,7 @@ import dev.tasty.android.ui.InputPopup
 import dev.tasty.android.ui.LicensesScreen
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupItem
+import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.TastyTokens
 
 /**
@@ -117,6 +118,10 @@ fun WorkspaceScreen(
                 }
             }
             when (page) {
+                Page.Settings -> {
+                    SettingsScreen(onClose = { page = null })
+                }
+
                 Page.About -> {
                     AboutScreen(onOpenLicenses = { page = Page.Licenses }, onClose = { page = null })
                 }
@@ -136,6 +141,7 @@ fun WorkspaceScreen(
 
 /** A page that covers the workspace, opened from the logo menu. */
 internal enum class Page {
+    Settings,
     About,
 
     /** Opened from About; going back returns to About. */
