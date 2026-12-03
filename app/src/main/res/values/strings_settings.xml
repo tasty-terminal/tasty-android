@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="menu_settings">Settings</string>
+  <string name="settings_title">Settings</string>
+  <string name="settings_general_heading">General</string>
+  <string name="settings_language">Language</string>
+  <string name="settings_language_popup_title">Language</string>
+  <string name="settings_language_system">System default</string>
+  <string name="settings_language_using">Using %1$s</string>
+  <string name="settings_language_missing">%1$s (not found)</string>
   <!-- Not shown. The tag of the language this folder is written in, one of the four app languages.
        It tells which language the screen is in, which the locale list alone does not. -->
   <string name="settings_language_on_screen">en</string>
