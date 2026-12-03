@@ -45,6 +45,13 @@ android {
         compose = true
     }
 
+    // Lists the language folders in a generated locale config, so Android 13 and later show the
+    // app's languages in the system per-app language setting. The default folder is English
+    // (app/src/main/res/resources.properties).
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     lint {
         warningsAsErrors = true
         abortOnError = true
