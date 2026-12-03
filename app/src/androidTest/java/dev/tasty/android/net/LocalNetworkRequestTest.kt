@@ -27,8 +27,8 @@ import java.util.concurrent.TimeUnit
  * own gate in a turn of its own, without a connection: a refusal (the request closed with back),
  * a late result of an earlier request, and a grant. A run from cleared app data names
  * `freshAppData=true`, and the test then fails instead of being skipped when the permission is
- * held or does not apply. It saves a screenshot of the system request under the app's external
- * files (`l2a-shots`).
+ * held or does not apply. It saves a screenshot of the system request in the screenshot folder
+ * under the app's external files ([SHOTS_DIR]).
  */
 @RunWith(AndroidJUnit4::class)
 class LocalNetworkRequestTest {
@@ -50,7 +50,7 @@ class LocalNetworkRequestTest {
     private fun shot(name: String) {
         Thread.sleep(1500)
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
-        val dir = File(checkNotNull(context.getExternalFilesDir(null)), "l2a-shots").apply { mkdirs() }
+        val dir = File(checkNotNull(context.getExternalFilesDir(null)), SHOTS_DIR).apply { mkdirs() }
         File(dir, "api${Build.VERSION.SDK_INT}-$name.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
@@ -112,5 +112,8 @@ class LocalNetworkRequestTest {
 
     private companion object {
         const val TAG = "LocalNetworkRequest"
+
+        /** The screenshot folder under the app's external files, shared with the popup screenshots. */
+        const val SHOTS_DIR = "l2a-shots"
     }
 }

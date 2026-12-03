@@ -154,8 +154,8 @@ class SshQuestionHandle internal constructor(
  * last running attempt ends or the screen goes away, it takes back the questions it holds. A
  * question that comes in late from an earlier attempt while a newer one runs can still be shown.
  *
- * How the app is to use it (no app code opens an SSH connection, attaches a screen or follows the
- * app events yet):
+ * How the app uses it ([SshConnections] runs every open in an attempt, the activity attaches its
+ * question screen while it is started, and [AppSignalHub] hands on the app events):
  * - Every call that opens an SSH connection is to run inside [attempt]. The number of running
  *   attempts goes down once when the call returns or throws, also when its result is thrown away
  *   after a cancel. Each time it reaches zero the generation goes up and every question is taken

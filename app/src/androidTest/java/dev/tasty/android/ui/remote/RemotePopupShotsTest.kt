@@ -27,15 +27,15 @@ import java.io.File
 
 /**
  * Draws each popup of the SSH questions, the key passphrase, the user name and the feedback frame
- * in the activity and saves a screenshot of it under the app's external files (`l2a-shots`), for
- * the draft review. Every value shown is made up here.
+ * in the activity and saves a screenshot of it in the screenshot folder under the app's external
+ * files ([SHOTS_DIR]), for the review of the drafts. Every value shown is made up here.
  */
 @RunWith(AndroidJUnit4::class)
 class RemotePopupShotsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val net = AppNet.of(context)
-    private val dir = File(checkNotNull(context.getExternalFilesDir(null)), "l2a-shots")
+    private val dir = File(checkNotNull(context.getExternalFilesDir(null)), SHOTS_DIR)
 
     private fun shot(name: String) {
         instrumentation.waitForIdleSync()
@@ -171,6 +171,9 @@ class RemotePopupShotsTest {
 
     private companion object {
         const val TAG = "PopupShots"
+
+        /** The screenshot folder under the app's external files. */
+        const val SHOTS_DIR = "l2a-shots"
         const val SETTLE_MS = 700L
     }
 }

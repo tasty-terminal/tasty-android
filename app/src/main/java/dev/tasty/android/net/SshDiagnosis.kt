@@ -6,14 +6,14 @@ import uniffi.tasty_net.SshPurposeInput
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The entry of a host's "check the settings" (T13): the library's reading of the configuration
+ * The entry of a host's "check the settings": the library's reading of the configuration
  * for one purpose, without connecting. It registers the profile first ([SshConnections.prepareTarget]),
  * since the library knows only registered targets:
  * - when that holds, the reading is for the profile's alias ([Result.ForTarget]);
  * - when it fails or stops, the reading has no target ([Result.WithoutTarget]): the settings rows,
  *   the files read and the backend, with the failure next to it; nothing is read per target.
  *
- * SFTP and "no target" readings are L2's; a Git screen hands its exact command in as
+ * The host screens ask for SFTP and "no target" readings; a Git screen hands its exact command in as
  * [SshPurposeInput.Exec] (an example command cannot stand for it: `Match command` can tell them
  * apart). A reading is not cancelled, so a later [run] makes the earlier one's result dropped
  * (null), and so does a registration that changed before the reading came back.

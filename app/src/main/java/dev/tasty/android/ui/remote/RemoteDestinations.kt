@@ -4,9 +4,9 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 
 /**
- * A page the remote page can move to from a host, such as Explorer or Git. Each feature lane makes
- * its own in its own files and adds one line to [RemoteDestinations.all]; the remote page knows
- * only this interface.
+ * A page the remote page can move to from a host, such as Explorer or Git. Each feature makes its
+ * own in its own files and adds one line to [RemoteDestinations.all]; the remote page knows only
+ * this interface.
  */
 interface RemoteDestination {
     /** A fixed name of the destination, used to move to it ("explorer", "git"). */
@@ -54,12 +54,13 @@ data class RemotePlace(
 /** The destinations the remote page offers, in menu order. */
 object RemoteDestinations {
     /**
-     * The registered destinations. Each lane adds its line here and nothing else in this file:
-     * L3a Explorer (`openExplorer(profileId, path?)`), L4 Git (`openGit(profileId, path)`).
+     * The registered destinations; none yet. A feature adds its line here and nothing else in
+     * this file: the remote Explorer (`openExplorer(profileId, path?)`) and the remote Git view
+     * (`openGit(profileId, path)`) are the ones planned.
      */
     val all: List<RemoteDestination> =
         listOf(
-            // L3a: Explorer. L4: Git. One line each.
+            // One line for each feature: Explorer, then Git.
         )
 
     /** The destination [id], or null when none is registered under it. */
