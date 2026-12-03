@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="terminal_exited">シェルが終了しました。タップして新しいシェルを開始してください。</string>
+  <string name="terminal_exited">シェルが終了しました。タップで再開します。</string>
   <string name="terminal_start_failed">シェルを起動できません: %1$s</string>
   <string name="menu_open">Tasty メニュー</string>
   <string name="menu_workspaces">ワークスペース</string>
