@@ -1,0 +1,320 @@
+package dev.tasty.android.ui.parts
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.TastyTokens as T
+
+/** One line of text that never wraps. [kind] picks its face and the end it is cut at. */
+@Composable
+internal fun LineText(
+    text: String,
+    size: TextUnit,
+    color: Color,
+    modifier: Modifier = Modifier,
+    kind: LineKind = LineKind.Plain,
+    weight: FontWeight = FontWeight.Normal,
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = lineStyle(size, color, weight, if (kind == LineKind.Plain) T.fontUi else T.fontMono),
+        maxLines = 1,
+        softWrap = false,
+        overflow = if (kind == LineKind.Path) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
+    )
+}
+
+/** A path on one line in the mono face, cut at its start so its last part stays in view. */
+@Composable
+fun PathText(
+    text: String,
+    size: TextUnit,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    LineText(text, size, color, modifier, LineKind.Path)
+}
+
+/**
+ * The list row of a page: one row unit tall, with a name line and an optional detail line under
+ * it, both inside the unit.
+ *
+ * [lead] is a [RowCheck] before the text and [icon] a leading glyph. [nameEnd] is a mark on the
+ * name line, after the name, for a row whose detail line needs the whole width. [end] holds marks
+ * or a [RowValue] and takes at most half the row; [chevron] says the row opens another page;
+ * [button] is one [RowButton] that reaches the row's end edge. The name gives way to all of them.
+ *
+ * A row that is not [enabled] stays in place and is not a target; its [reason] takes the detail
+ * line. [detailTone] replaces the detail ink, for a result such as a connection that failed.
+ * [rule] starts a group that has no heading, and [selected] marks the one row in effect. Without
+ * [onClick] the row is read only.
+ */
+@Composable
+fun ListRow(
+    name: String,
+    modifier: Modifier = Modifier,
+    lead: (@Composable () -> Unit)? = null,
+    icon: ImageVector? = null,
+    nameKind: LineKind = LineKind.Plain,
+    nameEnd: (@Composable () -> Unit)? = null,
+    detail: String? = null,
+    detailKind: LineKind = LineKind.Plain,
+    detailTone: Color? = null,
+    end: (@Composable RowScope.() -> Unit)? = null,
+    chevron: Boolean = false,
+    button: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    reason: String? = null,
+    rule: Boolean = false,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressed = isPressed && enabled && onClick != null
+    val sub = if (!enabled && reason != null) reason else detail
+    val subInk =
+        when {
+            !enabled -> T.textMuted
+            detailTone != null -> detailTone
+            pressed -> T.textMutedRaised
+            else -> T.textMuted
+        }
+    val glyphInk = if (enabled) T.textSecondary else T.textDisabled
+    val endInset = if (button == null) T.androidPopupPaddingX else 0.dp
+    val target =
+        if (onClick == null) {
+            Modifier
+        } else {
+            Modifier.clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+        }
+    CompositionLocalProvider(LocalRowPressed provides pressed) {
+        BoxWithConstraints(
+            modifier
+                .fillMaxWidth()
+                .height(T.androidPopupRowHeight)
+                .background(if (pressed) T.overlayActive else Color.Transparent)
+                .then(if (rule) Modifier.topRule(T.menuSeparator) else Modifier)
+                .then(target),
+        ) {
+            val inner = maxWidth - T.androidPopupPaddingX * 2
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(T.androidPopupRowHeight)
+                    .padding(start = T.androidPopupPaddingX, end = endInset),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(T.spaceMd),
+            ) {
+                lead?.invoke()
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = glyphInk, modifier = Modifier.size(T.iconSizeMd))
+                }
+                Column(Modifier.weight(1f)) {
+                    val nameInk = if (enabled) T.textPrimary else T.textDisabled
+                    val nameWeight = if (selected) T.fontWeightSemibold else FontWeight.Normal
+                    if (nameEnd == null) {
+                        LineText(name, T.androidPopupFontSize, nameInk, kind = nameKind, weight = nameWeight)
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(T.spaceSm),
+                        ) {
+                            LineText(
+                                name,
+                                T.androidPopupFontSize,
+                                nameInk,
+                                Modifier.weight(1f, fill = false),
+                                nameKind,
+                                nameWeight,
+                            )
+                            nameEnd()
+                        }
+                    }
+                    if (sub != null) {
+                        LineText(sub, T.fontSizeCaption, subInk, kind = if (enabled) detailKind else LineKind.Plain)
+                    }
+                }
+                if (end != null) {
+                    Row(
+                        Modifier.widthIn(max = inner / 2),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(T.spaceXs, Alignment.End),
+                        content = end,
+                    )
+                }
+                if (chevron) {
+                    Icon(
+                        TastyIcons.chevronRight,
+                        contentDescription = null,
+                        tint = glyphInk,
+                        modifier = Modifier.size(T.iconSizeMd),
+                    )
+                }
+                button?.invoke()
+            }
+        }
+    }
+}
+
+/**
+ * A value at the end of a row, such as the shell in effect: one line in secondary ink, cut at its
+ * end when it is longer than the row's end may be. [mono] draws a value that is not a word.
+ */
+@Composable
+fun RowValue(
+    text: String,
+    modifier: Modifier = Modifier,
+    mono: Boolean = false,
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = if (LocalRowPressed.current) T.textSecondaryRaised else T.textSecondary,
+        fontSize = T.fontSizeBody,
+        fontFamily = if (mono) T.fontMono else T.fontUi,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * An icon button at the end of a row, one row unit square. [label] is its content description. A
+ * button whose action is not available stays in place.
+ */
+@Composable
+fun RowButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        modifier
+            .size(T.androidPopupRowHeight)
+            .background(if (pressed && enabled) T.overlayActive else Color.Transparent)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (enabled) T.iconButtonFg else T.textDisabled,
+            modifier = Modifier.size(T.iconSizeMd),
+        )
+    }
+}
+
+/**
+ * The check box that leads a row which picks items. It is drawn only; the row is the target. Off,
+ * it is an empty box whose edge alone says it is a control; on, it is filled with a check.
+ */
+@Composable
+fun RowCheck(
+    on: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(T.radiusSm)
+    val edge =
+        when {
+            !enabled -> T.textDisabled
+            on -> T.accentPrimary
+            else -> T.borderControl
+        }
+    Box(
+        modifier
+            .size(T.iconSizeMd)
+            .background(if (on && enabled) T.accentPrimary else Color.Transparent, shape)
+            .border(T.borderWidth, edge, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on && enabled) {
+            Icon(
+                TastyIcons.check,
+                contentDescription = null,
+                tint = T.textOnAccent,
+                modifier = Modifier.size(T.iconSizeXs),
+            )
+        }
+    }
+}
+
+/**
+ * A group heading on a page: one row unit, its label at the bottom. [rule] draws a rule above it,
+ * for every group but the first.
+ */
+@Composable
+fun GroupHeading(
+    label: String,
+    modifier: Modifier = Modifier,
+    rule: Boolean = false,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(T.androidPopupRowHeight)
+            .then(if (rule) Modifier.topRule(T.menuSeparator) else Modifier)
+            .padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, bottom = T.spaceSm),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Text(
+            text = label,
+            color = T.textSecondary,
+            fontSize = T.fontSizeCaption,
+            fontWeight = T.fontWeightSemibold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
