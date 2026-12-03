@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- Words the shared parts of the remote pages draw themselves. -->
+  <string name="page_back">Back</string>
+  <string name="page_more">More</string>
   <plurals name="text_show_all">
     <item quantity="one">Show %1$d line</item>
     <item quantity="other">Show all %1$d lines</item>
