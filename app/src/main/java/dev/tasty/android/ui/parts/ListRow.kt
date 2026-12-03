@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,8 +33,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -74,8 +77,9 @@ fun PathText(
  *
  * [lead] is a [RowCheck] before the text and [icon] a leading glyph. [nameEnd] is a mark on the
  * name line, after the name, for a row whose detail line needs the whole width. [end] holds marks
- * or a [RowValue] and takes at most half the row; [chevron] says the row opens another page;
- * [button] is one [RowButton] that reaches the row's end edge. The name gives way to all of them.
+ * or a [RowValue]: a mark is drawn whole, never narrowed, and a value takes at most half the row.
+ * [chevron] says the row opens another page; [button] is one [RowButton] that reaches the row's
+ * end edge. The name gives way to all of them.
  *
  * A row that is not [enabled] stays in place and is not a target; its [reason] takes the detail
  * line. [detailTone] replaces the detail ink, for a result such as a connection that failed.
@@ -136,7 +140,8 @@ fun ListRow(
                 .then(if (rule) Modifier.topRule(T.menuSeparator) else Modifier)
                 .then(target),
         ) {
-            val inner = maxWidth - T.androidPopupPaddingX * 2
+            // An end value may take half the row at most. A mark is never narrowed: the name gives way.
+            val valueMost = (maxWidth - T.androidPopupPaddingX * 2) / 2
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -175,12 +180,13 @@ fun ListRow(
                     }
                 }
                 if (end != null) {
-                    Row(
-                        Modifier.widthIn(max = inner / 2),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(T.spaceXs, Alignment.End),
-                        content = end,
-                    )
+                    CompositionLocalProvider(LocalRowValueMost provides valueMost) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(T.spaceXs, Alignment.End),
+                            content = end,
+                        )
+                    }
                 }
                 if (chevron) {
                     Icon(
@@ -196,9 +202,12 @@ fun ListRow(
     }
 }
 
+/** The most width a [RowValue] at the end of a list row may take: half the row between its insets. */
+internal val LocalRowValueMost = compositionLocalOf { Dp.Unspecified }
+
 /**
  * A value at the end of a row, such as the shell in effect: one line in secondary ink, cut at its
- * end when it is longer than the row's end may be. [mono] draws a value that is not a word.
+ * end when it is longer than half the row. [mono] draws a value that is not a word.
  */
 @Composable
 fun RowValue(
@@ -206,9 +215,10 @@ fun RowValue(
     modifier: Modifier = Modifier,
     mono: Boolean = false,
 ) {
+    val most = LocalRowValueMost.current
     Text(
         text = text,
-        modifier = modifier,
+        modifier = if (most.isSpecified) modifier.widthIn(max = most) else modifier,
         color = if (LocalRowPressed.current) T.textSecondaryRaised else T.textSecondary,
         fontSize = T.fontSizeBody,
         fontFamily = if (mono) T.fontMono else T.fontUi,

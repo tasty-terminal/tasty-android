@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -69,6 +71,7 @@ class PartShotsTest {
     private class Frame(
         val name: String,
         val height: Dp?,
+        val fontScale: Float = 1f,
         val content: @Composable () -> Unit,
     )
 
@@ -76,7 +79,8 @@ class PartShotsTest {
         rule.setContent {
             // The frame width in dp is fixed; the scale follows from the window's width in pixels.
             val scale = LocalWindowInfo.current.containerSize.width / FRAME_WIDTH
-            CompositionLocalProvider(LocalDensity provides Density(scale, fontScale = 1f)) {
+            val fontScale = frame?.fontScale ?: 1f
+            CompositionLocalProvider(LocalDensity provides Density(scale, fontScale)) {
                 TastyTheme(darkTheme = true) {
                     Box(Modifier.fillMaxSize().background(T.bgPanel)) {
                         val shown = frame ?: return@Box
@@ -91,14 +95,18 @@ class PartShotsTest {
         }
     }
 
-    /** Draws [content] as the frame [name] and saves it. [act] runs between drawing and saving. */
+    /**
+     * Draws [content] as the frame [name] and saves it. [act] runs between drawing and saving.
+     * [fontScale] is the system's font size setting the frame is drawn at.
+     */
     private fun shot(
         name: String,
         height: Dp? = null,
+        fontScale: Float = 1f,
         act: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
-        frame = Frame(name, height, content)
+        frame = Frame(name, height, fontScale, content = content)
         rule.waitForIdle()
         act()
         rule.mainClock.advanceTimeBy(SETTLE_MS)
@@ -109,6 +117,14 @@ class PartShotsTest {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         Log.i(TAG, "shot ${file.name} ${bitmap.width}x${bitmap.height}")
         assertTrue(file.length() > 0)
+    }
+
+    /** How the one text node reading [text] was laid out. */
+    private fun layoutOf(text: String): TextLayoutResult {
+        val node = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.single()
     }
 
     private fun pressText(text: String) = rule.onNodeWithText(text).performTouchInput { down(center) }
@@ -282,6 +298,32 @@ class PartShotsTest {
             shot("marks-pressed-$name", act = { pressText(name) }, content = rows)
             releaseText(name)
         }
+    }
+
+    /** At a large font size the two marks are still whole, and it is the name that is cut. */
+    @Test
+    fun marksKeepTheirWidthAtALargeFontSize() {
+        stage()
+        val name = "staging-db.internal.example.com"
+        shot("marks-large-type", fontScale = 1.3f) {
+            ListRow(
+                name,
+                icon = TastyIcons.remote,
+                end = {
+                    Mark("Not added", tone = MarkTone.Danger)
+                    Mark("Added", tone = MarkTone.Success)
+                },
+                onClick = {},
+            )
+        }
+        for (mark in listOf("Not added", "Added")) {
+            // The whole word is on its line, and the line ends inside the width the word was given.
+            val drawn = layoutOf(mark)
+            assertEquals(mark.length, drawn.getLineEnd(0, visibleEnd = true))
+            val end = drawn.getLineRight(0)
+            assertTrue("$mark ends at $end px in ${drawn.size.width} px", end <= drawn.size.width)
+        }
+        assertTrue(layoutOf(name).isLineEllipsized(0))
     }
 
     @Test
