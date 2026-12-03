@@ -300,7 +300,7 @@ pub struct SshConfigWritten {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SshHostBlock {
     /// The alias of the `Host` line: the saved alias rules, a destination that reads as itself
-    /// (`ssh_alias_destination_problem`), and no `#` at the start, `'` or `\`.
+    /// (`ssh_alias_destination_problem`), and no `#` or `=` at the start, `'` or `\`.
     pub alias: String,
     /// `HostName`.
     pub host_name: Option<String>,
@@ -749,7 +749,7 @@ mod tests {
     fn add_host_rejects_a_hash_alias_and_bad_values() {
         let dir = TempDir::new("add-bad");
         ssh_folder_prepare(dir.ssh_string()).expect("prepare");
-        let mut bad = vec![block("#b"), block("me@b"), block("a b")];
+        let mut bad = vec![block("#b"), block("=b"), block("me@b"), block("a b")];
         let mut port = block("b");
         port.port = Some(0);
         let mut user = block("b");

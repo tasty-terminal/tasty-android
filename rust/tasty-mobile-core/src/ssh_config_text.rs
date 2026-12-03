@@ -163,8 +163,8 @@ pub(crate) fn has_host_block(text: &str, alias: &str) -> bool {
 }
 
 /// Checks an alias for a new `Host` line: the saved alias rules, no meaning of another
-/// destination, and nothing that a `Host` line reads in another way (`#` at the start, `'`,
-/// `\`).
+/// destination, and nothing that a `Host` line reads in another way (`#` or `=` at the start,
+/// `'`, `\`). A `=` right after the keyword is read as the separator, not as part of the alias.
 pub(crate) fn check_alias(alias: &str) -> Result<(), String> {
     if !is_valid_alias(alias) {
         return Err(format!(
@@ -172,9 +172,9 @@ pub(crate) fn check_alias(alias: &str) -> Result<(), String> {
              *, ?, !, , and \""
         ));
     }
-    if alias.starts_with('#') || alias.contains(['\'', '\\']) {
+    if alias.starts_with(['#', '=']) || alias.contains(['\'', '\\']) {
         return Err(format!(
-            "the alias {alias:?} reads otherwise on a Host line (# at the start, ' or \\)"
+            "the alias {alias:?} reads otherwise on a Host line (# or = at the start, ' or \\)"
         ));
     }
     if let Some(problem) = ssh_alias_destination_problem(alias.to_owned()) {
