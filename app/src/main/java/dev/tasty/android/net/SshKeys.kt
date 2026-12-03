@@ -41,11 +41,15 @@ import java.io.InputStream
  * They throw [KeyVaultException] from the vault, [SshFileException] from the folder, and the
  * errors listed on each call.
  */
-class SshKeys(
+class SshKeys internal constructor(
     private val vault: KeyVault,
     private val folder: SshFolder,
     private val profiles: SshProfiles,
+    private val readLine: (privateKey: ByteArray) -> String?,
 ) : KeyFiles {
+    constructor(vault: KeyVault, folder: SshFolder, profiles: SshProfiles) :
+        this(vault, folder, profiles, ::opensshPublicLine)
+
     /** The result of [make] and [importKey]. */
     data class Added(
         /** Whether this call stored the key, or the name already had one (left unchanged). */
@@ -196,21 +200,38 @@ class SshKeys(
      * written again. A file that is a link or not a regular file is not written: that throws
      * [SshFileException.Io].
      *
+     * The file is checked and written in the vault's change lock, and only while the name's change
+     * count ([KeyVault.generation]) is the one read before the key: when the key was deleted or
+     * another key was stored under the name meanwhile, nothing is written for the key read
+     * before, and the name is read again. So a deleted key's public key file is not brought back
+     * and a new key's file is not written over with the old line.
+     *
      * This unwraps the private key each time.
      */
     @WorkerThread
     fun publicLine(name: String): String? {
-        val line = vault.useSecret(name) { opensshPublicLine(it) } ?: return null
-        val written =
-            try {
-                folder.readPublicKey(name)
-            } catch (e: SshFileException.InvalidContent) {
-                null
-            } catch (e: SshFileException.TooLarge) {
-                null
-            }
-        if (written != line) folder.writePublicKey(name, line)
-        return line
+        while (true) {
+            val seen = vault.generation(name)
+            val line = vault.useSecret(name) { readLine(it) } ?: return null
+            val current =
+                vault.withChangeLock {
+                    if (vault.generation(name) != seen) {
+                        false
+                    } else {
+                        val written =
+                            try {
+                                folder.readPublicKey(name)
+                            } catch (e: SshFileException.InvalidContent) {
+                                null
+                            } catch (e: SshFileException.TooLarge) {
+                                null
+                            }
+                        if (written != line) folder.writePublicKey(name, line)
+                        true
+                    }
+                }
+            if (current) return line
+        }
     }
 
     /** Deletes the wrapped key [name]; for [SshConnections.deleteKey] only. */

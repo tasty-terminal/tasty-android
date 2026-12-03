@@ -269,6 +269,42 @@ class SshKeysTest {
     }
 
     @Test
+    fun aPublicKeyReadWritesNothingForAKeyDeletedOrReplacedMeanwhile() {
+        var meanwhile: (() -> Unit)? = null
+        // Reads the line as the real one does, then lets the test change the key before the file
+        // is looked at.
+        val slow =
+            SshKeys(vault, folder, profiles) { bytes ->
+                val line = opensshPublicLine(bytes)
+                val change = meanwhile
+                meanwhile = null
+                change?.invoke()
+                line
+            }
+        val delete = {
+            check(vault.delete("k").removed)
+            folder.removePublicKey("k")
+        }
+        keys.make("k", "first")
+        // Deleted between the read of the key and the write: the file is not brought back.
+        meanwhile = { delete() }
+        assertNull(slow.publicLine("k"))
+        assertFalse(folder.publicKeyFile("k").exists())
+
+        // Replaced by a new key of the name: its file keeps its own line, which is the one given.
+        val second = keys.make("k", "second").publicLine!!
+        var third: String? = null
+        meanwhile = {
+            delete()
+            third = keys.make("k", "third").publicLine
+        }
+        val given = slow.publicLine("k")
+        assertNotEquals(keyWords(second), keyWords(checkNotNull(third)))
+        assertEquals(third, given)
+        assertEquals("$third\n", folder.publicKeyFile("k").readText())
+    }
+
+    @Test
     fun aNameAProfileStillNamesGetsNoNewKey() {
         val owner = profiles.add("box", listOf("k"))
         val inUse = assertThrows(KeyNameInUseException::class.java) { keys.make("k", "c") }
