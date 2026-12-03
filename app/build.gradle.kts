@@ -52,6 +52,14 @@ android {
         generateLocaleConfig = true
     }
 
+    // The app language is chosen in the app, so every install holds all the language folders: an app
+    // bundle split by language would give a device only the languages it is set to.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     lint {
         warningsAsErrors = true
         abortOnError = true
