@@ -1,0 +1,4 @@
+TASTY-SHELL=powershell
+TASTY-PATH=drive
+TASTY-GIT=found
+git version 2.55.0.windows.2

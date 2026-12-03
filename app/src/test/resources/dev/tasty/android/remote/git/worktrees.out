@@ -1,0 +1,22 @@
+worktree /srv/work/repo
+HEAD 645b8ae44e7941e9600e1aecae4a7c3892e05a0b
+branch refs/heads/main
+
+worktree /srv/work/wt 한글
+HEAD 645b8ae44e7941e9600e1aecae4a7c3892e05a0b
+branch refs/heads/wt-branch
+
+worktree /srv/work/wt-detached
+HEAD fbf30ad99530d8b2b90180200b82ff75bec17980
+detached
+
+worktree /srv/work/wt-gone
+HEAD 645b8ae44e7941e9600e1aecae4a7c3892e05a0b
+branch refs/heads/gone-branch
+prunable gitdir file points to non-existent location
+
+worktree /srv/work/wt-locked
+HEAD 645b8ae44e7941e9600e1aecae4a7c3892e05a0b
+branch refs/heads/locked-branch
+locked 보관 중
+

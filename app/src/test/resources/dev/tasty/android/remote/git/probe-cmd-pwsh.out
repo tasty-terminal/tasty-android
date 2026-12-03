@@ -1,0 +1,6 @@
+
+[32;1mId    [0m[32;1m Name           [0m[32;1m PSJobTypeName  [0m[32;1m State        [0m[32;1m HasMoreData    [0m[32;1m Location            [0m[32;1m Command[0m
+[32;1m--    [0m [32;1m----           [0m [32;1m-------------  [0m [32;1m-----        [0m [32;1m-----------    [0m [32;1m--------            [0m [32;1m-------[0m
+1      Job1            BackgroundJob   Running       True            localhost            echo TASTY^-PATH=drive
+3      Job3            BackgroundJob   Running       True            localhost            (where git >nul 2>nul &&¡¦
+5      Job5            BackgroundJob   Running       True            localhost            git --version 2>nul

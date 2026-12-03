@@ -1,0 +1,9 @@
+error: unknown option `bogus'
+usage: git worktree add [<options>] <path> [<branch>]
+   or: git worktree list [<options>]
+   or: git worktree lock [<options>] <path>
+   or: git worktree prune [<options>]
+   or: git worktree unlock <path>
+
+    --porcelain           machine-readable output
+

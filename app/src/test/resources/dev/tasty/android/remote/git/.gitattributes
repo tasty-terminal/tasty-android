@@ -1,0 +1,3 @@
+# Measured remote outputs: kept byte for byte (CR LF, NUL, non-UTF-8).
+* binary
+.gitattributes text eol=lf

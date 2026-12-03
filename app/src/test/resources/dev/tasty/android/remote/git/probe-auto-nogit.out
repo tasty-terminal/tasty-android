@@ -1,0 +1,3 @@
+TASTY-SHELL=posix
+TASTY-PATH=posix
+TASTY-GIT=missing
