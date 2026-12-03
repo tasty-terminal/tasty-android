@@ -39,9 +39,10 @@ import java.io.File
  */
 class SshProfiles internal constructor(
     val dir: File,
+    private val loadFile: (dir: String) -> List<SshProfile> = ::sshProfilesLoad,
     private val saveFile: (dir: String, profiles: List<SshProfile>) -> FileChange,
 ) : ProfileStore {
-    constructor(dir: File) : this(dir, ::sshProfilesSave)
+    constructor(dir: File) : this(dir, saveFile = ::sshProfilesSave)
 
     /** The result of [addProfile]: the profile, and the save that added it. */
     data class Added(
@@ -200,7 +201,7 @@ class SshProfiles internal constructor(
         names.firstOrNull { it !in had && KeyNames.keyNameBusy(it) }?.let { throw KeyNameBusyException(it) }
     }
 
-    private fun load(): List<SshProfile> = sshProfilesLoad(dir.absolutePath)
+    private fun load(): List<SshProfile> = loadFile(dir.absolutePath)
 
     /** Replaces the file with [profiles]: published, or published with the folder not synced. */
     private fun save(profiles: List<SshProfile>): ProfileSave =
