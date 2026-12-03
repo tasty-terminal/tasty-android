@@ -1,8 +1,10 @@
 package dev.tasty.android.net
 
 import android.content.Context
+import android.os.Bundle
 import android.os.Looper
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -10,12 +12,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
+import dev.tasty.android.R
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.net.LiveText.Key
 import dev.tasty.android.net.LiveText.Label
 import dev.tasty.android.net.LiveText.Value
+import dev.tasty.android.ui.remote.KeyPassphraseHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +28,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -48,6 +53,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /**
  * Connects to a real SSH server when the run names one with the instrumentation arguments
@@ -59,7 +65,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * permission not held, no SSH configuration). The server is also to accept
  * [SshKeyFixtures.OPENSSH_LOCKED]: one test leaves the host unknown and names that locked key as a
  * file, and a screen of its own answers the host key and passphrase questions; the other tests
- * know the host beforehand and use a key with no passphrase.
+ * know the host beforehand and use a key with no passphrase, but for one that keeps the locked key in
+ * the app's key store and answers its passphrase in the activity's popup.
  *
  * Each test has its own objects over a folder of its own and a Keystore key of its own ([Rig]):
  * the entry, the SSH folder, the key vault, the profiles, the connections, and for the lifecycle
@@ -264,6 +271,12 @@ class SshLiveTest {
 
         /** As [KnownHostAppKey], with no `User` line: the open ends with no user name. */
         KnownHostAppKeyNoUser,
+
+        /**
+         * The known host and the locked key [SshKeyFixtures.OPENSSH_LOCKED] in the app's key store,
+         * so the open asks the passphrase screen of the connections.
+         */
+        KnownHostLockedAppKey,
     }
 
     /** Writes the Host [ALIAS] and what [setup] names, and adds a profile to [profiles]. */
@@ -287,6 +300,13 @@ class SshLiveTest {
                 folder.writeConfig("Host $ALIAS\n  HostName $host\n  Port $port\n".toByteArray())
                 folder.knownHostsFile.writeText(knownHosts + "\n")
                 SshKeys(vault, folder, profiles).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+                profiles.add(ALIAS, listOf(KEY_NAME))
+            }
+
+            Setup.KnownHostLockedAppKey -> {
+                folder.writeConfig(config.toByteArray())
+                folder.knownHostsFile.writeText(knownHosts + "\n")
+                SshKeys(vault, folder, profiles).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_LOCKED.toByteArray())
                 profiles.add(ALIAS, listOf(KEY_NAME))
             }
 
@@ -475,6 +495,125 @@ class SshLiveTest {
                 rig.connections.release(owner)
             }
         }
+    }
+
+    /**
+     * The locked key is in the app's key store, and the rig's connections ask the activity's own
+     * passphrase screen, which draws the popup. The test works the popup as a user does, through
+     * the accessibility nodes of the window: Cancel first, which ends the open with no passphrase
+     * given, then the passphrase and Unlock, which opens.
+     */
+    @Test
+    fun aLockedAppKeyIsUnlockedInThePassphrasePopup() {
+        needsAServer()
+        grantLocalNetwork()
+        rig(setup = Setup.KnownHostLockedAppKey) { rig ->
+            rig.startSignals()
+            val owner = SshOwner { }
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    var host: KeyPassphraseHost? = null
+                    scenario.onActivity { host = it.passphrases }
+                    val screen = checkNotNull(host)
+                    rig.connections.passphraseScreen = screen
+
+                    val cancelling = inThePopup(screen) { tap(context.getString(R.string.cancel)) }
+                    val refused = openOnceForeground(rig, owner)
+                    say(Label.KeyPassphrase, Key.Result to Value.of(refused))
+                    cancelling.done()
+                    val failure = (refused as OpenResult.Failed).failure
+                    val notGiven =
+                        failure is OpenFailure.Target &&
+                            failure.failure.kind == SshTargetException.Kind.PassphraseRequired
+                    assertTrue(describe(refused), notGiven)
+                    assertNull(screen.request.value)
+
+                    val unlocking =
+                        inThePopup(screen) {
+                            type(LOCKED_PASSPHRASE)
+                            tap(context.getString(R.string.ssh_unlock))
+                        }
+                    val opened = openOnceForeground(rig, owner)
+                    say(Label.KeyPassphrase, Key.Result to Value.of(opened))
+                    unlocking.done()
+                    assertTrue(describe(opened), opened is OpenResult.Opened)
+                    val handle = (opened as OpenResult.Opened).value
+                    assertTrue(handle.canonicalize(".") is SftpResult.Ok)
+                    handle.close()
+                    assertNull(screen.request.value)
+                }
+            } finally {
+                rig.connections.passphraseScreen = null
+                rig.connections.release(owner)
+            }
+        }
+    }
+
+    /** A worker that waits until [screen] shows a request, then works the popup with [act]. */
+    private class PopupWork(
+        private val worker: Thread,
+        private val failure: () -> Throwable?,
+    ) {
+        /** Waits for the worker and fails with what it failed with. */
+        fun done() {
+            worker.join(TimeUnit.SECONDS.toMillis(20))
+            check(!worker.isAlive) { "the popup was not worked in time" }
+            failure()?.let { throw it }
+        }
+    }
+
+    private fun inThePopup(
+        screen: KeyPassphraseHost,
+        act: () -> Unit,
+    ): PopupWork {
+        var failure: Throwable? = null
+        val worker =
+            thread(name = "popup-test") {
+                try {
+                    check(waitFor(20) { screen.request.value != null }) { "no passphrase was asked" }
+                    act()
+                } catch (e: Throwable) {
+                    failure = e
+                }
+            }
+        return PopupWork(worker) { failure }
+    }
+
+    /** The first node of the app's window that [pick] takes, looked for until it is there. */
+    private fun onScreen(
+        what: String,
+        pick: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        var found: AccessibilityNodeInfo? = null
+        val there =
+            waitFor {
+                found = instrumentation.uiAutomation.rootInActiveWindow?.let { root -> nodes(root).firstOrNull(pick) }
+                found != null
+            }
+        check(there) { "no $what on screen" }
+        return checkNotNull(found)
+    }
+
+    private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
+        sequence {
+            yield(root)
+            for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(nodes(it)) }
+        }
+
+    /** Taps the button that shows [label]. */
+    private fun tap(label: String) {
+        var target: AccessibilityNodeInfo? = onScreen("button") { it.text?.toString() == label }
+        while (target != null && !target.isClickable) target = target.parent
+        val button = checkNotNull(target) { "the button cannot be tapped" }
+        assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    /** Sets the text of the popup's hidden field. */
+    private fun type(text: String) {
+        val field = onScreen("hidden field") { it.isEditable && it.isPassword }
+        val arguments =
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
     }
 
     /**

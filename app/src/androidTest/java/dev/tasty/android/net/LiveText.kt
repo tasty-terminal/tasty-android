@@ -33,6 +33,7 @@ internal object LiveText {
         Question("question round trip"),
         UserName("user name"),
         Blocked("a check that says yes without the permission"),
+        KeyPassphrase("app key passphrase"),
     }
 
     /** The name of a field of a log line, fixed here as the labels are. */
