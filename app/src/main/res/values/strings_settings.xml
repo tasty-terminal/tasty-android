@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Not shown. The tag of the language this folder is written in, one of the four app languages.
+       It tells which language the screen is in, which the locale list alone does not. -->
+  <string name="settings_language_on_screen">en</string>
+  <!-- Each language is listed under its own name on every screen language. -->
+  <string name="language_name_en" translatable="false">English</string>
+  <string name="language_name_ja" translatable="false">日本語</string>
+  <string name="language_name_ko" translatable="false">한국어</string>
+  <string name="language_name_zh_hans" translatable="false">简体中文</string>
+</resources>

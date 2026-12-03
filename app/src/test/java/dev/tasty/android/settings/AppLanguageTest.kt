@@ -37,4 +37,16 @@ class AppLanguageTest {
         assertEquals(AppLanguage.NotFound("fr-FR,ja-JP"), AppLanguage.fromSystem("fr-FR,ja-JP"))
         assertEquals(AppLanguage.NotFound("ja,en"), AppLanguage.fromSystem("ja,en"))
     }
+
+    @Test
+    fun theScreenLanguageIsOneOfTheListed() {
+        for (language in AppLanguage.Listed.entries) assertEquals(language, AppLanguage.fromTag(language.tag))
+        assertEquals(AppLanguage.Listed.English, AppLanguage.fromTag("fr"))
+        assertEquals(AppLanguage.Listed.English, AppLanguage.fromTag(""))
+    }
+
+    @Test
+    fun eachLanguageHasItsOwnName() {
+        assertEquals(4, AppLanguage.Listed.entries.map { it.label }.toSet().size)
+    }
 }

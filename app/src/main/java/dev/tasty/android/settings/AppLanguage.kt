@@ -1,5 +1,9 @@
 package dev.tasty.android.settings
 
+import android.content.Context
+import androidx.annotation.StringRes
+import dev.tasty.android.R
+
 /**
  * The app language setting. Its stored names are the desktop's `general.language` values, and a
  * value compares to them exactly: `zh-CN` or `en-US` is not one of them.
@@ -13,14 +17,18 @@ sealed interface AppLanguage {
         override val stored: String? = null
     }
 
-    /** One of the languages the app is translated to. [tag] is both the stored value and the language tag. */
+    /**
+     * One of the languages the app is translated to. [tag] is both the stored value and the language
+     * tag; [label] is the language under its own name, the same on every screen language.
+     */
     enum class Listed(
         val tag: String,
+        @param:StringRes val label: Int,
     ) : AppLanguage {
-        English("en"),
-        Japanese("ja"),
-        Korean("ko"),
-        SimplifiedChinese("zh-Hans"),
+        English("en", R.string.language_name_en),
+        Japanese("ja", R.string.language_name_ja),
+        Korean("ko", R.string.language_name_ko),
+        SimplifiedChinese("zh-Hans", R.string.language_name_zh_hans),
         ;
 
         override val stored: String get() = tag
@@ -49,5 +57,15 @@ sealed interface AppLanguage {
          * comma separated value; an empty list follows the device.
          */
         fun fromSystem(tags: String): AppLanguage = if (tags.isEmpty()) Device else fromStored(tags)
+
+        /**
+         * The language the words of [context] are in. It is read from the resources in use, which
+         * say what they are written in: the locale list does not tell it, since Android may fall
+         * back to the default English resources for a list that names other languages.
+         */
+        fun onScreen(context: Context): Listed = fromTag(context.getString(R.string.settings_language_on_screen))
+
+        /** The listed language with [tag]; English for a tag that is none of them. */
+        internal fun fromTag(tag: String): Listed = Listed.entries.firstOrNull { it.tag == tag } ?: Listed.English
     }
 }
