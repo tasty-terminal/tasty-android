@@ -1,0 +1,24 @@
+# Where the shapes of the app's icons (app/src/main/java/dev/tasty/android/ui/TastyIcons.kt) come from, as
+# the design canon records it: "same" has the shape of a Lucide icon, "adapted" is drawn from one, "-" has
+# no source to credit. scripts/notices.sh fails when an icon of that file has no row or a row has no icon.
+# The Lucide release is in notices/icons/VERSION and the license texts are in notices/icons/.
+# icon	source	Lucide icon
+plus	same	plus
+check	same	check
+chevronUp	same	chevron-up
+chevronDown	same	chevron-down
+chevronLeft	same	chevron-left
+chevronRight	same	chevron-right
+more	adapted	ellipsis
+close	same	x
+refresh	adapted	rotate-cw
+remote	same	terminal
+folder	-	-
+gitBranch	-	-
+settings	-	-
+terminal	-	-
+lock	-	-
+file	-	-
+info	adapted	info
+alertTriangle	-	-
+alertCircle	adapted	circle-alert

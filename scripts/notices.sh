@@ -18,6 +18,10 @@
 #   6. JNA (the rows of gradle-licenses.tsv whose files are in notices/jna/), and the libffi license
 #      that its native library carries (notices/jna/libffi-LICENSE); texts of the JNA version in
 #      notices/jna/VERSION
+#   7. the icons whose shape comes from Lucide (notices/icons.tsv, one row for each icon of
+#      app/src/main/java/dev/tasty/android/ui/TastyIcons.kt), with the Lucide license and the Feather
+#      license of the parts Lucide took from it (notices/icons/); texts of the Lucide release in
+#      notices/icons/VERSION
 # Nothing that changes between runs or machines (versions of tools, paths, dates) goes in.
 set -euo pipefail
 export LC_ALL=C
@@ -334,6 +338,57 @@ jna_libffi() {
     print_files jna/libffi-LICENSE
 }
 
+# notices/icons.tsv lists exactly the icons the app draws, each with a source the script knows. Fails
+# when an icon was added to or taken out of TastyIcons.kt without its row.
+check_icons() {
+    local source=$root/app/src/main/java/dev/tasty/android/ui/TastyIcons.kt
+    [ -f "$source" ] || die "${source#"$root"/} is missing; update the icon part"
+    rows "$notices/icons.tsv" > "$tmp/icon-rows"
+    awk -F'\t' '
+        NF != 3 || $1 == "" || ($2 != "same" && $2 != "adapted" && $2 != "-") || $3 == "" || (($2 == "-") != ($3 == "-")) {
+            print "a row of notices/icons.tsv it cannot read: " $0 > "/dev/stderr"
+            failed = 1
+        }
+        END { exit failed }
+    ' "$tmp/icon-rows" || exit 1
+    tr -d '\r' < "$source" | awk '/^    val [A-Za-z0-9]+ =/ { print $2 }' | sort > "$tmp/icons-drawn"
+    [ -s "$tmp/icons-drawn" ] || die "found no icon in ${source#"$root"/}"
+    cut -f1 "$tmp/icon-rows" | sort > "$tmp/icons-listed"
+    if ! cmp -s "$tmp/icons-drawn" "$tmp/icons-listed"; then
+        echo "the icons of TastyIcons.kt and the rows of notices/icons.tsv differ" >&2
+        echo "(< only in TastyIcons.kt, > only in the tsv, or listed twice):" >&2
+        diff "$tmp/icons-drawn" "$tmp/icons-listed" >&2 || true
+        exit 1
+    fi
+    grep -q "$(printf '\t')same$(printf '\t')" "$tmp/icon-rows" || die "notices/icons.tsv has no icon marked same"
+    grep -q "$(printf '\t')adapted$(printf '\t')" "$tmp/icon-rows" || die "notices/icons.tsv has no icon marked adapted"
+    icons_version=$(text_version icons) || exit 1
+}
+
+# The icons of one source ($1: same or adapted), each with the Lucide icon it comes from.
+icon_names() {
+    awk -F'\t' -v source="$1" '$2 == source { print "  " $1 " (Lucide \"" $3 "\")" }' "$tmp/icon-rows"
+}
+
+icons() {
+    echo "Some of the app's icons have the shape of an icon of Lucide (lucide-static $icons_version) or are drawn"
+    echo "from one. Lucide is under the ISC License; the parts it took from Feather are under the MIT"
+    echo "License."
+    echo
+    echo "Same shape as a Lucide icon:"
+    icon_names same
+    echo
+    echo "Adapted from a Lucide icon:"
+    icon_names adapted
+    echo
+    rule '-'
+    echo "Lucide"
+    print_files icons/LICENSE-lucide.txt
+    rule '-'
+    echo "Feather"
+    print_files icons/LICENSE-feather.txt
+}
+
 # Runs of empty lines become one, as cat -s does in GNU coreutils. Not cat -s itself: the uutils
 # coreutils of newer Ubuntu releases also drop a single empty line in some cases.
 squeeze_blank_lines() {
@@ -346,6 +401,7 @@ build() {
     gradle_coordinates
     check_text_versions
     map_coordinates
+    check_icons
     {
         section "Tasty for Android"
         text_lines "$root/LICENSE"
@@ -365,6 +421,8 @@ build() {
         section "Java Native Access (JNA)"
         gradle_groups 1
         jna_libffi
+        section "Icons"
+        icons
     } | squeeze_blank_lines | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$1"
 }
 
