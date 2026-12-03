@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="menu_settings">设置</string>
+  <string name="settings_title">设置</string>
+  <string name="settings_general_heading">常规</string>
+  <string name="settings_language">语言</string>
+  <string name="settings_language_popup_title">语言</string>
+  <string name="settings_language_system">系统默认设置</string>
+  <string name="settings_language_using">正在使用 %1$s</string>
+  <string name="settings_language_missing">%1$s（未找到）</string>
   <string name="settings_language_on_screen">zh-Hans</string>
 </resources>
