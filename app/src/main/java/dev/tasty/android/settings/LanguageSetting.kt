@@ -36,7 +36,7 @@ class LanguageSetting internal constructor(
             return true
         }
         val wanted = choice.stored.orEmpty()
-        val same = choice is AppLanguage.NotFound || wanted == system.read()
+        val same = choice is AppLanguage.NotFound || AppLanguage.fromSystem(system.read()) == choice
         val set =
             same ||
                 runCatching {

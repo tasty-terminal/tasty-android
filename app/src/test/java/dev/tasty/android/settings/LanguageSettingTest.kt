@@ -115,4 +115,17 @@ class LanguageSettingTest {
         assertEquals("ja", store.value)
         assertEquals("", system.tags)
     }
+
+    @Test
+    fun aLanguagePickedOnTheSystemScreenIsChosenAlready() {
+        val system = FakeSystem("ja-JP")
+        val setting = LanguageSetting(FakeStore(), system)
+        assertEquals(AppLanguage.Listed.Japanese, setting.current())
+        assertFalse(setting.choose(AppLanguage.Listed.Japanese))
+        assertEquals(emptyList<String>(), system.written)
+        assertEquals("ja-JP", system.tags)
+
+        setting.choose(AppLanguage.Listed.Korean)
+        assertEquals(listOf("ko"), system.written)
+    }
 }

@@ -55,4 +55,41 @@ class AppLanguageTest {
                 .size,
         )
     }
+
+    @Test
+    fun aLanguagePickedOnTheSystemScreenIsTheListedOne() {
+        val picked =
+            mapOf(
+                "en-GB" to AppLanguage.Listed.English,
+                "en-CA" to AppLanguage.Listed.English,
+                "ja-JP" to AppLanguage.Listed.Japanese,
+                "ko-KR" to AppLanguage.Listed.Korean,
+                "ko-KP" to AppLanguage.Listed.Korean,
+                "zh-Hans-CN" to AppLanguage.Listed.SimplifiedChinese,
+                "zh-Hans-SG" to AppLanguage.Listed.SimplifiedChinese,
+                "zh-Hans-HK" to AppLanguage.Listed.SimplifiedChinese,
+            )
+        for ((tag, language) in picked) assertEquals(tag, language, AppLanguage.fromSystem(tag))
+    }
+
+    @Test
+    fun otherSystemValuesStayOutsideTheChoices() {
+        val others =
+            listOf(
+                "zh-CN",
+                "zh-TW",
+                "zh-Hant-TW",
+                "zh-Hant-HK",
+                "fr-FR",
+                "ja-JP,en",
+                "ja-Jpan-JP",
+                "ja-JP-u-ca-japanese",
+            )
+        for (tag in others) assertEquals(tag, AppLanguage.NotFound(tag), AppLanguage.fromSystem(tag))
+    }
+
+    @Test
+    fun aStoredValueWithARegionStaysOutsideTheChoices() {
+        assertEquals(AppLanguage.NotFound("ja-JP"), AppLanguage.fromStored("ja-JP"))
+    }
 }
