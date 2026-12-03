@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="menu_settings">설정</string>
+  <string name="settings_title">설정</string>
+  <string name="settings_general_heading">일반</string>
+  <string name="settings_language">언어</string>
+  <string name="settings_language_popup_title">언어</string>
+  <string name="settings_language_system">시스템 기본값</string>
+  <string name="settings_language_using">%1$s 사용 중</string>
+  <string name="settings_language_missing">%1$s (없음)</string>
   <string name="settings_language_on_screen">ko</string>
 </resources>
