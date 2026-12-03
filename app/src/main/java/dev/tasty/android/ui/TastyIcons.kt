@@ -1,5 +1,6 @@
 package dev.tasty.android.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -9,32 +10,93 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Icons from the Tasty design canon (tasty-page `vendor/icons`). Each is a 24 by 24 stroke drawing
- * with a 2 wide round stroke; the path data is copied from the canon SVG. Tint them with the
- * `Icon` composable.
+ * with a 2 wide round stroke; the shapes are copied from the canon SVG, one string per shape. Tint
+ * them with the `Icon` composable.
  */
 object TastyIcons {
     val plus = stroke("plus", "M12 5v14M5 12h14")
     val check = stroke("check", "m20 6-11 11-5-5")
     val chevronUp = stroke("chevronUp", "m18 15-6-6-6 6")
     val chevronDown = stroke("chevronDown", "m6 9 6 6 6-6")
+    val chevronLeft = stroke("chevronLeft", "m15 18-6-6 6-6")
+    val chevronRight = stroke("chevronRight", "m9 18 6-6-6-6")
+    val more = stroke("more", "M5 12h.01M12 12h.01M19 12h.01")
+    val close = stroke("close", "M18 6 6 18M6 6l12 12")
+    val refresh = stroke("refresh", "M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6")
+    val remote = stroke("remote", "M4 17l6-6-6-6", "M12 19h8")
+    val folder =
+        stroke("folder", "M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-7l-2-2H4a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1z")
+    val gitBranch =
+        stroke(
+            "gitBranch",
+            circle(6f, 6f, 2.5f),
+            circle(6f, 18f, 2.5f),
+            circle(18f, 9f, 2.5f),
+            "M18 11.5a6 6 0 0 1-6 6H8.5M6 8.5v7",
+        )
+    val settings =
+        stroke(
+            "settings",
+            circle(12f, 12f, 3f),
+            "M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+        )
+    val terminal = stroke("terminal", roundRect(3f, 4f, 18f, 16f, 2f), "m7 9 3 3-3 3M13 15h4")
+    val lock = stroke("lock", roundRect(5f, 11f, 14f, 9f, 2f), "M8 11V7a4 4 0 0 1 8 0v4")
+    val file =
+        stroke("file", "M14 3v4a1 1 0 0 0 1 1h4", "M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z")
+    val info = stroke("info", circle(12f, 12f, 9f), "M12 11v5M12 8h.01")
+    val alertTriangle =
+        stroke(
+            "alertTriangle",
+            "M10.3 3.9 1.8 18a1 1 0 0 0 .9 1.5h18.6a1 1 0 0 0 .9-1.5L13.7 3.9a1 1 0 0 0-1.7 0z",
+            "M12 9v4M12 17h.01",
+        )
+    val alertCircle = stroke("alertCircle", circle(12f, 12f, 9f), "M12 8v4m0 4h.01")
 
+    /** The path of an SVG `circle`: two half turns from its leftmost point. */
+    private fun circle(
+        cx: Float,
+        cy: Float,
+        r: Float,
+    ): String = "M${cx - r} ${cy}a$r $r 0 1 0 ${r * 2} 0a$r $r 0 1 0 ${-r * 2} 0z"
+
+    /** The path of an SVG `rect` with corners rounded by [r], clockwise from the top edge. */
+    private fun roundRect(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        r: Float,
+    ): String {
+        val across = width - r * 2
+        val down = height - r * 2
+        return "M${x + r} ${y}h${across}a$r $r 0 0 1 $r ${r}v${down}a$r $r 0 0 1 ${-r} $r" +
+            "h${-across}a$r $r 0 0 1 ${-r} ${-r}v${-down}a$r $r 0 0 1 $r ${-r}z"
+    }
+
+    /** A drawing of one stroked path per entry of [shapes], in the order given. */
     private fun stroke(
         name: String,
-        path: String,
-    ): ImageVector =
-        ImageVector
-            .Builder(
+        vararg shapes: String,
+    ): ImageVector {
+        val builder =
+            ImageVector.Builder(
                 name = name,
                 defaultWidth = 24.dp,
                 defaultHeight = 24.dp,
                 viewportWidth = 24f,
                 viewportHeight = 24f,
-            ).addPath(
-                pathData = PathParser().parsePathString(path).toNodes(),
+            )
+        for (shape in shapes) {
+            builder.addPath(
+                pathData = PathParser().parsePathString(shape).toNodes(),
                 fill = null,
-                stroke = SolidColor(androidx.compose.ui.graphics.Color.Black),
+                stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
-            ).build()
+            )
+        }
+        return builder.build()
+    }
 }
