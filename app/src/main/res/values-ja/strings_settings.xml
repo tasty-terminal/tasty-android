@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="menu_settings">設定</string>
+  <string name="settings_title">設定</string>
+  <string name="settings_general_heading">一般</string>
+  <string name="settings_language">言語</string>
+  <string name="settings_language_popup_title">言語</string>
+  <string name="settings_language_system">システムのデフォルト</string>
+  <string name="settings_language_using">%1$sを使用中</string>
+  <string name="settings_language_missing">%1$s (見つかりません)</string>
   <string name="settings_language_on_screen">ja</string>
 </resources>
