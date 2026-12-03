@@ -1,8 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import android.graphics.Bitmap
-import android.os.Build
-import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.test.core.app.ActivityScenario
@@ -15,38 +12,25 @@ import dev.tasty.android.core.SshConfigRead
 import dev.tasty.android.net.PassphraseRequest
 import dev.tasty.android.net.QuestionScreenTest
 import dev.tasty.android.net.UserNameProposal
+import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.theme.TastyTheme
 import dev.tasty.android.workspace.WorkspaceScreen
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tasty_net.HostKeyQuestionRecord
 import uniffi.tasty_net.KeyboardInteractiveRecord
 import uniffi.tasty_net.PromptLine
-import java.io.File
 
 /**
  * Draws each popup of the SSH questions, the key passphrase, the user name and the feedback frame
- * in the activity and saves a screenshot of it in the screenshot folder under the app's external
- * files ([SHOTS_DIR]), for the review of the drafts. Every value shown is made up here.
+ * in the activity and saves a screenshot of it ([dev.tasty.android.ui.ScreenShots]), for the review
+ * of the drafts. Every value shown is made up here.
  */
 @RunWith(AndroidJUnit4::class)
 class RemotePopupShotsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val net = AppNet.of(context)
-    private val dir = File(checkNotNull(context.getExternalFilesDir(null)), SHOTS_DIR)
-
-    private fun shot(name: String) {
-        instrumentation.waitForIdleSync()
-        Thread.sleep(SETTLE_MS)
-        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        dir.mkdirs()
-        val file = File(dir, "api${Build.VERSION.SDK_INT}-$name.png")
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Log.i(TAG, "shot ${file.name} ${bitmap.width}x${bitmap.height}")
-        assertTrue(file.length() > 0)
-    }
 
     private fun question(
         name: String,
@@ -167,13 +151,5 @@ class RemotePopupShotsTest {
                     ),
             )
         for ((name, feedback) in samples) drawn(name) { FeedbackPopup(feedback, {}, {}) }
-    }
-
-    private companion object {
-        const val TAG = "PopupShots"
-
-        /** The screenshot folder under the app's external files. */
-        const val SHOTS_DIR = "l2a-shots"
-        const val SETTLE_MS = 700L
     }
 }
