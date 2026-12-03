@@ -70,6 +70,8 @@ fun SettingsScreen(
                         name = name,
                         detail = detail,
                         end = { RowValue(value) },
+                        // The row keeps its pressed ground under the list it opened.
+                        held = picking,
                         onClick = { picking = true },
                     )
                 }
