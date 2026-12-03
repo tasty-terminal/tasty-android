@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words the shared parts of the remote pages draw themselves. -->
+  <string name="page_back">返回</string>
+  <string name="page_more">更多</string>
+  <plurals name="text_show_all">
+    <item quantity="other">显示全部 %1$d 行</item>
+  </plurals>
+  <string name="text_show_less">折叠</string>
+  <string name="btn_dismiss">关闭</string>
+</resources>
