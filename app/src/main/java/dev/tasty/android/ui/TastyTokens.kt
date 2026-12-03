@@ -1,8 +1,10 @@
 package dev.tasty.android.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
@@ -49,6 +51,24 @@ object TastyTokens {
     val stateDisabledFg = Color(0xFF7F849C)
     val stateDisabledBorder = Color(0xFF313244)
     val borderFocus = Color(0xFF89B4FA)
+    val borderDefault = Color(0xFF313244)
+    val borderControl = Color(0xFF6C7086)
+    val inputBorderInvalid = Color(0xFFF38BA8)
+    val textSecondaryRaised = Color(0xFFBAC2DE)
+    val textMutedRaised = Color(0xFFA6ADC8)
+    val textOnAccent = Color(0xFF11111B)
+    val accentDanger = Color(0xFFF38BA8)
+    val accentDangerRaised = Color(0xFFF38BA8)
+
+    /** `accent-danger-strong`: color-red 75% mixed with white. */
+    val accentDangerStrong = Color(0xFFF6A8BE)
+    val accentInfoRaised = Color(0xFF89DCEB)
+    val accentInfoStrong = Color(0xFF89DCEB)
+    val accentSuccessRaised = Color(0xFFA6E3A1)
+    val accentSuccessStrong = Color(0xFFA6E3A1)
+    val accentWarningGlyph = Color(0xFFF9E2AF)
+    val accentWarningRaised = Color(0xFFF9E2AF)
+    val progressFillBg = Color(0xFF89B4FA)
 
     // Shape and type.
     val borderWidth = 1.dp
@@ -62,6 +82,33 @@ object TastyTokens {
     val fontSizeCaption = 11.sp
     val fontSizeBody = 13.sp
     val fontWeightSemibold = FontWeight.SemiBold
+    val spaceXs = 4.dp
+    val spaceMd = 12.dp
+    val spaceXl = 24.dp
+    val iconSizeXs = 12.dp
+    val iconSizeLg = 24.dp
+    val selectionEdgeWidth = 2.dp
+    val tintEdgeWidth = 2.dp
+    val progressHeight = 4.dp
+    val progressRadius = 2.dp
+
+    /** `spinner-duration`, in milliseconds: one pass of an indeterminate progress bar. */
+    const val SPINNER_DURATION_MILLIS = 900
+
+    /** `line-height-ui`: one line of UI text, as a multiple of its type size. */
+    val lineHeightUi = 1.4.em
+
+    /** `font-ui`: the app draws UI text in the system's default face. */
+    val fontUi: FontFamily = FontFamily.Default
+
+    /** `font-mono`: the app uses the system monospace face. */
+    val fontMono: FontFamily = FontFamily.Monospace
+
+    /**
+     * `font-label`, the face of a small translated label, for the BCP 47 [language] it is shown in:
+     * the UI face in Japanese and Chinese, the mono face in every other language.
+     */
+    fun fontLabel(language: String): FontFamily = if (language == "ja" || language == "zh") fontUi else fontMono
 
     // Tab bar.
     val tabPaddingX = 8.dp
