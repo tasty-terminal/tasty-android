@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- Words the shared parts of the remote pages draw themselves. -->
+  <plurals name="text_show_all">
+    <item quantity="one">Show %1$d line</item>
+    <item quantity="other">Show all %1$d lines</item>
+  </plurals>
+  <string name="text_show_less">Show less</string>
   <string name="btn_dismiss">Dismiss</string>
 </resources>
