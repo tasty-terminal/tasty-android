@@ -6,9 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.AliasDestinationProblem
 import dev.tasty.android.core.FileChange
+import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
+import dev.tasty.android.core.makeEd25519Key
 import dev.tasty.android.core.wrappedKeyDelete
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,8 +99,8 @@ class SshTargetsTest {
         check(alias != KeyVault.APP_ALIAS)
         entry = NetworkEntry.open(File(parent, DeviceIdentity.KEY_DIR_NAME))
         vault = KeyVault(File(parent, KeyVault.DIR_NAME), alias)
-        keys = SshKeys(vault, entry.sshFolder)
         profiles = SshProfiles(File(parent, SshProfiles.DIR_NAME))
+        keys = SshKeys(vault, entry.sshFolder, profiles)
         maker = CountingMaker()
         targets = SshTargets(entry.net, vault, profiles, maker)
     }
@@ -385,7 +387,11 @@ class SshTargetsTest {
         assertEquals(listOf("other"), registered().keys.toList())
         assertEquals(SshTargetException.Kind.KeyMissing, failure { targets.ensure(profile) }.kind)
 
-        val new = keys.make("k", "new").publicLine!!
+        // The profile still names the key, so only the vault takes a new one under the name.
+        assertThrows(KeyNameInUseException::class.java) { keys.make("k", "new") }
+        val made = makeEd25519Key("new")
+        check(vault.store("k", made.privateOpenssh) == KeyVault.StoreResult.Inserted)
+        val new = made.publicLine
         assertNotEquals(old, new)
         assertEquals(listOf(fingerprintOf(new)), targets.ensure(profile).fingerprints.map { it.fingerprint })
         assertEquals(listOf(fingerprintOf(new)), registeredKeys("box"))
@@ -493,13 +499,16 @@ class SshTargetsTest {
         // A folder where the public key file goes makes its write fail after the key is stored.
         check(entry.sshFolder.publicKeyFile("k").delete())
         check(entry.sshFolder.publicKeyFile("k").mkdirs())
+        // A name takes a new key only while no profile names it; the registration made before stays.
+        check(profiles.dropKeyName("k") == ProfileSave.Published)
         val before = vault.generation("k")
         val refused = runCatching { keys.make("k", "new") }.exceptionOrNull()
         Log.i(TAG, "public key file: $refused")
-        assertTrue(refused != null)
+        assertTrue(refused is SshFileException)
         assertEquals(before + 1, vault.generation("k"))
         // The store dropped the registration of the old key, though the make failed after it.
         assertEquals(emptyMap<String, Any>(), registered())
+        check(profiles.update(profile) == ProfileSave.Published)
         val fingerprints = targets.ensure(profile).fingerprints
         assertEquals(1, fingerprints.size)
         assertEquals(fingerprints.map { it.fingerprint }, registeredKeys("box"))
@@ -587,10 +596,13 @@ class SshTargetsTest {
         assertEquals(emptyList<Any>(), again.fingerprints)
         assertTrue(again.stamp === first.stamp)
 
-        // A key made again under the name drops the registration; the next one has a new stamp.
+        // A key stored again under the name drops the registration; the next one has a new stamp.
+        // The profile still names the key, so the new one goes in through the vault.
         vault.delete("k")
         assertNull(targets.currentStamp(profile.id))
-        val newLine = keys.make("k", "phone key").publicLine!!
+        val made = makeEd25519Key("phone key")
+        check(vault.store("k", made.privateOpenssh) == KeyVault.StoreResult.Inserted)
+        val newLine = made.publicLine
         val third = targets.ensure(profiles.get(profile.id)!!)
         assertEquals(listOf(fingerprintOf(newLine)), third.fingerprints.map { it.fingerprint })
         assertTrue(third.stamp !== first.stamp)

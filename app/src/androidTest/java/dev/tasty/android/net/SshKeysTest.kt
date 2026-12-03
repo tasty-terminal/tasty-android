@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
 import dev.tasty.android.core.opensshPublicLine
+import dev.tasty.android.core.sshProfilesLoad
+import dev.tasty.android.core.sshProfilesSave
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -22,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.KeyStore
+import kotlin.concurrent.thread
 
 /**
  * Makes and imports SSH keys through the key vault (Android Keystore), the SSH folder and the
@@ -35,6 +38,7 @@ class SshKeysTest {
     private lateinit var alias: String
     private lateinit var vault: KeyVault
     private lateinit var folder: SshFolder
+    private lateinit var profiles: SshProfiles
     private lateinit var keys: SshKeys
 
     @Before
@@ -46,7 +50,8 @@ class SshKeysTest {
         check(alias != KeyVault.APP_ALIAS)
         vault = KeyVault(File(parent, KeyVault.DIR_NAME), alias)
         folder = SshFolder(File(parent, SshFolder.DIR_NAME))
-        keys = SshKeys(vault, folder)
+        profiles = SshProfiles(File(parent, SshProfiles.DIR_NAME))
+        keys = SshKeys(vault, folder, profiles)
     }
 
     @After
@@ -264,6 +269,61 @@ class SshKeysTest {
     }
 
     @Test
+    fun aNameAProfileStillNamesGetsNoNewKey() {
+        val owner = profiles.add("box", listOf("k"))
+        val inUse = assertThrows(KeyNameInUseException::class.java) { keys.make("k", "c") }
+        assertEquals(listOf(owner.id), inUse.profileIds)
+        val bytes = SshKeyFixtures.OPENSSH_PLAIN.toByteArray()
+        assertThrows(KeyNameInUseException::class.java) { keys.importKey("k", bytes) }
+        // The import cleared the bytes on its way out all the same.
+        assertTrue(bytes.all { it == 0.toByte() })
+        assertEquals(emptyList<String>(), vault.list())
+        assertFalse(folder.publicKeyFile("k").exists())
+        assertEquals(0L, vault.generation("k"))
+        // Another name is not held back.
+        assertEquals(KeyVault.StoreResult.Inserted, keys.make("other", "c").stored)
+
+        // Once no profile names it, the name takes a key.
+        assertEquals(ProfileSave.Published, profiles.dropKeyName("k"))
+        assertEquals(KeyVault.StoreResult.Inserted, keys.make("k", "c").stored)
+        // A name that has its key is left as it is, also while a profile names it.
+        assertEquals(ProfileSave.Published, profiles.update(owner.copy(keyNames = listOf("k"))))
+        assertEquals(KeyVault.StoreResult.Exists, keys.make("k", "again").stored)
+        val again = keys.importKey("k", SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+        assertEquals(KeyVault.StoreResult.Exists, again.stored)
+    }
+
+    @Test
+    fun noProfileSaveAddsTheNameWhileItsKeyIsStored() {
+        val stored = profiles.add("box")
+        val test = Thread.currentThread()
+        var saver: Thread? = null
+        var save: ProfileSave? = null
+        var savedMeanwhile = false
+        // The first read of the profiles on this thread is the check of the name, in the profile
+        // lock: a save that adds the name starts there and does not end before the key is stored.
+        val watched =
+            SshProfiles(
+                profiles.dir,
+                loadFile = { dir ->
+                    if (saver == null && Thread.currentThread() === test) {
+                        val started = thread { save = profiles.update(stored.copy(keyNames = listOf("k"))) }
+                        saver = started
+                        started.join(HELD_MS)
+                        savedMeanwhile = !started.isAlive
+                    }
+                    sshProfilesLoad(dir)
+                },
+                saveFile = ::sshProfilesSave,
+            )
+        assertEquals(KeyVault.StoreResult.Inserted, SshKeys(vault, folder, watched).make("k", "c").stored)
+        checkNotNull(saver).join(JOIN_MS)
+        assertFalse(savedMeanwhile)
+        assertEquals(ProfileSave.Published, save)
+        assertEquals(listOf("k"), profiles.list().single().keyNames)
+    }
+
+    @Test
     fun badCommentsAndNamesAreRefused() {
         assertThrows(SshKeyException.InvalidComment::class.java) { keys.make("k", "two\nlines") }
         val error = assertThrows(KeyVaultException::class.java) { keys.make("bad/name", "c") }
@@ -308,5 +368,7 @@ class SshKeysTest {
 
     private companion object {
         const val TAG = "SshKeysTest"
+        const val HELD_MS = 300L
+        const val JOIN_MS = 10_000L
     }
 }

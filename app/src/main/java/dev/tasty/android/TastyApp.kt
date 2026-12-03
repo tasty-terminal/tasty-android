@@ -72,7 +72,7 @@ class AppNet private constructor(
     val sshFolder = SshFolder.forApp(context)
 
     /** The app's SSH keys, the key files of [SshConnections.deleteKey]. */
-    val keys = SshKeys(KeyVault.forApp(context), sshFolder)
+    val keys = SshKeys(KeyVault.forApp(context), sshFolder, profiles)
 
     /** The one way the app opens SSH. */
     val connections = SshConnections(SshOpenBackendNet(context, profiles), prompts, gate)

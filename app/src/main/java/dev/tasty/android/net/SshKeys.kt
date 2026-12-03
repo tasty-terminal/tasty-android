@@ -32,6 +32,11 @@ import java.io.InputStream
  * until they return. A key is deleted through [SshConnections.deleteKey], with this class as its
  * [KeyFiles].
  *
+ * A name that has no key but that a profile of [profiles] still names gets no new key either:
+ * [make] and [importKey] throw [KeyNameInUseException], so a profile left pointing at a deleted
+ * key never gets a key it did not choose. The check and the write of the key are one hold of the
+ * profile lock, so no profile save adds the name between them.
+ *
  * The calls use the Keystore and read and write files, so they must not run on the UI thread.
  * They throw [KeyVaultException] from the vault, [SshFileException] from the folder, and the
  * errors listed on each call.
@@ -39,6 +44,7 @@ import java.io.InputStream
 class SshKeys(
     private val vault: KeyVault,
     private val folder: SshFolder,
+    private val profiles: SshProfiles,
 ) : KeyFiles {
     /** The result of [make] and [importKey]. */
     data class Added(
@@ -58,6 +64,9 @@ class SshKeys(
      * @throws SshKeyException when the comment has a control character or is longer than 1024
      *   bytes, or the OS random source fails.
      * @throws KeyNameBusyException when [name] is being deleted.
+     * @throws KeyNameInUseException when [name] has no key and a profile still names it.
+     * @throws dev.tasty.android.core.SshProfileException when [name] has no key and the profile
+     *   file cannot be read.
      */
     @WorkerThread
     fun make(
@@ -67,7 +76,7 @@ class SshKeys(
         val made = makeEd25519Key(comment)
         try {
             return KeyNames.whileNotDeleting(name) {
-                val stored = vault.store(name, made.privateOpenssh)
+                val stored = storeNew(name, made.privateOpenssh)
                 made.privateOpenssh.fill(0)
                 when (stored) {
                     KeyVault.StoreResult.Inserted -> {
@@ -95,6 +104,9 @@ class SshKeys(
      *
      * @throws SshKeyImportException when [checkImportable] refuses the bytes.
      * @throws KeyNameBusyException when [name] is being deleted.
+     * @throws KeyNameInUseException when [name] has no key and a profile still names it.
+     * @throws dev.tasty.android.core.SshProfileException when [name] has no key and the profile
+     *   file cannot be read.
      */
     @WorkerThread
     fun importKey(
@@ -104,7 +116,7 @@ class SshKeys(
         try {
             checkImportable(privateKey)
             return KeyNames.whileNotDeleting(name) {
-                val stored = vault.store(name, privateKey)
+                val stored = storeNew(name, privateKey)
                 if (stored == KeyVault.StoreResult.Exists) {
                     Added(stored, publicLine(name))
                 } else {
@@ -117,6 +129,19 @@ class SshKeys(
             privateKey.fill(0)
         }
     }
+
+    /**
+     * Stores [secret] as [name] unless the name has a key. A name without a key is given one only
+     * while no profile names it; that check and the write are in the vault's change lock and the
+     * profile lock, in that order.
+     */
+    private fun storeNew(
+        name: String,
+        secret: ByteArray,
+    ): KeyVault.StoreResult =
+        vault.store(name, secret) { insert ->
+            if (name in vault.list()) false else profiles.whileKeyUnused(name, insert)
+        }
 
     /**
      * Reads a private key file from [input] (for one, a content URI opened from a file picker)
@@ -273,8 +298,9 @@ class SshKeys(
             return true
         }
 
-        /** The SSH keys of this app install: the app's [KeyVault] and [SshFolder]. */
-        fun forApp(context: Context): SshKeys = SshKeys(KeyVault.forApp(context), SshFolder.forApp(context))
+        /** The SSH keys of this app install: the app's [KeyVault], [SshFolder] and [SshProfiles]. */
+        fun forApp(context: Context): SshKeys =
+            SshKeys(KeyVault.forApp(context), SshFolder.forApp(context), SshProfiles.forApp(context))
     }
 }
 

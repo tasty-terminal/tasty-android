@@ -137,6 +137,26 @@ class SshProfiles internal constructor(
     override fun usersOfKey(name: String): List<String> = list().filter { name in it.keyNames }.map { it.id }
 
     /**
+     * Runs [block] in the profile lock unless the keys of a profile name [name], so no save adds
+     * the name to a profile between the check and the end of [block]. [SshKeys] stores a new key
+     * in it: a name a profile still points at gets no new key.
+     *
+     * @throws KeyNameInUseException when a profile names [name]; [block] did not run.
+     * @throws SshProfileException when the profile file cannot be read, so nothing tells whether
+     *   the name is used; [block] did not run.
+     */
+    @WorkerThread
+    internal fun <T> whileKeyUnused(
+        name: String,
+        block: () -> T,
+    ): T =
+        synchronized(LOCK) {
+            val users = load().filter { name in it.keyNames }.map { it.id }
+            if (users.isNotEmpty()) throw KeyNameInUseException(name, users)
+            block()
+        }
+
+    /**
      * Takes [name] out of the keys of every profile, from the latest list, in one save.
      * [ProfileSave.Unchanged] when no profile names it.
      */
@@ -247,3 +267,12 @@ class SshProfiles internal constructor(
         fun forApp(context: Context): SshProfiles = SshProfiles(File(context.filesDir, DIR_NAME))
     }
 }
+
+/**
+ * The key name [name] has no key, but the profiles [profileIds] still name it; no key was stored.
+ * Take the name out of those profiles first, so none of them gets a key it did not choose.
+ */
+class KeyNameInUseException(
+    val name: String,
+    val profileIds: List<String>,
+) : Exception("the key name $name is still named by ${profileIds.size} profile(s)")

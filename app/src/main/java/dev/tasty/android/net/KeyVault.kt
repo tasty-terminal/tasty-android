@@ -101,6 +101,12 @@ class KeyVault internal constructor(
      *
      * [secret] belongs to the caller and is not cleared; clear it when done with it.
      *
+     * [admit] decides in the change lock, after the secret is wrapped, whether the file is
+     * written: it calls `insert` (once) and returns what that gave to go on, returns false
+     * without calling it to leave the name as it is ([StoreResult.Exists]), or throws to refuse.
+     * Whatever lock it holds while it calls `insert` is held over the write; it may take the
+     * profile lock (the lock order at [KeyNames]).
+     *
      * @throws KeyVaultException when the name is invalid, the secret is longer than
      *   [MAX_SECRET_LEN], the Keystore fails or the file cannot be written.
      */
@@ -108,6 +114,7 @@ class KeyVault internal constructor(
     fun store(
         name: String,
         secret: ByteArray,
+        admit: (insert: () -> Boolean) -> Boolean = { it() },
     ): StoreResult {
         checkName(name)
         if (secret.size > MAX_SECRET_LEN) {
@@ -136,7 +143,7 @@ class KeyVault internal constructor(
         iv.copyInto(wrapped, MAGIC.size + 2)
         ciphertext.copyInto(wrapped, HEADER_LEN)
         val inserted =
-            changing(name) { files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) } }
+            changing(name) { admit { files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) } } }
         return if (inserted) StoreResult.Inserted else StoreResult.Exists
     }
 

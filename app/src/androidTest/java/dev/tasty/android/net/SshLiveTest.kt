@@ -279,14 +279,14 @@ class SshLiveTest {
             Setup.KnownHostAppKey -> {
                 folder.writeConfig(config.toByteArray())
                 folder.knownHostsFile.writeText(knownHosts + "\n")
-                SshKeys(vault, folder).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+                SshKeys(vault, folder, profiles).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
                 profiles.add(ALIAS, listOf(KEY_NAME))
             }
 
             Setup.KnownHostAppKeyNoUser -> {
                 folder.writeConfig("Host $ALIAS\n  HostName $host\n  Port $port\n".toByteArray())
                 folder.knownHostsFile.writeText(knownHosts + "\n")
-                SshKeys(vault, folder).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
+                SshKeys(vault, folder, profiles).importKey(KEY_NAME, SshKeyFixtures.OPENSSH_PLAIN.toByteArray())
                 profiles.add(ALIAS, listOf(KEY_NAME))
             }
 
