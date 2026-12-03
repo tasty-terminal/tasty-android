@@ -76,6 +76,21 @@ class GitParseTest {
     }
 
     @Test
+    fun pathsWithLineBreaksTabsAndSpacesComeAsTheyAre() {
+        val output =
+            "1 .M N... 100644 100644 100644 $head $head new\nline.txt\u0000" +
+                "2 R. N... 100644 100644 100644 $head $head R100 tab\there.txt\u0000old  name.txt\u0000" +
+                "? sp  ace\n.txt\u0000"
+        val status = ok(parseStatus(output.toByteArray(), truncated = false, oldGitFsmonitorUnverified = false))
+        assertEquals(listOf("new\nline.txt", "tab\there.txt", "sp  ace\n.txt"), status.entries.map { it.path })
+        assertEquals("old  name.txt", status.entries[1].origPath)
+
+        val worktrees = "worktree /srv/a\nb\u0000HEAD $head\u0000branch refs/heads/main\u0000\u0000".toByteArray()
+        val list = ok(parseWorktrees(worktrees, nulSeparated = true, truncated = false))
+        assertEquals("/srv/a\nb", list.entries.single().path)
+    }
+
+    @Test
     fun statusPathsThatAreNotUtf8AreMarked() {
         // `caf\xe9.txt` changed, `old\xff.txt` renamed to `new.txt`, `\xe9` untracked, then a UTF-8 one.
         val latin1 = 0xe9.toByte()
