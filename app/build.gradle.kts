@@ -249,9 +249,15 @@ dependencies {
         artifact { type = "aar" }
     }
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // The empty activity that the Compose UI tests draw in.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.lifecycle.runtime.testing)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    // The Compose UI tests wait through Espresso; the version they bring does not run on API 34 and up.
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }
