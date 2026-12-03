@@ -45,6 +45,19 @@ internal object LanguageDevice {
     }
 
     /**
+     * Stores [value] on disk at once, as the app's own store would; null removes it. The run of the
+     * instrumentation ends its process right after, before a store that writes later has written.
+     */
+    fun storeNow(value: String?) {
+        context
+            .getSharedPreferences(PreferencesLanguageStore.FILE, Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                val key = PreferencesLanguageStore.KEY
+                if (value == null) remove(key) else putString(key, value)
+            }
+    }
+
+    /**
      * The device's own languages, whatever the app's language is. From Android 13 on the process's
      * configuration carries the app's languages, so the system is asked instead.
      */
@@ -52,7 +65,10 @@ internal object LanguageDevice {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.getSystemService(LocaleManager::class.java).systemLocales.toLanguageTags()
         } else {
-            Resources.getSystem().configuration.locales.toLanguageTags()
+            Resources
+                .getSystem()
+                .configuration.locales
+                .toLanguageTags()
         }
 
     /**

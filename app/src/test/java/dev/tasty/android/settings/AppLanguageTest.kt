@@ -47,6 +47,12 @@ class AppLanguageTest {
 
     @Test
     fun eachLanguageHasItsOwnName() {
-        assertEquals(4, AppLanguage.Listed.entries.map { it.label }.toSet().size)
+        assertEquals(
+            4,
+            AppLanguage.Listed.entries
+                .map { it.label }
+                .toSet()
+                .size,
+        )
     }
 }

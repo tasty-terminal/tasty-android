@@ -39,10 +39,12 @@ class LanguageStartTest {
     fun seed() {
         assumeTrue(listOf("stored", "system", "choose").any { arguments.containsKey(it) })
         if (arguments.getString("keep") != "true") device.reset()
-        if (arguments.containsKey("stored")) device.store.write(argument("stored"))
+        if (arguments.containsKey("stored")) device.storeNow(argument("stored"))
         if (arguments.containsKey("system")) checkNotNull(device.system).write(argument("system").orEmpty())
         if (arguments.containsKey("choose")) {
             LanguageSetting.of(device.context).choose(AppLanguage.fromStored(argument("choose")))
+            // What the choice stored reaches the disk before this process ends.
+            device.storeNow(device.store.read())
         }
         device.log(TAG, "seed system='${device.system?.read()}' stored=${device.store.read()} aside=${device.setAside}")
     }
