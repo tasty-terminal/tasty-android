@@ -413,7 +413,11 @@ class KeyVault internal constructor(
         private val HEADER_LEN = MAGIC.size + 1 + 1 + IV_LEN
         private val KEY_LOCK = Any()
 
-        /** The lock of every file change and its count, for all folders. */
+        /**
+         * The lock of every file change and its count, for all folders. It is the first in the
+         * lock order of keys and profiles ([KeyNames]): the profile lock may be taken in it, and
+         * it is never taken in the profile lock.
+         */
         private val CHANGE_LOCK = Any()
 
         /** The changes of each folder, by canonical path; read and written in [CHANGE_LOCK]. */

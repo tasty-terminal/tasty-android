@@ -236,7 +236,11 @@ class SshProfiles internal constructor(
                 explicitPortFile = null,
             )
 
-        /** One lock for every instance: the app is one process and all of them share the file. */
+        /**
+         * One lock for every instance: the app is one process and all of them share the file.
+         * It is the second in the lock order of keys and profiles ([KeyNames]): nothing here
+         * takes the key vault's change lock, and the key names are only read in it.
+         */
         private val LOCK = Any()
 
         /** The profiles of this app install. They hold no secret, so they are under the files folder. */
