@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words the shared parts of the remote pages draw themselves. -->
+  <string name="btn_dismiss">Dismiss</string>
+</resources>
