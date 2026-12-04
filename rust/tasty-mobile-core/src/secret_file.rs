@@ -313,7 +313,7 @@ fn remove_temp(temp: &Path) {
 }
 
 /// Syncs `dir` so a rename in it survives a power loss.
-fn sync_dir(dir: &Path) -> Result<(), SecretFileError> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<(), SecretFileError> {
     #[cfg(test)]
     if fault::sync_fails() {
         return Err(SecretFileError::io(
@@ -330,7 +330,7 @@ fn sync_dir(dir: &Path) -> Result<(), SecretFileError> {
 /// Renames `from` to `to` unless something is at `to` (`EEXIST`). The `renameat2` syscall with
 /// `RENAME_NOREPLACE`, called directly because bionic has its wrapper only from API level 30
 /// and the app supports API level 29.
-fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (c_path(from)?, c_path(to)?);
     // SAFETY: both pointers are NUL-terminated strings owned by `from` and `to`, which live
     // until the call returns; the kernel only reads them. The arguments match the kernel

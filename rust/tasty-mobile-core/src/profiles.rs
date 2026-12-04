@@ -20,7 +20,8 @@
 //! The file is not secret. It is published whole (`secret_file`), private to the app like the
 //! other files. A file that does not read, has an unknown key, another version or a value that
 //! breaks a rule below is reported and left as it is; it is never overwritten from a partial
-//! read.
+//! read. The app may then move it aside whole and start an empty file
+//! ([`ssh_profiles_set_aside`]); its bytes stay in the moved file.
 //!
 //! Linux and Android only, like `secret_file`.
 
@@ -45,6 +46,8 @@ const MAX_FILE_LEN: usize = 1024 * 1024;
 const MAX_ALIAS_LEN: usize = 255;
 /// The first lines of the file.
 const HEADER: &str = "# The Tasty values of the app's SSH profiles. Written by the app.\n\n";
+/// The most names [`ssh_profiles_set_aside`] tries, the stamped name and its numbered ones.
+const SET_ASIDE_NAMES: u32 = 1000;
 
 /// How to find the port of the remote Tasty for a profile. A missing value means the Tasty
 /// default. Strings are not empty and have no control character.
@@ -381,6 +384,90 @@ pub fn ssh_profiles_save(
     let path = dir.join(FILE_NAME);
     let change = secret_file::replace_reporting(dir, "profiles", &path, text.as_bytes())?;
     Ok(change.into())
+}
+
+/// What [`ssh_profiles_set_aside`] did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProfilesSetAside {
+    /// The name the file has now, in the same folder.
+    pub backup_name: String,
+    /// How the empty file in its place was written: published, or published with the folder not
+    /// synced after it. `None` when it could not be written; no file is at the name then, which
+    /// reads as no profiles too.
+    pub empty_file: Option<FileChange>,
+}
+
+/// Moves the profile file in the folder `dir` aside and writes an empty one in its place, for a
+/// file that read to its end but cannot be used ([`SshProfileError::BadFile`] or
+/// [`SshProfileError::TooLarge`] from [`ssh_profiles_load`]); the caller decides that.
+///
+/// The file is renamed in the same folder to `profiles.toml.broken-<stamp>`, or with `-2`, `-3`
+/// and on after it when that name is taken. A name that is taken is never replaced, and the file
+/// is neither changed nor removed: its bytes stay under the new name. `stamp` is letters, digits
+/// and `-` only, such as a UTC time `20261204-103000`.
+///
+/// When the rename fails, nothing is written and the file stays as it was (`Io`); `Invalid` when
+/// `stamp` is not of that form. Once it is renamed the folder is synced with the empty file
+/// ([`ProfilesSetAside::empty_file`]).
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn ssh_profiles_set_aside(
+    dir: String,
+    stamp: String,
+) -> Result<ProfilesSetAside, SshProfileError> {
+    if stamp.is_empty()
+        || !stamp
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(SshProfileError::Invalid {
+            reason: format!("the stamp {stamp:?} is not letters, digits and -"),
+        });
+    }
+    let folder = Path::new(&dir);
+    let path = folder.join(FILE_NAME);
+    let stamped = format!("{FILE_NAME}.broken-{stamp}");
+    let mut backup_name = None;
+    for n in 1..=SET_ASIDE_NAMES {
+        let name = if n == 1 {
+            stamped.clone()
+        } else {
+            format!("{stamped}-{n}")
+        };
+        match secret_file::rename_noreplace(&path, &folder.join(&name)) {
+            Ok(()) => {
+                backup_name = Some(name);
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(SshProfileError::Io {
+                    reason: format!("cannot set {} aside: {e}", path.display()),
+                });
+            }
+        }
+    }
+    let Some(backup_name) = backup_name else {
+        return Err(SshProfileError::Io {
+            reason: format!(
+                "cannot set {} aside: {SET_ASIDE_NAMES} names after {stamped} are taken",
+                path.display()
+            ),
+        });
+    };
+    let empty_file = match ssh_profiles_save(dir.clone(), Vec::new()) {
+        Ok(change) => Some(change),
+        Err(_) => {
+            // The rename still has to survive a power loss; the empty file is not there.
+            let _ignored = secret_file::sync_dir(folder);
+            None
+        }
+    };
+    Ok(ProfilesSetAside {
+        backup_name,
+        empty_file,
+    })
 }
 
 /// Why a profile's Host alias cannot be handed to the SSH library as the destination. The app
@@ -840,6 +927,103 @@ mod tests {
             ssh_profiles_load(dir.dir_string()),
             Ok(vec![profile(ID_A, "a")])
         );
+    }
+
+    #[test]
+    fn an_unusable_file_is_set_aside_and_an_empty_one_starts() {
+        let header = format!("version = 1\n[[profile]]\nid = \"{ID_A}\"\nalias = \"a\"\n");
+        let cases: Vec<Vec<u8>> = vec![
+            b"\xff\xfe".to_vec(),
+            b"not toml [".to_vec(),
+            b"version = 2\n".to_vec(),
+            format!("{header}[[profile]]\nid = \"{ID_A}\"\nalias = \"b\"\n").into_bytes(),
+            vec![b'#'; MAX_FILE_LEN + 1],
+        ];
+        for (i, case) in cases.iter().enumerate() {
+            let dir = TempDir::new(&format!("aside-{i}"));
+            std::fs::create_dir(dir.dir()).expect("create");
+            std::fs::write(dir.file(), case).expect("write");
+            let error = ssh_profiles_load(dir.dir_string()).expect_err("an unusable file");
+            let unusable = matches!(error, SshProfileError::BadFile { .. })
+                || matches!(error, SshProfileError::TooLarge { .. });
+            assert!(unusable, "{i}: {error:?}");
+            let aside = ssh_profiles_set_aside(dir.dir_string(), "20261204-103000".into())
+                .expect("set aside");
+            assert_eq!(aside.backup_name, "profiles.toml.broken-20261204-103000");
+            assert_eq!(aside.empty_file, Some(FileChange::Published));
+            let kept = std::fs::read(dir.dir().join(&aside.backup_name)).expect("read");
+            assert_eq!(&kept, case, "{i}");
+            assert!(dir.file().is_file(), "{i}");
+            assert_eq!(ssh_profiles_load(dir.dir_string()), Ok(Vec::new()), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_name_already_taken_is_never_replaced() {
+        let dir = TempDir::new("aside-taken");
+        std::fs::create_dir(dir.dir()).expect("create");
+        let first = dir.dir().join("profiles.toml.broken-s");
+        let second = dir.dir().join("profiles.toml.broken-s-2");
+        std::fs::write(&first, b"first").expect("write");
+        std::fs::write(&second, b"second").expect("write");
+        std::fs::write(dir.file(), b"not toml [").expect("write");
+        let aside = ssh_profiles_set_aside(dir.dir_string(), "s".into()).expect("set aside");
+        assert_eq!(aside.backup_name, "profiles.toml.broken-s-3");
+        assert_eq!(std::fs::read(&first).expect("read"), b"first");
+        assert_eq!(std::fs::read(&second).expect("read"), b"second");
+        let third = std::fs::read(dir.dir().join(&aside.backup_name)).expect("read");
+        assert_eq!(third, b"not toml [");
+    }
+
+    #[test]
+    fn a_rename_that_fails_writes_no_empty_file() {
+        let dir = TempDir::new("aside-missing");
+        std::fs::create_dir(dir.dir()).expect("create");
+        let error = ssh_profiles_set_aside(dir.dir_string(), "s".into()).expect_err("no file");
+        assert!(matches!(error, SshProfileError::Io { .. }), "{error:?}");
+        assert!(!dir.file().exists());
+        assert!(!dir.dir().join("profiles.toml.broken-s").exists());
+
+        // A folder that takes no new name: the file stays where it was, as it was. Root renames
+        // in it anyway, so there is nothing to see as root.
+        // SAFETY: geteuid has no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let shut = TempDir::new("aside-shut");
+        std::fs::create_dir(shut.dir()).expect("create");
+        std::fs::write(shut.file(), b"not toml [").expect("write");
+        let set_mode = |mode| {
+            std::fs::set_permissions(shut.dir(), std::fs::Permissions::from_mode(mode))
+                .expect("chmod")
+        };
+        set_mode(0o500);
+        let error = ssh_profiles_set_aside(shut.dir_string(), "s".into());
+        set_mode(0o700);
+        assert!(
+            matches!(error, Err(SshProfileError::Io { .. })),
+            "{error:?}"
+        );
+        assert_eq!(std::fs::read(shut.file()).expect("read"), b"not toml [");
+        assert!(!shut.dir().join("profiles.toml.broken-s").exists());
+    }
+
+    #[test]
+    fn a_stamp_that_is_not_a_plain_name_is_refused() {
+        let dir = TempDir::new("aside-stamp");
+        std::fs::create_dir(dir.dir()).expect("create");
+        std::fs::write(dir.file(), b"not toml [").expect("write");
+        for stamp in ["", "../x", "a b", "a/b", "a.b"] {
+            let error = ssh_profiles_set_aside(dir.dir_string(), stamp.into()).expect_err(stamp);
+            assert!(
+                matches!(error, SshProfileError::Invalid { .. }),
+                "{stamp}: {error:?}"
+            );
+        }
+        assert_eq!(std::fs::read(dir.file()).expect("read"), b"not toml [");
+        // The control: a plain stamp moves it.
+        ssh_profiles_set_aside(dir.dir_string(), "test-1".into()).expect("set aside");
+        assert!(dir.dir().join("profiles.toml.broken-test-1").is_file());
     }
 
     #[test]
