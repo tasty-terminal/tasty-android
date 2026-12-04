@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- Text sent by others -->
+  <string name="text_from_remote">リモートから受信</string>
+  <string name="text_from_config">SSH 設定から取得</string>
+  <string name="text_details">詳細</string>
+
+  <!-- Feedback buttons -->
+  <string name="btn_try_again">再試行</string>
+  <string name="btn_reconnect">再接続</string>
+  <string name="btn_cancel">キャンセル</string>
+  <string name="btn_cancel_other">別の接続をキャンセル</string>
+  <string name="btn_ask_permission">権限をリクエスト</string>
+  <string name="btn_open_settings">設定を開く</string>
+  <string name="btn_set_shell">シェルを設定</string>
+  <string name="btn_edit_config">SSH 設定を編集</string>
+  <string name="btn_go_remote">リモートを開く</string>
+  <string name="btn_reload">再読み込み</string>
+
+  <!-- Save results -->
+  <string name="save_failed">保存できませんでした。変更はありません。</string>
+
+  <!-- Connection states -->
+  <string name="conn_no_signal_title">アプリの状態を監視できません</string>
+  <string name="conn_no_signal_body">Tasty はアプリの状態を監視できない場合、SSH 接続を開きません。</string>
+  <string name="conn_profile_gone_title">このホストは削除されました</string>
+  <string name="conn_auth_failed">認証に失敗しました</string>
+  <string name="conn_host_key_unknown">ホスト鍵が承認されませんでした</string>
+  <string name="conn_host_key_unknown_body">Tasty が初めて認識したサーバーの鍵は承認されませんでした。</string>
+  <string name="conn_host_key_rejected">ホスト鍵が拒否されました</string>
+  <string name="conn_user_missing">このホストのユーザー名がありません</string>
+  <string name="conn_config_problem">SSH 設定に問題があります</string>
+  <string name="conn_local_denied">ローカルネットワークへのアクセスが無効です</string>
+  <string name="conn_local_denied_body">Tasty がこのホストに接続するには、ローカルネットワークへのアクセス権限が必要です。</string>
+  <string name="conn_local_blocked">Android がこの接続をブロックしました</string>
+  <string name="conn_local_blocked_body">ローカルネットワークの権限により、%1$s への接続がブロックされました（%2$s）。</string>
+  <string name="conn_channel_failed_title">サーバーが新しいチャネルの作成を拒否しました</string>
+  <string name="conn_channel_failed_body">SSH セッション自体は開いたままです。</string>
+  <string name="conn_failed">%1$s に接続できませんでした</string>
+  <string name="conn_app_error">Tasty で内部エラーが発生しました</string>
+
+  <!-- SFTP failures -->
+  <string name="file_permission_denied">アクセスが拒否されました</string>
+  <string name="file_not_found">見つかりません</string>
+  <string name="file_subsystem">サーバーが SFTP を受け付けませんでした</string>
+  <string name="file_subsystem_body">サーバーは理由を返しませんでした。</string>
+  <string name="file_ended">SFTP の開始前に SSH が終了しました</string>
+  <string name="file_ended_body">終了ステータス：%1$s</string>
+  <string name="file_lost">SFTP 接続が切断されました</string>
+  <string name="file_timeout">%1$d 秒以内に応答がありませんでした</string>
+  <string name="file_other">SFTP エラー %1$s</string>
+  <string name="file_other_no_code">SFTP エラー</string>
+  <string name="file_unknown_target">このホストは登録されていません</string>
+  <string name="file_no_setup">SSH が設定されていません</string>
+
+  <!-- Failures at the app's edge; the reason text that comes with each is shown under Details -->
+  <string name="fail_profile_bad_file">ホストファイルが Tasty の形式ではありません</string>
+  <string name="fail_profile_invalid">ホストがルールに適合しないため、何も保存しませんでした</string>
+  <string name="fail_profile_too_large">ホストファイルが 1 MiB を超えています</string>
+  <string name="fail_random">乱数データを取得できませんでした</string>
+  <string name="fail_io">ファイルシステムエラー</string>
+  <string name="fail_unsupported">このストレージにはファイルを安全に保存できません</string>
+  <string name="fail_key_name">文字、数字、_、- のいずれかを使って 1〜64 文字で入力してください</string>
+  <string name="fail_public_line">公開鍵の行が無効です</string>
+  <string name="fail_too_large">ファイルが大きすぎます</string>
+  <string name="fail_unsafe">SSH フォルダーまたはその中のファイルが Tasty 専用ではありません。Tasty は該当箇所を変更しませんでした。</string>
+  <string name="fail_alias_not_destination">SSH はこの別名を接続先以外のものとして解釈します</string>
+  <string name="fail_key_missing">鍵 %1$s が存在しません</string>
+  <string name="fail_key_store">鍵ストアを読み込めませんでした</string>
+  <string name="fail_key_unreadable">鍵 %1$s を読み込めませんでした</string>
+  <string name="fail_key_unsupported">Tasty は %1$s の鍵形式に対応していません</string>
+  <string name="fail_passphrase_required">%1$s のパスフレーズが入力されていません</string>
+  <string name="fail_wrong_passphrase">%1$s のパスフレーズが正しくありません</string>
+  <string name="fail_key_failed">鍵 %1$s を読み込めませんでした</string>
+  <string name="fail_changed">Tasty が読み込んでいる間にホスト情報が繰り返し変更されました</string>
+  <string name="fail_profile_store">登録前にホスト情報を読み直せませんでした</string>
+  <string name="fail_target_refused">SSH がこの接続先を拒否しました</string>
+  <string name="fail_target_closed">SSH は終了処理中です</string>
+  <string name="fail_vault_bad_format">保存されている鍵が破損しています。Tasty はファイルをそのまま残しました。</string>
+  <string name="fail_vault_key_missing">この鍵を保護する Android Keystore の鍵がなくなっています。Tasty はファイルをそのまま残しました。</string>
+  <string name="fail_vault_key_invalidated">この鍵を保護する Android Keystore の鍵が無効になりました。Tasty はファイルをそのまま残しました。</string>
+  <string name="fail_vault_unauthentic">保存されている鍵の整合性チェックに失敗しました</string>
+  <string name="fail_vault_keystore">Android Keystore エラー</string>
+  <string name="fail_vault_storage">保存されている鍵を読み書きできませんでした</string>
+  <string name="fail_import_empty">ファイルは空です</string>
+  <string name="fail_import_not_text">ファイルは UTF-8 のテキストではありません</string>
+  <string name="fail_import_unsupported">Tasty はこの形式の鍵を読み込めません。OpenSSH 形式の鍵に変換してください。</string>
+  <string name="fail_import_comment">鍵のコメントが無効です</string>
+  <string name="fail_setup">SSH を起動できませんでした</string>
+  <string name="fail_target">ホストを SSH に登録できませんでした</string>
+  <string name="fail_picker">選択したファイルを読み込めませんでした</string>
+  <string name="config_conflict_band">保存できませんでした。この画面で読み込んだ後に SSH 設定が変更されました。</string>
+  <string name="key_blocked_deleting_band">%1$s はまだ削除中です。</string>
+</resources>

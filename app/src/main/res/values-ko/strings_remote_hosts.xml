@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- Text sent by others -->
+  <string name="text_from_remote">원격에서 받은 내용</string>
+  <string name="text_from_config">SSH 설정에서 가져온 내용</string>
+  <string name="text_details">세부 정보</string>
+
+  <!-- Feedback buttons -->
+  <string name="btn_try_again">다시 시도</string>
+  <string name="btn_reconnect">재연결</string>
+  <string name="btn_cancel">취소</string>
+  <string name="btn_cancel_other">다른 연결 취소</string>
+  <string name="btn_ask_permission">권한 요청</string>
+  <string name="btn_open_settings">설정 열기</string>
+  <string name="btn_set_shell">셸 설정</string>
+  <string name="btn_edit_config">SSH 설정 편집</string>
+  <string name="btn_go_remote">원격 화면으로 이동</string>
+  <string name="btn_reload">새로고침</string>
+
+  <!-- Save results -->
+  <string name="save_failed">저장하지 못했습니다. 바뀐 것은 없습니다.</string>
+
+  <!-- Connection states -->
+  <string name="conn_no_signal_title">앱 상태를 모니터링할 수 없음</string>
+  <string name="conn_no_signal_body">Tasty는 앱 상태를 모니터링할 수 없으면 SSH 연결을 열지 않습니다.</string>
+  <string name="conn_profile_gone_title">삭제된 호스트</string>
+  <string name="conn_auth_failed">인증 실패</string>
+  <string name="conn_host_key_unknown">호스트 키가 승인되지 않음</string>
+  <string name="conn_host_key_unknown_body">Tasty에서 처음 본 서버 키가 승인되지 않았습니다.</string>
+  <string name="conn_host_key_rejected">호스트 키가 거부됨</string>
+  <string name="conn_user_missing">이 호스트의 사용자 이름 없음</string>
+  <string name="conn_config_problem">SSH 설정 문제</string>
+  <string name="conn_local_denied">로컬 네트워크 접근이 꺼져 있음</string>
+  <string name="conn_local_denied_body">Tasty에서 이 호스트에 연결하려면 로컬 네트워크 접근 권한이 필요합니다.</string>
+  <string name="conn_local_blocked">Android가 이 연결을 차단함</string>
+  <string name="conn_local_blocked_body">로컬 네트워크 권한으로 인해 %1$s 연결이 차단됐습니다(%2$s).</string>
+  <string name="conn_channel_failed_title">서버에서 새 채널을 거부함</string>
+  <string name="conn_channel_failed_body">SSH 세션은 여전히 열려 있습니다.</string>
+  <string name="conn_failed">%1$s에 연결하지 못함</string>
+  <string name="conn_app_error">Tasty 내부 오류</string>
+
+  <!-- SFTP failures -->
+  <string name="file_permission_denied">권한이 거부됨</string>
+  <string name="file_not_found">찾을 수 없음</string>
+  <string name="file_subsystem">서버에서 SFTP를 허용하지 않음</string>
+  <string name="file_subsystem_body">서버에서 이유를 알려 주지 않았습니다.</string>
+  <string name="file_ended">SFTP가 시작되기 전에 SSH가 종료됨</string>
+  <string name="file_ended_body">종료 상태: %1$s</string>
+  <string name="file_lost">SFTP 연결이 끊김</string>
+  <string name="file_timeout">%1$d초 안에 응답이 없었음</string>
+  <string name="file_other">SFTP 오류 %1$s</string>
+  <string name="file_other_no_code">SFTP 오류</string>
+  <string name="file_unknown_target">등록되지 않은 호스트</string>
+  <string name="file_no_setup">SSH가 설정되지 않음</string>
+
+  <!-- Failures at the app's edge; the reason text that comes with each is shown under Details -->
+  <string name="fail_profile_bad_file">호스트 파일이 Tasty 형식이 아닙니다</string>
+  <string name="fail_profile_invalid">호스트가 규칙에 맞지 않아 아무것도 저장하지 않았습니다</string>
+  <string name="fail_profile_too_large">호스트 파일이 1 MiB를 초과합니다</string>
+  <string name="fail_random">난수 데이터를 얻지 못했습니다</string>
+  <string name="fail_io">파일 시스템 오류</string>
+  <string name="fail_unsupported">이 저장소에서는 파일을 안전하게 저장할 수 없습니다</string>
+  <string name="fail_key_name">문자, 숫자, _, -를 사용해 1~64자로 입력하세요</string>
+  <string name="fail_public_line">공개 키 줄이 유효하지 않습니다</string>
+  <string name="fail_too_large">파일이 너무 큽니다</string>
+  <string name="fail_unsafe">SSH 폴더나 그 안의 파일에 Tasty만 접근할 수 있도록 설정되어 있지 않습니다. Tasty는 그대로 두었습니다.</string>
+  <string name="fail_alias_not_destination">SSH에서 이 별칭을 연결 대상이 아닌 다른 값으로 해석합니다</string>
+  <string name="fail_key_missing">키 %1$s이(가) 존재하지 않습니다</string>
+  <string name="fail_key_store">키 저장소를 읽지 못했습니다</string>
+  <string name="fail_key_unreadable">키 %1$s을(를) 읽지 못했습니다</string>
+  <string name="fail_key_unsupported">Tasty는 %1$s 키의 형식을 지원하지 않습니다</string>
+  <string name="fail_passphrase_required">키 %1$s의 암호 문구를 입력하지 않았습니다</string>
+  <string name="fail_wrong_passphrase">키 %1$s의 암호 문구가 올바르지 않습니다</string>
+  <string name="fail_key_failed">키 %1$s을(를) 불러오지 못했습니다</string>
+  <string name="fail_changed">Tasty가 읽는 동안 호스트 정보가 계속 바뀌었습니다</string>
+  <string name="fail_profile_store">등록 전에 호스트 정보를 다시 읽지 못했습니다</string>
+  <string name="fail_target_refused">SSH에서 이 연결 대상을 거부했습니다</string>
+  <string name="fail_target_closed">SSH를 종료하는 중입니다</string>
+  <string name="fail_vault_bad_format">저장된 키가 손상됐습니다. Tasty는 파일을 그대로 두었습니다.</string>
+  <string name="fail_vault_key_missing">이 키를 보호하는 Android Keystore 키가 없어졌습니다. Tasty는 파일을 그대로 두었습니다.</string>
+  <string name="fail_vault_key_invalidated">이 키를 보호하는 Android Keystore 키를 더 이상 사용할 수 없습니다. Tasty는 파일을 그대로 두었습니다.</string>
+  <string name="fail_vault_unauthentic">저장된 키가 무결성 검사를 통과하지 못했습니다</string>
+  <string name="fail_vault_keystore">Android Keystore 오류</string>
+  <string name="fail_vault_storage">저장된 키를 읽거나 쓸 수 없었습니다</string>
+  <string name="fail_import_empty">파일이 비어 있습니다</string>
+  <string name="fail_import_not_text">파일이 UTF-8 텍스트가 아닙니다</string>
+  <string name="fail_import_unsupported">Tasty에서 이 형식의 키를 읽을 수 없습니다. OpenSSH 형식의 키로 변환하세요.</string>
+  <string name="fail_import_comment">키의 주석이 유효하지 않습니다</string>
+  <string name="fail_setup">SSH를 시작하지 못했습니다</string>
+  <string name="fail_target">SSH에 호스트를 등록하지 못했습니다</string>
+  <string name="fail_picker">선택한 파일을 읽지 못했습니다</string>
+  <string name="config_conflict_band">저장하지 못했습니다. 이 화면에서 읽어 온 뒤 SSH 설정이 바뀌었습니다.</string>
+  <string name="key_blocked_deleting_band">키 %1$s의 삭제가 아직 진행 중입니다.</string>
+</resources>

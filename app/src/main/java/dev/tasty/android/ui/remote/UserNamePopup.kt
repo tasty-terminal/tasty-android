@@ -40,9 +40,8 @@ fun UserNamePopup(
 
 /** The feedback of a user name the app does not offer to add. */
 fun userNameFeedback(proposal: UserNameProposal.EditConfig): Feedback =
-    Feedback(
-        title = R.string.feedback_config_title,
-        message = R.string.feedback_user_edit_config,
-        args = listOf(proposal.host),
+    failed(
+        words(R.string.feedback_config_title),
+        words(R.string.feedback_user_edit_config, proposal.host),
         actions = listOf(FeedbackAction.EditConfig),
     )

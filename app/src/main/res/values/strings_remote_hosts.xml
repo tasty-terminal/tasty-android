@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- Text sent by others -->
+  <string name="text_from_remote">Sent by the remote</string>
+  <string name="text_from_config">From SSH config</string>
+  <string name="text_details">Details</string>
+
+  <!-- Feedback buttons -->
+  <string name="btn_try_again">Try again</string>
+  <string name="btn_reconnect">Reconnect</string>
+  <string name="btn_cancel">Cancel</string>
+  <string name="btn_cancel_other">Cancel other</string>
+  <string name="btn_ask_permission">Ask for permission</string>
+  <string name="btn_open_settings">Open settings</string>
+  <string name="btn_set_shell">Set shell</string>
+  <string name="btn_edit_config">Edit SSH config</string>
+  <string name="btn_go_remote">Go to Remote</string>
+  <string name="btn_reload">Reload</string>
+
+  <!-- Save results -->
+  <string name="save_failed">Not saved. Nothing changed.</string>
+
+  <!-- Connection states -->
+  <string name="conn_no_signal_title">Can\'t watch the app state</string>
+  <string name="conn_no_signal_body">Tasty doesn\'t open SSH without it.</string>
+  <string name="conn_profile_gone_title">This host was deleted</string>
+  <string name="conn_auth_failed">Authentication failed</string>
+  <string name="conn_host_key_unknown">The host key was not accepted</string>
+  <string name="conn_host_key_unknown_body">The server\'s key was new to Tasty, and it was not accepted.</string>
+  <string name="conn_host_key_rejected">The host key was rejected</string>
+  <string name="conn_user_missing">No user name for this host</string>
+  <string name="conn_config_problem">SSH config problem</string>
+  <string name="conn_local_denied">Local network access is off</string>
+  <string name="conn_local_denied_body">Tasty needs the local network permission to reach this host.</string>
+  <string name="conn_local_blocked">Android blocked this connection</string>
+  <string name="conn_local_blocked_body">The local network permission blocked the connection to %1$s (%2$s).</string>
+  <string name="conn_channel_failed_title">The server refused a new channel</string>
+  <string name="conn_channel_failed_body">The SSH session itself is still open.</string>
+  <string name="conn_failed">Couldn\'t connect to %1$s</string>
+  <string name="conn_app_error">Tasty hit an internal error</string>
+
+  <!-- SFTP failures -->
+  <string name="file_permission_denied">Permission denied</string>
+  <string name="file_not_found">Not found</string>
+  <string name="file_subsystem">The server did not accept SFTP</string>
+  <string name="file_subsystem_body">It gave no reason.</string>
+  <string name="file_ended">SSH ended before SFTP started</string>
+  <string name="file_ended_body">Exit status: %1$s</string>
+  <string name="file_lost">The SFTP connection was lost</string>
+  <string name="file_timeout">No answer in %1$d s</string>
+  <string name="file_other">SFTP error %1$s</string>
+  <string name="file_other_no_code">SFTP error</string>
+  <string name="file_unknown_target">This host is not registered</string>
+  <string name="file_no_setup">SSH is not set up</string>
+
+  <!-- Failures at the app's edge; the reason text that comes with each is shown under Details -->
+  <string name="fail_profile_bad_file">The hosts file is not in Tasty\'s format</string>
+  <string name="fail_profile_invalid">The host breaks a rule, so nothing was saved</string>
+  <string name="fail_profile_too_large">The hosts file is over 1 MiB</string>
+  <string name="fail_random">Couldn\'t get random data</string>
+  <string name="fail_io">File system error</string>
+  <string name="fail_unsupported">This storage can\'t save the file safely</string>
+  <string name="fail_key_name">Use 1 to 64 letters, digits, _ or -</string>
+  <string name="fail_public_line">The public key line is not valid</string>
+  <string name="fail_too_large">The file is too large</string>
+  <string name="fail_unsafe">The SSH folder or a file in it is not private to Tasty. Tasty left it unchanged.</string>
+  <string name="fail_alias_not_destination">SSH reads this alias as something other than a destination</string>
+  <string name="fail_key_missing">The key %1$s doesn\'t exist</string>
+  <string name="fail_key_store">Couldn\'t read the key store</string>
+  <string name="fail_key_unreadable">Couldn\'t read the key %1$s</string>
+  <string name="fail_key_unsupported">Tasty doesn\'t use the format of %1$s</string>
+  <string name="fail_passphrase_required">No passphrase was given for %1$s</string>
+  <string name="fail_wrong_passphrase">Wrong passphrase for %1$s</string>
+  <string name="fail_key_failed">Couldn\'t load the key %1$s</string>
+  <string name="fail_changed">The host kept changing while Tasty read it</string>
+  <string name="fail_profile_store">Couldn\'t read the host again before registering it</string>
+  <string name="fail_target_refused">SSH refused this destination</string>
+  <string name="fail_target_closed">SSH is shutting down</string>
+  <string name="fail_vault_bad_format">The stored key is damaged. Tasty left the file in place.</string>
+  <string name="fail_vault_key_missing">The Android Keystore key that protects this key is gone. Tasty left the file in place.</string>
+  <string name="fail_vault_key_invalidated">The Android Keystore key that protects this key no longer works. Tasty left the file in place.</string>
+  <string name="fail_vault_unauthentic">The stored key failed its integrity check</string>
+  <string name="fail_vault_keystore">Android Keystore error</string>
+  <string name="fail_vault_storage">Couldn\'t read or write the stored key</string>
+  <string name="fail_import_empty">The file is empty</string>
+  <string name="fail_import_not_text">The file is not UTF-8 text</string>
+  <string name="fail_import_unsupported">Tasty can\'t read this key format. Convert it to an OpenSSH key.</string>
+  <string name="fail_import_comment">The key comment is not valid</string>
+  <string name="fail_setup">SSH couldn\'t start</string>
+  <string name="fail_target">Couldn\'t register the host with SSH</string>
+  <string name="fail_picker">Couldn\'t read the chosen file</string>
+  <string name="config_conflict_band">Not saved. SSH config changed after this screen read it.</string>
+  <string name="key_blocked_deleting_band">%1$s is still being deleted.</string>
+</resources>

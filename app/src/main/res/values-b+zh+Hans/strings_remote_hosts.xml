@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- Text sent by others -->
+  <string name="text_from_remote">来自远程端</string>
+  <string name="text_from_config">来自 SSH 配置</string>
+  <string name="text_details">详情</string>
+
+  <!-- Feedback buttons -->
+  <string name="btn_try_again">重试</string>
+  <string name="btn_reconnect">重新连接</string>
+  <string name="btn_cancel">取消</string>
+  <string name="btn_cancel_other">取消另一个连接</string>
+  <string name="btn_ask_permission">请求权限</string>
+  <string name="btn_open_settings">打开设置</string>
+  <string name="btn_set_shell">设置 Shell</string>
+  <string name="btn_edit_config">编辑 SSH 配置</string>
+  <string name="btn_go_remote">前往远程页面</string>
+  <string name="btn_reload">重新加载</string>
+
+  <!-- Save results -->
+  <string name="save_failed">未保存。未发生任何更改。</string>
+
+  <!-- Connection states -->
+  <string name="conn_no_signal_title">无法监测应用状态</string>
+  <string name="conn_no_signal_body">无法监测应用状态时，Tasty 不会建立 SSH 连接。</string>
+  <string name="conn_profile_gone_title">此主机已删除</string>
+  <string name="conn_auth_failed">身份验证失败</string>
+  <string name="conn_host_key_unknown">主机密钥未被接受</string>
+  <string name="conn_host_key_unknown_body">Tasty 首次遇到此服务器的密钥，该密钥未被接受。</string>
+  <string name="conn_host_key_rejected">主机密钥被拒绝</string>
+  <string name="conn_user_missing">此主机未设置用户名</string>
+  <string name="conn_config_problem">SSH 配置有问题</string>
+  <string name="conn_local_denied">本地网络访问已关闭</string>
+  <string name="conn_local_denied_body">Tasty 需要本地网络权限才能连接到此主机。</string>
+  <string name="conn_local_blocked">Android 已阻止此连接</string>
+  <string name="conn_local_blocked_body">本地网络权限阻止了到 %1$s 的连接（%2$s）。</string>
+  <string name="conn_channel_failed_title">服务器拒绝打开新通道</string>
+  <string name="conn_channel_failed_body">SSH 会话本身仍保持打开。</string>
+  <string name="conn_failed">无法连接到 %1$s</string>
+  <string name="conn_app_error">Tasty 发生内部错误</string>
+
+  <!-- SFTP failures -->
+  <string name="file_permission_denied">权限被拒绝</string>
+  <string name="file_not_found">未找到</string>
+  <string name="file_subsystem">服务器未接受 SFTP</string>
+  <string name="file_subsystem_body">服务器未提供原因。</string>
+  <string name="file_ended">SSH 在 SFTP 启动前已结束</string>
+  <string name="file_ended_body">退出状态：%1$s</string>
+  <string name="file_lost">SFTP 连接已断开</string>
+  <string name="file_timeout">%1$d 秒内未收到响应</string>
+  <string name="file_other">SFTP 错误 %1$s</string>
+  <string name="file_other_no_code">SFTP 错误</string>
+  <string name="file_unknown_target">此主机未注册</string>
+  <string name="file_no_setup">尚未配置 SSH</string>
+
+  <!-- Failures at the app's edge; the reason text that comes with each is shown under Details -->
+  <string name="fail_profile_bad_file">主机文件格式与 Tasty 要求的格式不符</string>
+  <string name="fail_profile_invalid">主机不符合规则，未保存任何内容</string>
+  <string name="fail_profile_too_large">主机文件超过 1 MiB</string>
+  <string name="fail_random">无法获取随机数据</string>
+  <string name="fail_io">文件系统错误</string>
+  <string name="fail_unsupported">无法在此存储空间安全保存文件</string>
+  <string name="fail_key_name">请输入 1 到 64 个字符，只能使用字母、数字、_ 或 -</string>
+  <string name="fail_public_line">公钥行无效</string>
+  <string name="fail_too_large">文件过大</string>
+  <string name="fail_unsafe">SSH 文件夹或其中的某个文件并非仅供 Tasty 访问。Tasty 未做更改。</string>
+  <string name="fail_alias_not_destination">SSH 将此别名解析为其他内容，而非连接目标</string>
+  <string name="fail_key_missing">密钥 %1$s 不存在</string>
+  <string name="fail_key_store">无法读取密钥库</string>
+  <string name="fail_key_unreadable">无法读取密钥 %1$s</string>
+  <string name="fail_key_unsupported">Tasty 不支持 %1$s 的密钥格式</string>
+  <string name="fail_passphrase_required">未提供 %1$s 的口令</string>
+  <string name="fail_wrong_passphrase">%1$s 的口令错误</string>
+  <string name="fail_key_failed">无法加载密钥 %1$s</string>
+  <string name="fail_changed">Tasty 读取期间，主机信息持续变化</string>
+  <string name="fail_profile_store">注册前无法重新读取主机信息</string>
+  <string name="fail_target_refused">SSH 拒绝了此连接目标</string>
+  <string name="fail_target_closed">SSH 正在关闭</string>
+  <string name="fail_vault_bad_format">存储的密钥已损坏。Tasty 将文件保留在原处。</string>
+  <string name="fail_vault_key_missing">用于保护此密钥的 Android Keystore 密钥已不存在。Tasty 将文件保留在原处。</string>
+  <string name="fail_vault_key_invalidated">用于保护此密钥的 Android Keystore 密钥已失效。Tasty 将文件保留在原处。</string>
+  <string name="fail_vault_unauthentic">存储的密钥未通过完整性检查</string>
+  <string name="fail_vault_keystore">Android Keystore 错误</string>
+  <string name="fail_vault_storage">无法读取或写入已存储的密钥</string>
+  <string name="fail_import_empty">文件为空</string>
+  <string name="fail_import_not_text">文件不是 UTF-8 文本</string>
+  <string name="fail_import_unsupported">Tasty 无法读取这种格式的密钥。请将其转换为 OpenSSH 格式。</string>
+  <string name="fail_import_comment">密钥注释无效</string>
+  <string name="fail_setup">无法启动 SSH</string>
+  <string name="fail_target">无法向 SSH 注册主机</string>
+  <string name="fail_picker">无法读取所选文件</string>
+  <string name="config_conflict_band">未保存。此页面读取 SSH 配置后，配置已发生变化。</string>
+  <string name="key_blocked_deleting_band">仍在删除 %1$s。</string>
+</resources>

@@ -2,18 +2,32 @@ package dev.tasty.android.ui.remote
 
 import dev.tasty.android.R
 import dev.tasty.android.net.SshCause
+import uniffi.tasty_net.HostKeyReasonKind
+import uniffi.tasty_net.SshFailure
+
+/**
+ * What a feedback reads from the screen that shows it: the host's [alias], the SFTP request time
+ * in seconds ([sftpTimeoutSeconds], the library's `sftp.request_timeout`) and the button of the
+ * two local network causes, read from the permission state when the feedback is made
+ * ([localNetworkAction]).
+ */
+class FeedbackPlace(
+    val alias: String,
+    val sftpTimeoutSeconds: Long,
+    val localNetwork: () -> FeedbackAction,
+)
 
 /**
  * The feedback of an SSH cause ([SshCause]), or null for one that shows nothing (cancelled, or
- * closed by the app). [localNetwork] gives the button of the two local network causes, read from
- * the permission state when the feedback is made ([localNetworkAction]).
+ * closed by the app). The text that came with a cause is read from the library's fields, never
+ * from its `toString`.
  *
  * Only conversion lives here: the `when` lists every cause without `else`, so a cause a later
  * version adds stops the build until it is placed.
  */
 fun connectionFeedback(
     cause: SshCause,
-    localNetwork: () -> FeedbackAction,
+    place: FeedbackPlace,
 ): Feedback? =
     when (cause) {
         is SshCause.Cancelled, is SshCause.Closed -> {
@@ -21,75 +35,75 @@ fun connectionFeedback(
         }
 
         is SshCause.AuthFailed -> {
-            Feedback(
-                R.string.feedback_sign_in_title,
-                R.string.feedback_auth_failed,
+            failed(
+                words(R.string.conn_auth_failed),
+                detail = details(cause.failure.tried.joinToString(", ")),
                 actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
         is SshCause.HostKeyUnknown -> {
-            Feedback(
-                R.string.feedback_host_key_title,
-                R.string.feedback_host_key_unknown,
+            failed(
+                words(R.string.conn_host_key_unknown),
+                words(R.string.conn_host_key_unknown_body),
                 actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
         is SshCause.HostKeyRefused -> {
-            Feedback(R.string.feedback_host_key_title, R.string.feedback_host_key_refused)
-        }
-
-        is SshCause.UserRequired -> {
-            Feedback(
-                R.string.feedback_config_title,
-                R.string.feedback_user_required,
-                args = listOf(cause.failure.host),
-                actions = listOf(FeedbackAction.EditConfig),
+            failed(
+                words(R.string.conn_host_key_rejected),
+                detail = details(hostKeyReason(cause.failure.reason)),
+                actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
+        // The user name popup, or the SSH config guidance popup, gives the way on.
+        is SshCause.UserRequired -> {
+            failed(words(R.string.conn_user_missing))
+        }
+
         is SshCause.SshConfigProblem -> {
-            Feedback(
-                R.string.feedback_config_title,
-                R.string.feedback_config_problem,
-                actions = listOf(FeedbackAction.EditConfig),
+            failed(
+                words(R.string.conn_config_problem),
+                detail = fromConfig(configText(cause.failure)),
+                actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
         is SshCause.LocalNetworkDenied -> {
-            Feedback(
-                R.string.feedback_local_network_title,
-                R.string.feedback_local_network_denied,
-                actions = listOf(localNetwork()),
+            failed(
+                words(R.string.conn_local_denied),
+                words(R.string.conn_local_denied_body),
+                actions = listOf(place.localNetwork()),
             )
         }
 
         is SshCause.LocalNetworkBlocked -> {
-            Feedback(
-                R.string.feedback_local_network_title,
-                R.string.feedback_local_network_blocked,
-                args = listOf(cause.failure.addr),
-                actions = listOf(localNetwork()),
+            failed(
+                words(R.string.conn_local_blocked),
+                words(R.string.conn_local_blocked_body, cause.failure.host, cause.failure.addr),
+                actions = listOf(place.localNetwork()),
             )
         }
 
         is SshCause.SessionRequestFailed -> {
-            Feedback(
-                R.string.feedback_connection_title,
-                R.string.feedback_session_request_failed,
+            failed(
+                words(R.string.conn_channel_failed_title),
+                words(R.string.conn_channel_failed_body),
                 actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
         is SshCause.ConnectFailed -> {
-            Feedback(
-                R.string.feedback_connection_title,
-                R.string.feedback_connect_failed,
+            failed(
+                words(R.string.conn_failed, place.alias),
+                detail = details(connectText(cause.failure)),
                 actions = listOf(FeedbackAction.TryAgain),
             )
         }
 
+        // Causes of a remote Tasty: the reading screens do not reach one, so they keep one sentence.
         is SshCause.RemoteNotRunning,
         is SshCause.RemoteExited,
         is SshCause.RemoteAnswerUnreadable,
@@ -103,18 +117,51 @@ fun connectionFeedback(
         is SshCause.PeerRejected,
         is SshCause.PeerUnverified,
         -> {
-            Feedback(
-                R.string.feedback_connection_title,
-                R.string.feedback_remote_tasty,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.feedback_remote_tasty), actions = listOf(FeedbackAction.TryAgain))
         }
 
         is SshCause.AppError -> {
-            Feedback(
-                R.string.feedback_app_title,
-                R.string.feedback_app_error,
+            failed(
+                words(R.string.conn_app_error),
+                detail = details(cause.failure.javaClass.simpleName),
                 actions = listOf(FeedbackAction.TryAgain),
             )
         }
     }
+
+/** Why a host key was refused, as values: the kind and where it was read. */
+internal fun hostKeyReason(reason: HostKeyReasonKind): String =
+    when (reason) {
+        is HostKeyReasonKind.Changed -> "changed: ${reason.file}:${reason.line}"
+        is HostKeyReasonKind.Revoked -> "revoked: ${reason.file}${reason.line?.let { ":$it" }.orEmpty()}"
+        is HostKeyReasonKind.Unknown -> "unknown"
+        is HostKeyReasonKind.RevokedListUnreadable -> "revoked list unreadable: ${reason.file}"
+        is HostKeyReasonKind.RsaTooSmall -> "RSA ${reason.bits} bits, RequiredRSASize ${reason.required}"
+        is HostKeyReasonKind.Other -> reason.detail
+    }
+
+/** The configuration text of a refused configuration, or null. */
+private fun configText(failure: SshFailure): String? =
+    when (failure) {
+        is SshFailure.ConfigRefused -> listOfNotNull(failure.refusal.origin, failure.refusal.message).joinToString(": ")
+
+        is SshFailure.NotFound -> failure.searched.joinToString("\n")
+
+        is SshFailure.TargetUnresolved -> failure.detail
+
+        is SshFailure.UserRequired,
+        is SshFailure.BackendUnavailable,
+        is SshFailure.Connect,
+        is SshFailure.TimedOut,
+        is SshFailure.HostKey,
+        is SshFailure.AuthFailed,
+        is SshFailure.LocalNetworkDenied,
+        is SshFailure.LocalNetworkBlocked,
+        is SshFailure.Session,
+        is SshFailure.Other,
+        -> null
+    }
+
+/** The local reason of a connection that failed, when the library gave one as text. */
+private fun connectText(failure: Any): String? =
+    (failure as? SshFailure.Connect)?.detail ?: (failure as? SshFailure.Other)?.detail

@@ -124,36 +124,37 @@ class RemotePopupShotsTest {
     fun feedbackPopups() {
         val samples =
             listOf(
-                "feedback-sign-in" to Feedback(R.string.feedback_sign_in_title, R.string.feedback_auth_failed),
+                "feedback-sign-in" to
+                    failed(
+                        words(R.string.conn_auth_failed),
+                        detail = details("publickey, password"),
+                        actions = listOf(FeedbackAction.TryAgain),
+                    ),
                 "feedback-local-network" to
-                    Feedback(
-                        R.string.feedback_local_network_title,
-                        R.string.feedback_local_network_denied,
+                    failed(
+                        words(R.string.conn_local_denied),
+                        words(R.string.conn_local_denied_body),
                         actions = listOf(FeedbackAction.RequestPermission),
                     ),
                 "feedback-local-network-blocked" to
-                    Feedback(
-                        R.string.feedback_local_network_title,
-                        R.string.feedback_local_network_blocked,
-                        args = listOf("build.example.org"),
+                    failed(
+                        words(R.string.conn_local_blocked),
+                        words(R.string.conn_local_blocked_body, "build.example.org", "192.0.2.10"),
                         actions = listOf(FeedbackAction.OpenSettings),
                     ),
                 "feedback-remote-text" to
-                    Feedback(
-                        R.string.feedback_connection_title,
-                        R.string.feedback_session_request_failed,
-                        actions = listOf(FeedbackAction.TryAgain),
-                        remoteText = "administratively prohibited: open failed",
+                    failed(
+                        words(R.string.file_ended),
+                        words(R.string.file_ended_body, "1"),
+                        fromRemote("This account is not available."),
                     ),
-                "feedback-file" to
-                    Feedback(R.string.feedback_files_title, R.string.feedback_file_not_found),
+                "feedback-file" to failed(words(R.string.file_not_found)),
                 "feedback-profile" to
-                    Feedback(R.string.feedback_profile_title, R.string.feedback_profile_bad_file),
+                    failed(words(R.string.fail_profile_bad_file), detail = details("expected `=`, at line 3")),
                 "feedback-config" to
-                    Feedback(
-                        R.string.feedback_config_title,
-                        R.string.feedback_user_required,
-                        args = listOf("build.example.org"),
+                    failed(
+                        words(R.string.feedback_config_title),
+                        words(R.string.feedback_user_edit_config, "build.example.org"),
                         actions = listOf(FeedbackAction.EditConfig),
                     ),
             )

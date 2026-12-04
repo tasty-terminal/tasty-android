@@ -17,26 +17,29 @@ import java.io.IOException
 /**
  * The feedback of the app's own failures around a profile: opening (the [OpenFailure]s that are
  * not about the files), the SSH files, the profile file, the key store, keys and their import,
- * the file picker's stream, a config that changed after it was read, and missing app signals.
+ * the file picker's stream, a profile deleted while it opened, and missing app signals.
+ *
+ * A failure at the app's edge is an error with the kind's words and, under Details, the reason
+ * text that came with it. A save adds "Not saved. Nothing changed." over them ([notSaved]).
  *
  * Only conversion lives here: each `when` lists every variant without `else`, so a variant a
  * later version adds stops the build until it is placed.
  */
 fun openFeedback(
     failure: OpenFailure,
-    localNetwork: () -> FeedbackAction,
+    place: FeedbackPlace,
 ): Feedback? =
     when (failure) {
         is OpenFailure.Ssh -> {
-            connectionFeedback(failure.cause, localNetwork)
+            connectionFeedback(failure.cause, place)
         }
 
         is OpenFailure.Sftp -> {
-            fileFeedback(failure.failure, localNetwork)
+            fileFeedback(failure.failure, place)
         }
 
         is OpenFailure.Exec -> {
-            sshCause(failure.failure)?.let { connectionFeedback(it, localNetwork) } ?: commandFeedback()
+            sshCause(failure.failure)?.let { connectionFeedback(it, place) } ?: commandFeedback()
         }
 
         is OpenFailure.Setup -> {
@@ -56,7 +59,7 @@ fun openFeedback(
         }
 
         is OpenFailure.ProfileMissing -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_profile_missing)
+            profileGoneFeedback()
         }
 
         is OpenFailure.NoSignals -> {
@@ -66,264 +69,213 @@ fun openFeedback(
 
 /** A command that failed for a reason of its own; the Git screens show their own. */
 private fun commandFeedback(): Feedback =
-    Feedback(
-        R.string.feedback_connection_title,
-        R.string.feedback_command_failed,
-        actions = listOf(FeedbackAction.TryAgain),
-    )
+    failed(words(R.string.feedback_command_failed), actions = listOf(FeedbackAction.TryAgain))
 
 /**
  * The app signals could not start. A try again is offered: the next activity start starts them
  * again, and a network notice can come while they are missing.
  */
 fun noSignalsFeedback(): Feedback =
-    Feedback(R.string.feedback_app_title, R.string.feedback_no_signals, actions = listOf(FeedbackAction.TryAgain))
+    failed(
+        words(R.string.conn_no_signal_title),
+        words(R.string.conn_no_signal_body),
+        actions = listOf(FeedbackAction.TryAgain),
+    )
 
+/** The host was deleted while it opened: the screen has nothing left to show. */
+fun profileGoneFeedback(): Feedback =
+    failed(words(R.string.conn_profile_gone_title), actions = listOf(FeedbackAction.GoToRemote))
+
+/** SSH could not start; every kind has the same words. */
 fun setupFeedback(failure: SetupFailure): Feedback =
-    when (failure) {
-        is SetupFailure.InvalidSshSetting, is SetupFailure.InvalidSshHome -> {
-            Feedback(R.string.feedback_config_title, R.string.feedback_ssh_setup)
-        }
+    failed(words(R.string.fail_setup), detail = details(failure.javaClass.simpleName))
 
-        is SetupFailure.Identity,
-        is SetupFailure.P2p,
-        is SetupFailure.InvalidAddress,
-        is SetupFailure.InvalidDeviceId,
-        is SetupFailure.InvalidSetting,
-        is SetupFailure.InvalidInstanceId,
-        is SetupFailure.InvalidCapabilities,
-        -> {
-            Feedback(
-                R.string.feedback_app_title,
-                R.string.feedback_app_error,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
-        }
-    }
-
+/** The host could not be registered with SSH; every kind has the same words. */
 fun targetFailureFeedback(failure: SshTargetFailure): Feedback =
-    when (failure) {
-        is SshTargetFailure.EmptyAlias,
-        is SshTargetFailure.EmptyDestination,
-        is SshTargetFailure.EmptyDiscoveryField,
-        -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_profile_invalid)
-        }
+    failed(words(R.string.fail_target), detail = details(failure.javaClass.simpleName))
 
-        is SshTargetFailure.NoSshSetup, is SshTargetFailure.UnknownSshTarget -> {
-            Feedback(
-                R.string.feedback_app_title,
-                R.string.feedback_app_error,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
-        }
-    }
-
-fun targetFeedback(failure: SshTargetException): Feedback =
-    when (failure.kind) {
+fun targetFeedback(failure: SshTargetException): Feedback {
+    val key = failure.subject
+    val reason = details(reasonText(failure.cause))
+    return when (failure.kind) {
         SshTargetException.Kind.AliasNotDestination -> {
-            Feedback(
-                R.string.feedback_profile_title,
-                R.string.feedback_alias_not_destination,
-                args = listOf(failure.subject),
-            )
+            failed(words(R.string.fail_alias_not_destination), detail = details(key))
         }
 
         SshTargetException.Kind.KeyMissing -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_missing, args = listOf(failure.subject))
+            failed(words(R.string.fail_key_missing, key))
         }
 
         SshTargetException.Kind.KeyStore -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_store, args = listOf(failure.subject))
+            failed(words(R.string.fail_key_store), detail = reason)
         }
 
-        SshTargetException.Kind.KeyUnreadable,
-        SshTargetException.Kind.KeyUnsupported,
-        SshTargetException.Kind.KeyFailed,
-        -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_unreadable, args = listOf(failure.subject))
+        SshTargetException.Kind.KeyUnreadable -> {
+            failed(words(R.string.fail_key_unreadable, key), detail = reason)
+        }
+
+        SshTargetException.Kind.KeyUnsupported -> {
+            failed(words(R.string.fail_key_unsupported, key), detail = reason)
         }
 
         SshTargetException.Kind.PassphraseRequired -> {
-            Feedback(
-                R.string.feedback_key_title,
-                R.string.feedback_passphrase_required,
-                args = listOf(failure.subject),
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.fail_passphrase_required, key))
         }
 
         SshTargetException.Kind.WrongPassphrase -> {
-            Feedback(
-                R.string.feedback_key_title,
-                R.string.feedback_wrong_passphrase,
-                args = listOf(failure.subject),
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.fail_wrong_passphrase, key), actions = listOf(FeedbackAction.TryAgain))
+        }
+
+        SshTargetException.Kind.KeyFailed -> {
+            failed(words(R.string.fail_key_failed, key), detail = reason)
         }
 
         SshTargetException.Kind.Changed -> {
-            Feedback(
-                R.string.feedback_profile_title,
-                R.string.feedback_profile_changed,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.fail_changed))
         }
 
         SshTargetException.Kind.ProfileStore -> {
-            Feedback(
-                R.string.feedback_profile_title,
-                R.string.feedback_profile_file,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.fail_profile_store), detail = reason)
         }
 
         SshTargetException.Kind.Refused -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_target_refused)
+            failed(words(R.string.fail_target_refused), detail = reason)
         }
 
         SshTargetException.Kind.Closed -> {
-            Feedback(
-                R.string.feedback_app_title,
-                R.string.feedback_app_error,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+            failed(words(R.string.fail_target_closed))
         }
     }
+}
 
-fun sshFileFeedback(failure: SshFileException): Feedback =
-    when (failure) {
+fun sshFileFeedback(failure: SshFileException): Feedback {
+    val reason = details(sshFileReason(failure))
+    return when (failure) {
         is SshFileException.Changed -> {
-            Feedback(
-                R.string.feedback_config_title,
-                R.string.feedback_config_changed,
-                actions = listOf(FeedbackAction.EditConfig),
-            )
+            failed(words(R.string.config_conflict_band), detail = reason)
         }
 
         is SshFileException.NotEditable -> {
-            Feedback(
-                R.string.feedback_config_title,
-                R.string.feedback_config_not_editable,
-                actions = listOf(FeedbackAction.EditConfig),
-            )
+            failed(words(R.string.feedback_config_not_editable), detail = reason)
         }
 
-        is SshFileException.InvalidName, is SshFileException.InvalidContent -> {
-            Feedback(R.string.feedback_config_title, R.string.feedback_value_refused)
+        is SshFileException.InvalidName -> {
+            failed(words(R.string.fail_key_name), detail = reason)
+        }
+
+        is SshFileException.InvalidContent -> {
+            failed(words(R.string.fail_public_line), detail = reason)
         }
 
         is SshFileException.TooLarge -> {
-            Feedback(R.string.feedback_config_title, R.string.feedback_file_too_large)
+            failed(words(R.string.fail_too_large), detail = reason)
         }
 
         is SshFileException.Unsafe -> {
-            Feedback(R.string.feedback_files_title, R.string.feedback_ssh_folder_unsafe)
+            failed(words(R.string.fail_unsafe), detail = reason)
         }
 
-        is SshFileException.Io, is SshFileException.Unsupported -> {
-            Feedback(
-                R.string.feedback_files_title,
-                R.string.feedback_storage_failed,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
+        is SshFileException.Io -> {
+            failed(words(R.string.fail_io), detail = reason)
+        }
+
+        is SshFileException.Unsupported -> {
+            failed(words(R.string.fail_unsupported), detail = reason)
         }
     }
+}
 
-fun profileFileFeedback(failure: SshProfileException): Feedback =
-    when (failure) {
-        is SshProfileException.BadFile -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_profile_bad_file)
-        }
-
-        is SshProfileException.Invalid -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_profile_invalid)
-        }
-
-        is SshProfileException.TooLarge -> {
-            Feedback(R.string.feedback_profile_title, R.string.feedback_file_too_large)
-        }
-
-        is SshProfileException.Random, is SshProfileException.Io, is SshProfileException.Unsupported -> {
-            Feedback(
-                R.string.feedback_profile_title,
-                R.string.feedback_storage_failed,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
-        }
+fun profileFileFeedback(failure: SshProfileException): Feedback {
+    val reason = details(profileReason(failure))
+    return when (failure) {
+        is SshProfileException.BadFile -> failed(words(R.string.fail_profile_bad_file), detail = reason)
+        is SshProfileException.Invalid -> failed(words(R.string.fail_profile_invalid), detail = reason)
+        is SshProfileException.TooLarge -> failed(words(R.string.fail_profile_too_large), detail = reason)
+        is SshProfileException.Random -> failed(words(R.string.fail_random), detail = reason)
+        is SshProfileException.Io -> failed(words(R.string.fail_io), detail = reason)
+        is SshProfileException.Unsupported -> failed(words(R.string.fail_unsupported), detail = reason)
     }
+}
 
-fun keyVaultFeedback(failure: KeyVaultException): Feedback =
-    when (failure.kind) {
-        KeyVaultException.Kind.InvalidName -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_name_invalid)
-        }
-
-        KeyVaultException.Kind.TooLarge -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_file_too_large)
-        }
-
-        KeyVaultException.Kind.BadFormat, KeyVaultException.Kind.Unauthentic -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_damaged)
-        }
-
-        KeyVaultException.Kind.KeyMissing, KeyVaultException.Kind.KeyInvalidated -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_lost)
-        }
-
-        KeyVaultException.Kind.Keystore, KeyVaultException.Kind.Storage -> {
-            Feedback(
-                R.string.feedback_key_title,
-                R.string.feedback_storage_failed,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
-        }
+fun keyVaultFeedback(failure: KeyVaultException): Feedback {
+    val reason = details(failure.message)
+    return when (failure.kind) {
+        KeyVaultException.Kind.InvalidName -> failed(words(R.string.fail_key_name), detail = reason)
+        KeyVaultException.Kind.TooLarge -> failed(words(R.string.fail_too_large), detail = reason)
+        KeyVaultException.Kind.BadFormat -> failed(words(R.string.fail_vault_bad_format), detail = reason)
+        KeyVaultException.Kind.KeyMissing -> failed(words(R.string.fail_vault_key_missing), detail = reason)
+        KeyVaultException.Kind.KeyInvalidated -> failed(words(R.string.fail_vault_key_invalidated), detail = reason)
+        KeyVaultException.Kind.Unauthentic -> failed(words(R.string.fail_vault_unauthentic), detail = reason)
+        KeyVaultException.Kind.Keystore -> failed(words(R.string.fail_vault_keystore), detail = reason)
+        KeyVaultException.Kind.Storage -> failed(words(R.string.fail_vault_storage), detail = reason)
     }
+}
 
-fun keyMakeFeedback(failure: SshKeyException): Feedback =
-    when (failure) {
-        is SshKeyException.InvalidComment -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_comment_invalid)
-        }
-
-        is SshKeyException.Random -> {
-            Feedback(
-                R.string.feedback_key_title,
-                R.string.feedback_storage_failed,
-                actions = listOf(FeedbackAction.TryAgain),
-            )
-        }
+fun keyMakeFeedback(failure: SshKeyException): Feedback {
+    val reason = details(keyReason(failure))
+    return when (failure) {
+        is SshKeyException.InvalidComment -> failed(words(R.string.fail_import_comment), detail = reason)
+        is SshKeyException.Random -> failed(words(R.string.fail_random), detail = reason)
     }
+}
 
-fun keyImportFeedback(failure: SshKeyImportException): Feedback =
-    when (failure.kind) {
-        SshKeyImportException.Kind.Empty -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_file_empty)
-        }
-
-        SshKeyImportException.Kind.NotText -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_file_not_text)
-        }
-
-        SshKeyImportException.Kind.Unsupported -> {
-            Feedback(R.string.feedback_key_title, R.string.feedback_key_file_putty)
-        }
+fun keyImportFeedback(failure: SshKeyImportException): Feedback {
+    val reason = details(failure.message)
+    return when (failure.kind) {
+        SshKeyImportException.Kind.Empty -> failed(words(R.string.fail_import_empty), detail = reason)
+        SshKeyImportException.Kind.NotText -> failed(words(R.string.fail_import_not_text), detail = reason)
+        SshKeyImportException.Kind.Unsupported -> failed(words(R.string.fail_import_unsupported), detail = reason)
     }
+}
 
 /** The file picker's stream failed while a key file was read. */
-@Suppress("UNUSED_PARAMETER")
 fun keyFileReadFeedback(failure: IOException): Feedback =
-    Feedback(
-        R.string.feedback_key_title,
-        R.string.feedback_key_file_unreadable,
-        actions = listOf(FeedbackAction.TryAgain),
-    )
+    failed(words(R.string.fail_picker), detail = details(failure.message), actions = listOf(FeedbackAction.TryAgain))
 
 /** A key name was being deleted: make, import or save once the delete ended. */
 fun keyNameBusyFeedback(failure: KeyNameBusyException): Feedback =
-    Feedback(
-        R.string.feedback_key_title,
-        R.string.feedback_key_name_busy,
-        args = listOf(failure.name),
-        actions = listOf(FeedbackAction.TryAgain),
-    )
+    failed(words(R.string.key_blocked_deleting_band, failure.name))
+
+/**
+ * The reason text of a failure the app made or read: its own field, never a library value's
+ * `toString`. A failure of another kind gives its class name only.
+ */
+internal fun reasonText(failure: Throwable?): String? {
+    if (failure == null) return null
+    (failure as? SshProfileException)?.let { return profileReason(it) }
+    (failure as? SshFileException)?.let { return sshFileReason(it) }
+    (failure as? SshKeyException)?.let { return keyReason(it) }
+    (failure as? KeyVaultException)?.let { return it.message }
+    (failure as? SshKeyImportException)?.let { return it.message }
+    (failure as? KeyNameBusyException)?.let { return it.message }
+    (failure as? IOException)?.let { return it.message }
+    return failure.javaClass.simpleName
+}
+
+private fun profileReason(failure: SshProfileException): String =
+    when (failure) {
+        is SshProfileException.BadFile -> failure.reason
+        is SshProfileException.Invalid -> failure.reason
+        is SshProfileException.TooLarge -> failure.reason
+        is SshProfileException.Random -> failure.reason
+        is SshProfileException.Io -> failure.reason
+        is SshProfileException.Unsupported -> failure.reason
+    }
+
+private fun sshFileReason(failure: SshFileException): String =
+    when (failure) {
+        is SshFileException.InvalidName -> failure.reason
+        is SshFileException.InvalidContent -> failure.reason
+        is SshFileException.Changed -> failure.reason
+        is SshFileException.NotEditable -> failure.reason
+        is SshFileException.TooLarge -> failure.reason
+        is SshFileException.Unsafe -> failure.reason
+        is SshFileException.Io -> failure.reason
+        is SshFileException.Unsupported -> failure.reason
+    }
+
+private fun keyReason(failure: SshKeyException): String =
+    when (failure) {
+        is SshKeyException.InvalidComment -> failure.reason
+        is SshKeyException.Random -> failure.reason
+    }
