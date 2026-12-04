@@ -5,7 +5,8 @@
 //! It also holds the trusted device IDs of remote peers (`peer_store`) and the wrapped private
 //! keys (`wrapped_keys`), and reads the workspace overview and error objects of a remote Tasty
 //! (`overview`, `remote_error`). For SSH it makes user keys (`ssh_key`), keeps the app's SSH
-//! folder (`ssh_files`) and the app's own profile values (`profiles`).
+//! folder (`ssh_files`) and the app's own profile values (`profiles`). It decodes the image
+//! formats the platform's decoder does not open (`image_decode`).
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates. The bindings make or read the device
@@ -14,6 +15,7 @@
 #[cfg(test)]
 mod device;
 mod file_change;
+mod image_decode;
 mod overview;
 mod peer_store;
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -37,6 +39,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tasty_terminal::{Pty, Terminal, TerminalConfig, TerminalViewport, spawn_terminal};
 
 pub use file_change::FileChange;
+pub use image_decode::{
+    AppImageFormat, DecodedImage, ImageDecodeError, ImageExcess, ImageLimits, image_decode,
+};
 pub use overview::{
     OverviewError, RemoteSurface, RemoteWorkspace, RemoteWorkspaceOverview,
     parse_workspace_overview,
