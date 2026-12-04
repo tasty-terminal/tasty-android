@@ -29,10 +29,45 @@
   <string name="remote_profiles_reset_body">Tasty가 기존 호스트 파일의 이름을 바꿔 보관하고 빈 호스트 목록으로 전환했습니다. 키와 SSH 설정은 그대로입니다.</string>
   <string name="remote_profiles_failed_title">호스트를 불러올 수 없음</string>
 
+  <!-- The host page -->
+  <string name="host_connection_heading">연결</string>
+  <string name="host_check_connection">연결 확인</string>
+  <string name="host_check_never">아직 확인하지 않음</string>
+  <string name="host_check_ok">연결했습니다. SFTP를 열었습니다.</string>
+  <string name="host_check_failed">마지막 연결 확인 실패</string>
+  <string name="host_profile_heading">Host</string>
+  <string name="host_shell">셸</string>
+  <string name="host_shell_popup_title">셸</string>
+  <string name="host_shell_auto_sub">연결할 때 감지</string>
+  <string name="host_shell_set_sub">직접 설정함</string>
+  <string name="host_keys_heading">키</string>
+  <string name="host_keys_none">키 없음</string>
+  <string name="host_add_key">키 추가</string>
+  <string name="host_add_key_popup_title">키 추가</string>
+  <string name="host_add_key_limit">이 호스트는 이미 키를 100개 사용 중입니다</string>
+  <string name="host_add_key_none_left">모든 키가 이미 이 호스트에 추가되어 있습니다</string>
+  <string name="host_key_deleting_row">%1$s, 삭제 중</string>
+  <string name="host_remove_key">이 호스트에서 %1$s 키 제거</string>
+  <string name="host_rename">이름 변경</string>
+  <string name="host_delete">호스트 삭제</string>
+  <string name="host_busy">이 호스트를 저장하는 중</string>
+  <string name="host_renamed_band">Tasty에서만 이름을 변경했습니다. SSH 설정의 Host 줄에는 여전히 %1$s가 적혀 있습니다.</string>
+  <string name="rename_host_title">호스트 이름 변경</string>
+  <string name="rename_host_hint">별칭</string>
+  <string name="rename_host_ok">이름 변경</string>
+  <string name="delete_host_title">호스트 삭제</string>
+  <string name="delete_host_body">Tasty의 호스트 목록에서 %1$s 항목을 삭제할까요?</string>
+  <string name="delete_host_ok">삭제</string>
+  <string name="host_deleted_band">%1$s 항목을 삭제했습니다</string>
+  <string name="host_delete_failed_band">삭제되지 않았습니다. 변경된 내용은 없습니다.</string>
+
   <!-- Problems on a host -->
   <string name="problem_alias_short">연결 대상 아님</string>
   <string name="problem_keys_short">키 100개 초과</string>
   <string name="problem_missing_key_short">키 누락</string>
+  <string name="problem_alias_long">SSH에서 이 별칭을 연결 대상으로 사용할 수 없습니다. SSH 설정에서 해당 Host 블록을 수정하세요.</string>
+  <string name="problem_keys_long">이 호스트는 키를 100개 넘게 사용합니다. 이 호스트에서 키를 제거해 100개 이하로 줄이세요.</string>
+  <string name="problem_missing_key_long">이 호스트에서 사용하는 키 %1$s가 더 이상 존재하지 않습니다. 호스트에서 이 키를 제거할 때까지 호스트를 열 수 없습니다.</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">원격에서 받은 내용</string>
@@ -53,6 +88,8 @@
 
   <!-- Save results -->
   <string name="save_failed">저장하지 못했습니다. 바뀐 것은 없습니다.</string>
+  <string name="save_done">저장했습니다</string>
+  <string name="save_sync_failed">저장했지만 디스크에 동기화하지 못했습니다.</string>
 
   <!-- Connection states -->
   <string name="conn_no_signal_title">앱 상태를 모니터링할 수 없음</string>
@@ -72,6 +109,22 @@
   <string name="conn_channel_failed_body">SSH 세션은 여전히 열려 있습니다.</string>
   <string name="conn_failed">%1$s에 연결하지 못함</string>
   <string name="conn_app_error">Tasty 내부 오류</string>
+  <string name="conn_opening">%1$s에 연결하는 중</string>
+  <string name="conn_queued_title">다른 연결을 기다리는 중</string>
+  <string name="conn_queued_body">%1$s 기능에서 %2$s에 연결하는 중입니다. Tasty는 한 번에 하나씩 SSH 연결을 엽니다.</string>
+  <string name="conn_owner_check">연결 확인</string>
+  <string name="conn_owner_explorer">탐색기</string>
+  <string name="conn_owner_git">Git</string>
+  <string name="conn_owner_viewer">뷰어</string>
+  <string name="conn_background_title">백그라운드에서 연결이 끊김</string>
+  <string name="conn_background_body">Tasty는 백그라운드에 있는 동안 SSH 연결을 닫습니다. 앱으로 돌아오면 한 번 재연결합니다.</string>
+  <string name="conn_no_network_title">네트워크 연결 없음</string>
+  <string name="conn_no_network_wait">네트워크가 돌아오기를 기다리는 중입니다. 곧 돌아오지 않으면 연결을 닫습니다.</string>
+  <string name="conn_no_network_closed">네트워크 연결이 없어 연결을 닫았습니다. 네트워크가 돌아오면 재연결하세요.</string>
+  <string name="conn_reopenable_title">재연결할 수 있습니다</string>
+  <string name="conn_network_back_body">네트워크 연결이 복구되었습니다.</string>
+  <string name="conn_network_changed_title">네트워크 변경으로 연결이 끊김</string>
+  <string name="conn_cancelled">취소됨</string>
 
   <!-- SFTP failures -->
   <string name="file_permission_denied">권한이 거부됨</string>

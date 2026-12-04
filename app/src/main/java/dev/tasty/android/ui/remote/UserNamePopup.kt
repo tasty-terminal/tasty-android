@@ -10,7 +10,8 @@ import dev.tasty.android.ui.InputPopup
  * The popup for an open that ended with no user name ([UserNameProposal]). An offer asks for the
  * name in the input popup and hands it to [onUser], which writes it with
  * [UserNameProposal.Offer.write] and opens again; otherwise the feedback popup shows the host
- * and leads to the config editor ([onEditConfig]).
+ * and leads to the config editor ([onEditConfig]); without one ([editConfig] false) it only shows
+ * the host.
  */
 @Composable
 fun UserNamePopup(
@@ -18,6 +19,7 @@ fun UserNamePopup(
     onUser: (UserNameProposal.Offer, String) -> Unit,
     onEditConfig: () -> Unit,
     onDismiss: () -> Unit,
+    editConfig: Boolean = true,
 ) {
     when (proposal) {
         is UserNameProposal.Offer -> {
@@ -33,7 +35,8 @@ fun UserNamePopup(
         }
 
         is UserNameProposal.EditConfig -> {
-            FeedbackPopup(userNameFeedback(proposal), onAction = { onEditConfig() }, onDismiss = onDismiss)
+            val feedback = userNameFeedback(proposal).let { if (editConfig) it else it.copy(actions = emptyList()) }
+            FeedbackPopup(feedback, onAction = { onEditConfig() }, onDismiss = onDismiss)
         }
     }
 }

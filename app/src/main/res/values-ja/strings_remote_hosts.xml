@@ -29,10 +29,45 @@
   <string name="remote_profiles_reset_body">Tasty は元のホストファイルを別名で残し、空のホスト一覧に切り替えました。鍵と SSH 設定に変更はありません。</string>
   <string name="remote_profiles_failed_title">ホストを読み込めません</string>
 
+  <!-- The host page -->
+  <string name="host_connection_heading">接続</string>
+  <string name="host_check_connection">接続を確認</string>
+  <string name="host_check_never">未確認</string>
+  <string name="host_check_ok">接続しました。SFTP を開始しました。</string>
+  <string name="host_check_failed">前回の接続確認に失敗</string>
+  <string name="host_profile_heading">Host</string>
+  <string name="host_shell">シェル</string>
+  <string name="host_shell_popup_title">シェル</string>
+  <string name="host_shell_auto_sub">接続時に検出</string>
+  <string name="host_shell_set_sub">手動で設定済み</string>
+  <string name="host_keys_heading">鍵</string>
+  <string name="host_keys_none">鍵なし</string>
+  <string name="host_add_key">鍵を追加</string>
+  <string name="host_add_key_popup_title">鍵を追加</string>
+  <string name="host_add_key_limit">このホストはすでに 100 個の鍵を使用しています</string>
+  <string name="host_add_key_none_left">すべての鍵がすでにこのホストに追加されています</string>
+  <string name="host_key_deleting_row">%1$s、削除中</string>
+  <string name="host_remove_key">このホストから %1$s を取り除く</string>
+  <string name="host_rename">名前変更</string>
+  <string name="host_delete">ホストを削除</string>
+  <string name="host_busy">このホストを保存中</string>
+  <string name="host_renamed_band">名前を変更したのは Tasty 内だけです。SSH 設定の Host 行は %1$s のままです。</string>
+  <string name="rename_host_title">ホストの名前を変更</string>
+  <string name="rename_host_hint">別名</string>
+  <string name="rename_host_ok">名前変更</string>
+  <string name="delete_host_title">ホストを削除</string>
+  <string name="delete_host_body">Tasty のホスト一覧から %1$s を削除しますか？</string>
+  <string name="delete_host_ok">削除</string>
+  <string name="host_deleted_band">%1$s を削除しました</string>
+  <string name="host_delete_failed_band">削除されませんでした。変更はありません。</string>
+
   <!-- Problems on a host -->
   <string name="problem_alias_short">接続先に指定不可</string>
   <string name="problem_keys_short">鍵が100個超</string>
   <string name="problem_missing_key_short">鍵が見つからない</string>
+  <string name="problem_alias_long">SSH はこの別名を接続先として使用できません。SSH 設定で該当する Host ブロックを変更してください。</string>
+  <string name="problem_keys_long">このホストは 100 個を超える鍵を使っています。鍵を取り除き、100 個以下にしてください。</string>
+  <string name="problem_missing_key_long">このホストが使用する鍵 %1$s はすでに存在しません。ホストからこの鍵を取り除くまで、ホストを開けません。</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">リモートから受信</string>
@@ -53,6 +88,8 @@
 
   <!-- Save results -->
   <string name="save_failed">保存できませんでした。変更はありません。</string>
+  <string name="save_done">保存しました</string>
+  <string name="save_sync_failed">保存しましたが、ディスクへの同期に失敗しました。</string>
 
   <!-- Connection states -->
   <string name="conn_no_signal_title">アプリの状態を監視できません</string>
@@ -72,6 +109,22 @@
   <string name="conn_channel_failed_body">SSH セッション自体は開いたままです。</string>
   <string name="conn_failed">%1$s に接続できませんでした</string>
   <string name="conn_app_error">Tasty で内部エラーが発生しました</string>
+  <string name="conn_opening">%1$s に接続中</string>
+  <string name="conn_queued_title">別の接続が完了するまで待機中</string>
+  <string name="conn_queued_body">%1$s は %2$s に接続中です。Tasty は一度に 1 つずつ SSH 接続を開始します。</string>
+  <string name="conn_owner_check">接続確認</string>
+  <string name="conn_owner_explorer">エクスプローラー</string>
+  <string name="conn_owner_git">Git</string>
+  <string name="conn_owner_viewer">ビューア</string>
+  <string name="conn_background_title">バックグラウンドで切断されました</string>
+  <string name="conn_background_body">Tasty がバックグラウンドにある間は SSH 接続を閉じます。アプリに戻ると 1 回再接続します。</string>
+  <string name="conn_no_network_title">ネットワーク接続がありません</string>
+  <string name="conn_no_network_wait">ネットワークの復旧を待っています。まもなく復旧しなければ接続を閉じます。</string>
+  <string name="conn_no_network_closed">ネットワーク接続がないため切断しました。ネットワークが復旧したら再接続してください。</string>
+  <string name="conn_reopenable_title">再接続できます</string>
+  <string name="conn_network_back_body">ネットワーク接続が復旧しました。</string>
+  <string name="conn_network_changed_title">ネットワークが変わったため切断しました</string>
+  <string name="conn_cancelled">キャンセルしました</string>
 
   <!-- SFTP failures -->
   <string name="file_permission_denied">アクセスが拒否されました</string>

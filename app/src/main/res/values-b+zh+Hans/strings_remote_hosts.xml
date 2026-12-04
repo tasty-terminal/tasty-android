@@ -29,10 +29,45 @@
   <string name="remote_profiles_reset_body">Tasty 将原主机文件改名保留，并改用空的主机列表。密钥和 SSH 配置均未更改。</string>
   <string name="remote_profiles_failed_title">无法加载主机</string>
 
+  <!-- The host page -->
+  <string name="host_connection_heading">连接</string>
+  <string name="host_check_connection">检查连接</string>
+  <string name="host_check_never">尚未检查</string>
+  <string name="host_check_ok">已连接。SFTP 已开启。</string>
+  <string name="host_check_failed">上次连接检查失败</string>
+  <string name="host_profile_heading">Host</string>
+  <string name="host_shell">Shell</string>
+  <string name="host_shell_popup_title">Shell</string>
+  <string name="host_shell_auto_sub">连接时检测</string>
+  <string name="host_shell_set_sub">手动设置</string>
+  <string name="host_keys_heading">密钥</string>
+  <string name="host_keys_none">没有密钥</string>
+  <string name="host_add_key">添加密钥</string>
+  <string name="host_add_key_popup_title">添加密钥</string>
+  <string name="host_add_key_limit">此主机已使用 100 个密钥</string>
+  <string name="host_add_key_none_left">所有密钥都已添加到此主机</string>
+  <string name="host_key_deleting_row">%1$s，正在删除</string>
+  <string name="host_remove_key">从此主机移除 %1$s</string>
+  <string name="host_rename">重命名</string>
+  <string name="host_delete">删除主机</string>
+  <string name="host_busy">正在保存此主机</string>
+  <string name="host_renamed_band">仅在 Tasty 中重命名。SSH 配置中的 Host 行仍为 %1$s。</string>
+  <string name="rename_host_title">重命名主机</string>
+  <string name="rename_host_hint">别名</string>
+  <string name="rename_host_ok">重命名</string>
+  <string name="delete_host_title">删除主机</string>
+  <string name="delete_host_body">要从 Tasty 的主机列表中删除 %1$s 吗？</string>
+  <string name="delete_host_ok">删除</string>
+  <string name="host_deleted_band">已删除 %1$s</string>
+  <string name="host_delete_failed_band">未删除。未做任何更改。</string>
+
   <!-- Problems on a host -->
   <string name="problem_alias_short">不可作连接目标</string>
   <string name="problem_keys_short">密钥超 100 个</string>
   <string name="problem_missing_key_short">密钥缺失</string>
+  <string name="problem_alias_long">SSH 无法将此别名用作连接目标。请修改 SSH 配置中对应的 Host 块。</string>
+  <string name="problem_keys_long">此主机使用的密钥超过 100 个。请从此主机移除部分密钥，将数量减至 100 个或更少。</string>
+  <string name="problem_missing_key_long">此主机使用的密钥 %1$s 已不存在。请先从此主机移除该密钥，再打开主机。</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">来自远程端</string>
@@ -53,6 +88,8 @@
 
   <!-- Save results -->
   <string name="save_failed">未保存。未发生任何更改。</string>
+  <string name="save_done">已保存</string>
+  <string name="save_sync_failed">已保存，但同步到磁盘失败。</string>
 
   <!-- Connection states -->
   <string name="conn_no_signal_title">无法监测应用状态</string>
@@ -72,6 +109,22 @@
   <string name="conn_channel_failed_body">SSH 会话本身仍保持打开。</string>
   <string name="conn_failed">无法连接到 %1$s</string>
   <string name="conn_app_error">Tasty 发生内部错误</string>
+  <string name="conn_opening">正在连接到 %1$s</string>
+  <string name="conn_queued_title">正在等待另一个连接</string>
+  <string name="conn_queued_body">%1$s 正在连接到 %2$s。Tasty 一次只建立一个 SSH 连接。</string>
+  <string name="conn_owner_check">连接检查</string>
+  <string name="conn_owner_explorer">文件浏览器</string>
+  <string name="conn_owner_git">Git</string>
+  <string name="conn_owner_viewer">查看器</string>
+  <string name="conn_background_title">连接已在后台关闭</string>
+  <string name="conn_background_body">Tasty 在后台运行时会关闭 SSH 连接。返回应用时会重新连接一次。</string>
+  <string name="conn_no_network_title">无网络连接</string>
+  <string name="conn_no_network_wait">正在等待网络恢复。如果网络未能很快恢复，连接将关闭。</string>
+  <string name="conn_no_network_closed">没有网络，连接已关闭。请在网络恢复后重新连接。</string>
+  <string name="conn_reopenable_title">可以重新连接</string>
+  <string name="conn_network_back_body">网络连接已恢复。</string>
+  <string name="conn_network_changed_title">网络变化，连接已关闭</string>
+  <string name="conn_cancelled">已取消</string>
 
   <!-- SFTP failures -->
   <string name="file_permission_denied">权限被拒绝</string>

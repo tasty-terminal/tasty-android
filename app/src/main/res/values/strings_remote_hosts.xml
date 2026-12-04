@@ -32,10 +32,45 @@
   <string name="remote_profiles_reset_body">Tasty set it aside and started an empty list. Keys and SSH config are unchanged.</string>
   <string name="remote_profiles_failed_title">Can\'t load hosts</string>
 
+  <!-- The host page -->
+  <string name="host_connection_heading">Connection</string>
+  <string name="host_check_connection">Check connection</string>
+  <string name="host_check_never">Not checked yet</string>
+  <string name="host_check_ok">Connected. SFTP opened.</string>
+  <string name="host_check_failed">Last check failed</string>
+  <string name="host_profile_heading">Host</string>
+  <string name="host_shell">Shell</string>
+  <string name="host_shell_popup_title">Shell</string>
+  <string name="host_shell_auto_sub">Detected on connect</string>
+  <string name="host_shell_set_sub">Set by you</string>
+  <string name="host_keys_heading">Keys</string>
+  <string name="host_keys_none">No keys</string>
+  <string name="host_add_key">Add key</string>
+  <string name="host_add_key_popup_title">Add key</string>
+  <string name="host_add_key_limit">This host already uses 100 keys</string>
+  <string name="host_add_key_none_left">Every key is already on this host</string>
+  <string name="host_key_deleting_row">%1$s, being deleted</string>
+  <string name="host_remove_key">Remove %1$s from this host</string>
+  <string name="host_rename">Rename</string>
+  <string name="host_delete">Delete host</string>
+  <string name="host_busy">Saving this host</string>
+  <string name="host_renamed_band">Renamed in Tasty only. The Host line in SSH config still reads %1$s.</string>
+  <string name="rename_host_title">Rename host</string>
+  <string name="rename_host_hint">Alias</string>
+  <string name="rename_host_ok">Rename</string>
+  <string name="delete_host_title">Delete host</string>
+  <string name="delete_host_body">Delete %1$s from Tasty\'s hosts?</string>
+  <string name="delete_host_ok">Delete</string>
+  <string name="host_deleted_band">Deleted %1$s</string>
+  <string name="host_delete_failed_band">Not deleted. Nothing changed.</string>
+
   <!-- Problems on a host -->
   <string name="problem_alias_short">Not a destination</string>
   <string name="problem_keys_short">Over 100 keys</string>
   <string name="problem_missing_key_short">Missing key</string>
+  <string name="problem_alias_long">SSH can\'t use this alias as a destination. Change its Host block in SSH config.</string>
+  <string name="problem_keys_long">This host uses more than 100 keys. Remove keys until it uses 100 or fewer.</string>
+  <string name="problem_missing_key_long">This host uses the key %1$s, which no longer exists. Opening the host fails until you remove it.</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">Sent by the remote</string>
@@ -56,6 +91,8 @@
 
   <!-- Save results -->
   <string name="save_failed">Not saved. Nothing changed.</string>
+  <string name="save_done">Saved</string>
+  <string name="save_sync_failed">Saved, but syncing to disk failed.</string>
 
   <!-- Connection states -->
   <string name="conn_no_signal_title">Can\'t watch the app state</string>
@@ -75,6 +112,22 @@
   <string name="conn_channel_failed_body">The SSH session itself is still open.</string>
   <string name="conn_failed">Couldn\'t connect to %1$s</string>
   <string name="conn_app_error">Tasty hit an internal error</string>
+  <string name="conn_opening">Connecting to %1$s</string>
+  <string name="conn_queued_title">Waiting for another connection</string>
+  <string name="conn_queued_body">%1$s is connecting to %2$s. Tasty opens one SSH connection at a time.</string>
+  <string name="conn_owner_check">Connection check</string>
+  <string name="conn_owner_explorer">Explorer</string>
+  <string name="conn_owner_git">Git</string>
+  <string name="conn_owner_viewer">Viewer</string>
+  <string name="conn_background_title">Closed in the background</string>
+  <string name="conn_background_body">Tasty closes SSH connections while it is in the background. It reconnects once when you come back.</string>
+  <string name="conn_no_network_title">No network</string>
+  <string name="conn_no_network_wait">Waiting for a network. The connection closes if none comes back soon.</string>
+  <string name="conn_no_network_closed">Closed: no network. Reconnect when a network is back.</string>
+  <string name="conn_reopenable_title">Can reconnect</string>
+  <string name="conn_network_back_body">A network is back.</string>
+  <string name="conn_network_changed_title">Closed: the network changed</string>
+  <string name="conn_cancelled">Cancelled</string>
 
   <!-- SFTP failures -->
   <string name="file_permission_denied">Permission denied</string>

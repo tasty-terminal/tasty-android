@@ -37,6 +37,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -222,6 +224,9 @@ private fun PopupRow(
             .background(if (pressed && item.enabled) T.overlayActive else T.bgPanel)
             // After the background, so the rule draws over it.
             .topRule(item.rule)
+            // The row in effect says so to accessibility; its check mark is only drawn. Rows of a
+            // popup of actions are not choices, so the others say nothing of it.
+            .then(if (item.current) Modifier.semantics { selected = true } else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

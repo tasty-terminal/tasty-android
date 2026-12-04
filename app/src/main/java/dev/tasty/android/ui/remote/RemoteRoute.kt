@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,6 +16,11 @@ sealed interface RemoteRoute {
     /** The Remote page: the hosts and the sessions. */
     data object Hosts : RemoteRoute
 
+    /** The host page of the profile [profileId]. */
+    data class Host(
+        val profileId: String,
+    ) : RemoteRoute
+
     /** A destination of a host, such as Explorer or Git ([RemoteDestinations]). */
     data class Destination(
         val place: RemotePlace,
@@ -24,6 +30,7 @@ sealed interface RemoteRoute {
         // The unit separator cannot be in an ID or a destination name, and a path holds no control character.
         private const val SEPARATOR = '\u001F'
         private const val HOSTS = "hosts"
+        private const val HOST = "host"
         private const val DESTINATION = "destination"
 
         /** [route] as one line of text, to keep across a recreation of the activity. */
@@ -31,6 +38,10 @@ sealed interface RemoteRoute {
             when (route) {
                 is Hosts -> {
                     HOSTS
+                }
+
+                is Host -> {
+                    listOf(HOST, route.profileId).joinToString(SEPARATOR.toString())
                 }
 
                 is Destination -> {
@@ -46,6 +57,10 @@ sealed interface RemoteRoute {
             return when {
                 parts == listOf(HOSTS) -> {
                     Hosts
+                }
+
+                parts.size == 2 && parts[0] == HOST -> {
+                    Host(parts[1])
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -71,12 +86,16 @@ sealed interface RemoteRoute {
  * The remote screens over the workspace, from the Remote page down: one page at a time, the last
  * one opened on top. Back goes to the page before, and from the Remote page [onClose] closes them.
  * The stack is kept across a recreation of the activity; what a page shows is read again.
+ *
+ * A host page that ends, its host deleted, goes back to the Remote page with the band of what
+ * happened ([RemotePage]'s `band`); leaving that page ends the band.
  */
 @Composable
 fun RemoteScreen(onClose: () -> Unit) {
     var stack by rememberSaveable(stateSaver = RemoteRoute.StackSaver) {
         mutableStateOf(listOf<RemoteRoute>(RemoteRoute.Hosts))
     }
+    var hostsBand by remember { mutableStateOf<Feedback?>(null) }
     val goBack = {
         if (stack.size > 1) stack = stack.dropLast(1) else onClose()
     }
@@ -96,7 +115,26 @@ fun RemoteScreen(onClose: () -> Unit) {
     key(stack.size, top) {
         when (top) {
             is RemoteRoute.Hosts -> {
-                RemotePage(onBack = goBack, onOpenHost = null, band = null, onCloseBand = {})
+                RemotePage(
+                    onBack = goBack,
+                    onOpenHost = { id ->
+                        hostsBand = null
+                        stack = stack + RemoteRoute.Host(id)
+                    },
+                    band = hostsBand,
+                    onCloseBand = { hostsBand = null },
+                )
+            }
+
+            is RemoteRoute.Host -> {
+                HostPage(
+                    profileId = top.profileId,
+                    onBack = goBack,
+                    onEnded = { band ->
+                        hostsBand = band
+                        stack = listOf(RemoteRoute.Hosts)
+                    },
+                )
             }
 
             is RemoteRoute.Destination -> {

@@ -1029,6 +1029,9 @@ class SshConnections internal constructor(
             changed.signalAll()
         }
 
+    /** Whether the app is in the foreground ([admit]) and not gone to the background since. */
+    val inForeground: Boolean get() = lock.withLock { foreground }
+
     /** The foreground: attempts are taken, the kept ones too unless their profile is being changed. */
     internal fun admit() =
         lock.withLock {

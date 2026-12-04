@@ -50,13 +50,13 @@ enum class FeedbackAction(
     Reload(R.string.btn_reload),
 }
 
-/** Words of the app: a string resource and its arguments. */
+/** Words of the app: a string resource and its arguments; an argument that is [Words] is read first. */
 data class Words(
     @param:StringRes val id: Int,
     val args: List<Any> = emptyList(),
 ) {
     @Composable
-    fun text(): String = stringResource(id, *args.toTypedArray())
+    fun text(): String = stringResource(id, *args.map { if (it is Words) it.text() else it }.toTypedArray())
 }
 
 /** The words of [id] with [args]. */
