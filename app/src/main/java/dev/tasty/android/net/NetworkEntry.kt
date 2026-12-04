@@ -104,7 +104,9 @@ class NetworkEntry private constructor(
                 val parts = AppNet.of(context)
                 open(File(context.noBackupFilesDir, DeviceIdentity.KEY_DIR_NAME), parts.prompts, parts.gate)
                     .also { entry ->
-                        parts.gate.useSettings(entry.net.settings())
+                        val settings = entry.net.settings()
+                        parts.gate.useSettings(settings)
+                        parts.useSettings(settings)
                         parts.entryOpened(entry)
                     }
             }

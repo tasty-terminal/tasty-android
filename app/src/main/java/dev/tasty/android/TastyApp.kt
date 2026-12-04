@@ -19,6 +19,8 @@ import dev.tasty.android.net.SshKeys
 import dev.tasty.android.net.SshOpenBackendNet
 import dev.tasty.android.net.SshProfiles
 import dev.tasty.android.net.SshPromptBroker
+import uniffi.tasty_net.SettingEntry
+import java.time.Duration
 
 /** The app process: it makes the process's network objects ([AppNet]) and starts the app signals. */
 class TastyApp : Application() {
@@ -87,6 +89,21 @@ class AppNet private constructor(
     /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
     val hub = AppSignalHub(appSignals, prompts, gate, connections)
 
+    /**
+     * The library's `sftp.request_timeout`: how long an SFTP request waits, for the words of one
+     * that timed out. Its default until the app's entry is open and its settings are read.
+     */
+    @Volatile var sftpRequestTimeout: Duration = SFTP_REQUEST_TIMEOUT
+        private set
+
+    /** Takes [sftpRequestTimeout] from the library's settings; keeps it when unreadable. */
+    internal fun useSettings(settings: List<SettingEntry>) {
+        settings
+            .firstOrNull { it.key == SFTP_REQUEST_TIMEOUT_KEY }
+            ?.let { SshPromptBroker.parseDuration(it.value) }
+            ?.let { sftpRequestTimeout = it }
+    }
+
     /** The event pump of the app's entry; null until the entry is open. */
     @Volatile var events: NetEvents? = null
         private set
@@ -100,6 +117,12 @@ class AppNet private constructor(
     }
 
     companion object {
+        /** The library's default of `sftp.request_timeout`. */
+        val SFTP_REQUEST_TIMEOUT: Duration = Duration.ofSeconds(10)
+
+        /** The library's setting of the SFTP request wait. */
+        const val SFTP_REQUEST_TIMEOUT_KEY = "sftp.request_timeout"
+
         @Volatile private var app: AppNet? = null
 
         /** The objects of this process; the first call makes them. */
