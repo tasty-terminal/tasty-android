@@ -618,11 +618,12 @@ class SshTargetsTest {
         val profile = profiles.add("box", listOf("locked"))
         val file = File(profiles.dir, SshProfiles.FILE_NAME)
         // The profile file stops reading while the passphrase is asked, so the read again before
-        // registering fails.
+        // registering fails. A folder at its name cannot be read, and such a failure does not set
+        // the file aside.
         val failed =
             failure {
                 targets.ensure(profile) {
-                    file.writeText("not a profile file")
+                    check(file.delete() && file.mkdir())
                     "test passphrase".toCharArray()
                 }
             }

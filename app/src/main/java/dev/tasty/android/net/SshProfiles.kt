@@ -4,13 +4,18 @@ import android.content.Context
 import androidx.annotation.WorkerThread
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.ProfileShell
+import dev.tasty.android.core.ProfilesSetAside
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.TastyDiscovery
 import dev.tasty.android.core.sshProfileNewId
 import dev.tasty.android.core.sshProfilesLoad
 import dev.tasty.android.core.sshProfilesSave
+import dev.tasty.android.core.sshProfilesSetAside
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /**
  * The app's own values of the SSH profiles, in `profiles.toml` in [dir]. A profile is one Host of
@@ -32,17 +37,28 @@ import java.io.File
  * lock with [KeyNameBusyException]: [addProfile] throws it, [update] returns it as
  * [ProfileSave.NotPublished]. A name the profile had already is no addition.
  *
+ * A file that reads to its end but cannot be used (`BadFile`: not UTF-8, not TOML, another
+ * version, a rule broken; or `TooLarge`) is set aside the first time any call reads it: it is
+ * renamed in its folder with the time of the move in the name, an empty file starts in its place,
+ * and [onSetAside] gets the name it has now. The call then goes on with no profiles. When the
+ * rename fails, nothing is written and the call throws the reading's failure, as before. A file
+ * that cannot be opened or read (`Io`) is never moved: that failure may pass.
+ *
  * The other calls read and write files too, so none may run on the UI thread. They throw
  * [SshProfileException]: `Invalid` when a change breaks a rule (for one, an alias another profile
- * has), `BadFile` when the file on disk does not read (it is kept as it is), and the file and
- * random source failures.
+ * has), `BadFile` or `TooLarge` when the file on disk cannot be used and could not be set aside,
+ * and the file and random source failures.
  */
 class SshProfiles internal constructor(
     val dir: File,
     private val loadFile: (dir: String) -> List<SshProfile> = ::sshProfilesLoad,
+    private val setAside: (dir: String, stamp: String) -> ProfilesSetAside = ::sshProfilesSetAside,
+    private val clock: () -> Instant = Instant::now,
+    private val onSetAside: (backupName: String) -> Unit = {},
     private val saveFile: (dir: String, profiles: List<SshProfile>) -> FileChange,
 ) : ProfileStore {
-    constructor(dir: File) : this(dir, saveFile = ::sshProfilesSave)
+    constructor(dir: File, onSetAside: (backupName: String) -> Unit = {}) :
+        this(dir, saveFile = ::sshProfilesSave, onSetAside = onSetAside)
 
     /** The result of [addProfile]: the profile, and the save that added it. */
     data class Added(
@@ -221,7 +237,22 @@ class SshProfiles internal constructor(
         names.firstOrNull { it !in had && KeyNames.keyNameBusy(it) }?.let { throw KeyNameBusyException(it) }
     }
 
-    private fun load(): List<SshProfile> = loadFile(dir.absolutePath)
+    /** The profiles in the file; an unusable file is set aside first (see the class). In [LOCK]. */
+    private fun load(): List<SshProfile> =
+        try {
+            loadFile(dir.absolutePath)
+        } catch (e: SshProfileException) {
+            if (!setsAside(e)) throw e
+            val aside =
+                try {
+                    setAside(dir.absolutePath, setAsideStamp(clock()))
+                } catch (_: SshProfileException) {
+                    // Not moved: the file stays as it was, and so does the failure.
+                    throw e
+                }
+            onSetAside(aside.backupName)
+            loadFile(dir.absolutePath)
+        }
 
     /** Replaces the file with [profiles]: published, or published with the folder not synced. */
     private fun save(profiles: List<SshProfile>): ProfileSave =
@@ -263,8 +294,35 @@ class SshProfiles internal constructor(
          */
         private val LOCK = Any()
 
-        /** The profiles of this app install. They hold no secret, so they are under the files folder. */
-        fun forApp(context: Context): SshProfiles = SshProfiles(File(context.filesDir, DIR_NAME))
+        /** The time in the name of a file set aside: UTC, to the second. */
+        private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
+
+        /** The stamp of a file set aside at [at], such as `20261204-103000`. */
+        internal fun setAsideStamp(at: Instant): String = STAMP.format(at)
+
+        /**
+         * Whether a load that failed with [failure] sets the file aside: the file read to its end
+         * and cannot be used. A failure to open or read it may pass, so it moves nothing.
+         */
+        internal fun setsAside(failure: SshProfileException): Boolean =
+            when (failure) {
+                is SshProfileException.BadFile, is SshProfileException.TooLarge -> true
+
+                is SshProfileException.Io,
+                is SshProfileException.Invalid,
+                is SshProfileException.Random,
+                is SshProfileException.Unsupported,
+                -> false
+            }
+
+        /**
+         * The profiles of this app install. They hold no secret, so they are under the files
+         * folder. A file set aside is noted for the Remote page ([ProfilesSetAsideNote]).
+         */
+        fun forApp(context: Context): SshProfiles {
+            val app = context.applicationContext
+            return SshProfiles(File(app.filesDir, DIR_NAME)) { ProfilesSetAsideNote.mark(app) }
+        }
     }
 }
 

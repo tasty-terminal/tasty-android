@@ -11,6 +11,7 @@ import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.sshProfilesSave
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -180,12 +181,42 @@ class SshProfilesTest {
     }
 
     @Test
-    fun aFileThatDoesNotReadIsReportedAndKept() {
-        profiles.add("work")
+    fun aFileThatCannotBeUsedIsSetAsideAndAnEmptyOneStarts() {
+        val noted = mutableListOf<String>()
+        val store = SshProfiles(profiles.dir) { noted += it }
+        store.add("work")
         file().writeText("version = 99\n")
-        assertThrows(SshProfileException.BadFile::class.java) { profiles.list() }
-        assertThrows(SshProfileException.BadFile::class.java) { profiles.add("home") }
-        assertEquals("version = 99\n", file().readText())
+        assertEquals(emptyList<SshProfile>(), store.list())
+        val moved = noted.single()
+        assertTrue(moved, Regex("""profiles\.toml\.broken-\d{8}-\d{6}""").matches(moved))
+        assertEquals("version = 99\n", File(store.dir, moved).readText())
+        assertTrue(file().isFile)
+        // The empty file reads, and the next host starts the new list.
+        store.add("home")
+        assertEquals(listOf("home"), store.list().map { it.alias })
+        assertEquals(1, noted.size)
+    }
+
+    @Test
+    fun aFileThatCannotBeOpenedStaysAndIsNotSetAside() {
+        val noted = mutableListOf<String>()
+        val store = SshProfiles(profiles.dir) { noted += it }
+        // A folder at the file's name is no regular file: a failure to read it, which may pass.
+        check(file().mkdirs())
+        assertThrows(SshProfileException.Io::class.java) { store.list() }
+        assertTrue(file().isDirectory)
+        assertEquals(listOf(SshProfiles.FILE_NAME), store.dir.list()!!.toList())
+        assertEquals(emptyList<String>(), noted)
+    }
+
+    @Test
+    fun theSetAsideNoteIsTakenOnce() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ProfilesSetAsideNote.take(context)
+        assertFalse(ProfilesSetAsideNote.take(context))
+        ProfilesSetAsideNote.mark(context)
+        assertTrue(ProfilesSetAsideNote.take(context))
+        assertFalse(ProfilesSetAsideNote.take(context))
     }
 
     @Test
