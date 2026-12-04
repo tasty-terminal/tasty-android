@@ -1,5 +1,7 @@
 package dev.tasty.android.remote.files
 
+import dev.tasty.android.core.ImageDecodeException
+import dev.tasty.android.core.ImageExcess
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import uniffi.tasty_net.SftpFailure
@@ -84,6 +86,42 @@ class ViewerFailureTest {
         assertEquals(
             ViewerFailure.DecodeTooLarge(6400, 6400, DecodeExcess.Pixels, DecodeLimit.IMAGE),
             viewerFailure(DecodeVerdict.TooLarge(DecodeExcess.Pixels), 6400, 6400, DecodeLimit.IMAGE),
+        )
+    }
+
+    @Test
+    fun theAppDecoderFailuresArePlaced() {
+        val cases =
+            listOf(
+                ImageDecodeException.TooLarge(8193u, 8u, ImageExcess.SIDE) to
+                    ViewerFailure.DecodeTooLarge(8193, 8, DecodeExcess.Side, DecodeLimit.IMAGE),
+                ImageDecodeException.Unreadable() to ViewerFailure.DecodeFailed(FileFormat.Tiff),
+            )
+        val names = cases.map { it.first.javaClass.simpleName }.toSet()
+        assertEquals(variants(ImageDecodeException::class.java), names)
+        for ((failure, expected) in cases) {
+            assertEquals(expected, viewerFailure(failure, FileFormat.Tiff, DecodeLimit.IMAGE))
+        }
+    }
+
+    @Test
+    fun eachExcessOfTheAppDecoderHasItsKotlinValue() {
+        val table =
+            mapOf(
+                ImageExcess.SIDE to DecodeExcess.Side,
+                ImageExcess.PIXELS to DecodeExcess.Pixels,
+                ImageExcess.MEMORY to DecodeExcess.Memory,
+            )
+        assertEquals(ImageExcess.entries.toSet(), table.keys)
+        for ((excess, expected) in table) assertEquals(expected, decodeExcess(excess))
+        // The decoder ran out of memory before it read a size.
+        assertEquals(
+            ViewerFailure.DecodeTooLarge(0, 0, DecodeExcess.Memory, DecodeLimit.IMAGE),
+            viewerFailure(
+                ImageDecodeException.TooLarge(0u, 0u, ImageExcess.MEMORY),
+                FileFormat.Tiff,
+                DecodeLimit.IMAGE,
+            ),
         )
     }
 }

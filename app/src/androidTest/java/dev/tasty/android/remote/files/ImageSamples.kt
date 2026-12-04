@@ -316,11 +316,93 @@ object ImageSamples {
         height: Int,
         whole: Boolean,
     ): ByteArray {
+        if (!whole) return tiffWith(width, height, UNCOMPRESSED, width.toLong() * height, ByteArray(0))
+        val data = ByteArray(width * height) { GREY }
+        return tiffWith(width, height, UNCOMPRESSED, data.size.toLong(), data)
+    }
+
+    /**
+     * A whole 8-bit grey TIFF in one strip packed with PackBits: each row is runs of one grey, so
+     * a large image is a small file.
+     */
+    fun tiffPacked(
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val row = ByteArrayOutputStream()
+        var left = width
+        while (left > 0) {
+            val run = minOf(128, left)
+            row.write(1 - run)
+            row.write(GREY.toInt())
+            left -= run
+        }
+        val packedRow = row.toByteArray()
+        val data = ByteArray(packedRow.size * height)
+        for (y in 0 until height) packedRow.copyInto(data, y * packedRow.size)
+        return tiffWith(width, height, PACK_BITS, data.size.toLong(), data)
+    }
+
+    /**
+     * A TIFF of one strip holding a JPEG (compression 7) that Android's encoder made of a [width] ×
+     * [height] image: three 8-bit samples, the JPEG's frame the strip's size.
+     */
+    fun tiffJpeg(
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val jpeg = compressed(Bitmap.CompressFormat.JPEG, width, height)
+        val entries = 10
+        val bitsOffset = 8 + 2 + entries * 12 + 4
+        val dataOffset = bitsOffset + 6
+        val buffer = ByteBuffer.allocate(dataOffset + jpeg.size).order(ByteOrder.LITTLE_ENDIAN)
+        buffer
+            .put('I'.code.toByte())
+            .put('I'.code.toByte())
+            .putShort(42.toShort())
+            .putInt(8)
+        buffer.putShort(entries.toShort())
+
+        fun entry(
+            tag: Int,
+            type: Int,
+            count: Int,
+            value: Int,
+        ) {
+            buffer.putShort(tag.toShort()).putShort(type.toShort()).putInt(count)
+            if (type == SHORT && count == 1) {
+                buffer.putShort(value.toShort()).putShort(0.toShort())
+            } else {
+                buffer.putInt(value)
+            }
+        }
+        entry(256, LONG, 1, width)
+        entry(257, LONG, 1, height)
+        entry(258, SHORT, 3, bitsOffset)
+        entry(259, SHORT, 1, JPEG)
+        entry(262, SHORT, 1, RGB)
+        entry(273, LONG, 1, dataOffset)
+        entry(277, SHORT, 1, 3)
+        entry(278, LONG, 1, height)
+        entry(279, LONG, 1, jpeg.size)
+        entry(284, SHORT, 1, 1)
+        buffer.putInt(0)
+        repeat(3) { buffer.putShort(8.toShort()) }
+        buffer.put(jpeg)
+        return buffer.array()
+    }
+
+    private fun tiffWith(
+        width: Int,
+        height: Int,
+        compression: Int,
+        stripBytes: Long,
+        data: ByteArray,
+    ): ByteArray {
         val entries = 9
         val ifdSize = 2 + entries * 12 + 4
         val dataOffset = 8 + ifdSize
-        val dataSize = width.toLong() * height
-        val buffer = ByteBuffer.allocate(dataOffset).order(ByteOrder.LITTLE_ENDIAN)
+        val buffer = ByteBuffer.allocate(dataOffset + data.size).order(ByteOrder.LITTLE_ENDIAN)
         buffer
             .put('I'.code.toByte())
             .put('I'.code.toByte())
@@ -343,21 +425,23 @@ object ImageSamples {
         entry(256, LONG, width.toLong())
         entry(257, LONG, height.toLong())
         entry(258, SHORT, 8)
-        entry(259, SHORT, 1)
+        entry(259, SHORT, compression.toLong())
         entry(262, SHORT, 1)
         entry(273, LONG, dataOffset.toLong())
         entry(277, SHORT, 1)
         entry(278, LONG, height.toLong())
-        entry(279, LONG, dataSize.coerceAtMost(UInt.MAX_VALUE.toLong()))
+        entry(279, LONG, stripBytes.coerceAtMost(UInt.MAX_VALUE.toLong()))
         buffer.putInt(0)
-        if (!whole) return buffer.array()
-        val out = ByteArrayOutputStream()
-        out.write(buffer.array())
-        out.write(ByteArray(dataSize.toInt()) { 0x40 })
-        return out.toByteArray()
+        buffer.put(data)
+        return buffer.array()
     }
 
     private const val ZERO: Byte = 0
+    private const val GREY: Byte = 0x40
+    private const val UNCOMPRESSED = 1
+    private const val PACK_BITS = 32773
+    private const val JPEG = 7
+    private const val RGB = 2
     private const val SHORT = 3
     private const val LONG = 4
 

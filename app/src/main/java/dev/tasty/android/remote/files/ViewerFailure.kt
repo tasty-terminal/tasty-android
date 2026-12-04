@@ -1,5 +1,7 @@
 package dev.tasty.android.remote.files
 
+import dev.tasty.android.core.ImageDecodeException
+import dev.tasty.android.core.ImageExcess
 import dev.tasty.android.net.CloseReason
 import uniffi.tasty_net.SftpFailure
 
@@ -37,7 +39,11 @@ sealed interface ViewerFailure {
         val limit: SizeLimit,
     ) : ViewerFailure
 
-    /** The decoder read [width] × [height] pixels, past [limit] by [excess]; no pixel was made. */
+    /**
+     * The decoder read [width] × [height] pixels, past [limit] by [excess]; no pixel was made. With
+     * [DecodeExcess.Memory] the size is 0 × 0 when the decoder ran out of its memory before it read
+     * the size.
+     */
     data class DecodeTooLarge(
         val width: Long,
         val height: Long,
@@ -170,4 +176,29 @@ fun linkTarget(
         is SftpFailure.Ssh -> LinkTarget.Failed(target, viewerFailure(failure))
         is SftpFailure.UnknownSshTarget -> LinkTarget.Failed(target, viewerFailure(failure))
         is SftpFailure.NoSshSetup -> LinkTarget.Failed(target, viewerFailure(failure))
+    }
+
+/** The viewer failure of the app's decoder, for an image of [format] decoded within [limit]. */
+fun viewerFailure(
+    failure: ImageDecodeException,
+    format: FileFormat,
+    limit: DecodeLimit,
+): ViewerFailure =
+    when (failure) {
+        is ImageDecodeException.TooLarge -> {
+            val excess = decodeExcess(failure.excess)
+            ViewerFailure.DecodeTooLarge(failure.width.toLong(), failure.height.toLong(), excess, limit)
+        }
+
+        is ImageDecodeException.Unreadable -> {
+            ViewerFailure.DecodeFailed(format)
+        }
+    }
+
+/** The limit the app's decoder named. */
+fun decodeExcess(excess: ImageExcess): DecodeExcess =
+    when (excess) {
+        ImageExcess.SIDE -> DecodeExcess.Side
+        ImageExcess.PIXELS -> DecodeExcess.Pixels
+        ImageExcess.MEMORY -> DecodeExcess.Memory
     }

@@ -276,6 +276,19 @@ class PlatformDecodeTest {
     /** The bytes of one pixel of [bitmap]; a hardware bitmap does not name its pixel format. */
     private fun bytesPerPixel(bitmap: Bitmap): Long = bitmap.byteCount / (bitmap.width.toLong() * bitmap.height)
 
+    /** A target larger than the drawable one, given to the public decode, is held to it. */
+    @Test
+    fun aTargetPastTheDrawableOneIsHeldToIt() {
+        val bytes = ImageSamples.png(WITHIN_LIMIT, WITHIN_LIMIT)
+        val viewer = Viewer.Image(FileFormat.Png, ImageDecoderKind.Platform)
+        val result = ImageDecode.decode(bytes, viewer, target = DecodeTarget(Long.MAX_VALUE))
+        val bitmap = (result as ImageResult.Decoded).bitmap
+        say("held", "bitmap" to "${bitmap.width}x${bitmap.height}", "bytes" to bitmap.byteCount)
+        assertEquals(DecodeTarget.DRAWABLE.sizeFor(WITHIN_LIMIT, WITHIN_LIMIT), bitmap.width to bitmap.height)
+        assertTrue(bitmap.byteCount <= DecodeTarget.DRAWABLE.bytes)
+        bitmap.recycle()
+    }
+
     @Test
     fun aSmallerTargetGivesASmallerBitmapOfTheSameImage() {
         for (format in ImageSamples.formats) {
