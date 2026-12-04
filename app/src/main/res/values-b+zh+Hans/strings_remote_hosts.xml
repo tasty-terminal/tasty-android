@@ -1,6 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- The Tasty menu and the Remote page -->
+  <string name="menu_remote">远程</string>
+  <string name="remote_title">远程</string>
+  <string name="remote_hosts_heading">主机</string>
+  <string name="remote_sessions_heading">会话</string>
+  <string name="remote_loading">正在加载</string>
+  <string name="remote_hosts_empty_title">没有主机</string>
+  <plurals name="remote_host_sessions">
+    <item quantity="other">已打开 %1$d</item>
+  </plurals>
+  <plurals name="remote_host_closed">
+    <item quantity="other">已关闭 %1$d</item>
+  </plurals>
+  <string name="remote_host_no_sessions">没有会话</string>
+  <plurals name="remote_host_problem">
+    <item quantity="other">%1$d 个问题</item>
+  </plurals>
+  <string name="remote_sessions_summary" tools:ignore="PluralsCandidate">Tasty 打开的会话：当前打开 %1$d 个，最近关闭 %2$d 个</string>
+  <string name="remote_sessions_none">没有由 Tasty 打开的会话</string>
+  <string name="remote_sessions_note">只保留最近关闭的会话记录。较早关闭的会话会从记录中移除。</string>
+  <string name="remote_session_retryable">可重试</string>
+  <string name="remote_session_released">由此应用关闭</string>
+  <string name="remote_session_lost">连接已断开。</string>
+  <string name="remote_profiles_reset_title">无法读取主机文件</string>
+  <string name="remote_profiles_reset_body">Tasty 将原主机文件改名保留，并改用空的主机列表。密钥和 SSH 配置均未更改。</string>
+  <string name="remote_profiles_failed_title">无法加载主机</string>
+
+  <!-- Problems on a host -->
+  <string name="problem_alias_short">不可作连接目标</string>
+  <string name="problem_keys_short">密钥超 100 个</string>
+  <string name="problem_missing_key_short">密钥缺失</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">来自远程端</string>

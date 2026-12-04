@@ -51,6 +51,7 @@ import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.TastyTokens
+import dev.tasty.android.ui.remote.RemoteScreen
 
 /**
  * The main screen: the active workspace with the desktop's two layout levels. Panes are placed
@@ -118,6 +119,10 @@ fun WorkspaceScreen(
                 }
             }
             when (page) {
+                Page.Remote -> {
+                    RemoteScreen(onClose = { page = null })
+                }
+
                 Page.Settings -> {
                     SettingsScreen(onClose = { page = null })
                 }
@@ -141,6 +146,8 @@ fun WorkspaceScreen(
 
 /** A page that covers the workspace, opened from the logo menu. */
 internal enum class Page {
+    /** The Remote page and the pages it opens. */
+    Remote,
     Settings,
     About,
 

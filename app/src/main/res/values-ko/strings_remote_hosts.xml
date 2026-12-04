@@ -1,6 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- The Tasty menu and the Remote page -->
+  <string name="menu_remote">원격</string>
+  <string name="remote_title">원격</string>
+  <string name="remote_hosts_heading">호스트</string>
+  <string name="remote_sessions_heading">세션</string>
+  <string name="remote_loading">불러오는 중</string>
+  <string name="remote_hosts_empty_title">호스트 없음</string>
+  <plurals name="remote_host_sessions">
+    <item quantity="other">열림 %1$d</item>
+  </plurals>
+  <plurals name="remote_host_closed">
+    <item quantity="other">닫힘 %1$d</item>
+  </plurals>
+  <string name="remote_host_no_sessions">세션 없음</string>
+  <plurals name="remote_host_problem">
+    <item quantity="other">문제 %1$d건</item>
+  </plurals>
+  <string name="remote_sessions_summary" tools:ignore="PluralsCandidate">Tasty가 연 세션: 열린 세션 %1$d개, 최근에 닫힌 세션 %2$d개</string>
+  <string name="remote_sessions_none">Tasty가 연 세션 없음</string>
+  <string name="remote_sessions_note">최근에 닫힌 세션만 기록에 남습니다. 오래된 세션은 기록에서 사라집니다.</string>
+  <string name="remote_session_retryable">다시 시도 가능</string>
+  <string name="remote_session_released">이 앱에서 종료</string>
+  <string name="remote_session_lost">연결이 끊겼습니다</string>
+  <string name="remote_profiles_reset_title">호스트 파일을 읽을 수 없음</string>
+  <string name="remote_profiles_reset_body">Tasty가 기존 호스트 파일의 이름을 바꿔 보관하고 빈 호스트 목록으로 전환했습니다. 키와 SSH 설정은 그대로입니다.</string>
+  <string name="remote_profiles_failed_title">호스트를 불러올 수 없음</string>
+
+  <!-- Problems on a host -->
+  <string name="problem_alias_short">연결 대상 아님</string>
+  <string name="problem_keys_short">키 100개 초과</string>
+  <string name="problem_missing_key_short">키 누락</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">원격에서 받은 내용</string>

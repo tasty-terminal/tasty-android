@@ -1,0 +1,199 @@
+package dev.tasty.android.ui.remote
+
+import dev.tasty.android.core.ProfileShell
+import dev.tasty.android.core.SshProfile
+import dev.tasty.android.net.HostEndpoint
+import dev.tasty.android.net.HostEndpoints
+import dev.tasty.android.net.SshProfiles
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.tasty_net.SshBackendKindRecord
+import uniffi.tasty_net.SshSessionCauseKind
+import uniffi.tasty_net.SshSessionCauseRecord
+import uniffi.tasty_net.SshSessionHandlesRecord
+import uniffi.tasty_net.SshSessionRecord
+import uniffi.tasty_net.SshSessionStateKind
+
+/** What the Remote page works out from the hosts, the stored keys and the session records. */
+class RemotePageTest {
+    private fun profile(
+        id: String,
+        alias: String = id,
+        keys: List<String> = emptyList(),
+    ) = SshProfile(id, alias, keys, ProfileShell.AUTO, SshProfiles.NO_DISCOVERY)
+
+    private fun record(
+        host: String,
+        port: UShort?,
+        user: String?,
+        state: SshSessionStateKind,
+        cause: SshSessionCauseKind? = null,
+        retryable: Boolean = false,
+    ) = SshSessionRecord(
+        1u,
+        SshBackendKindRecord.EMBEDDED,
+        host,
+        port,
+        user,
+        SshSessionHandlesRecord(0u, 0u, 0u, 0u),
+        state,
+        cause?.let { SshSessionCauseRecord(it, "code", "the record's text", retryable) },
+    )
+
+    @Test
+    fun theProblemsComeInTheHostPageOrder() {
+        val keys = (1..101).map { "k$it" }
+        val problems =
+            HostProblems.of(profile("p", keys = keys + "gone"), notDestination = true, storedKeys = keys.toSet())
+        assertEquals(
+            listOf(HostProblem.NotDestination, HostProblem.TooManyKeys, HostProblem.MissingKey("gone")),
+            problems,
+        )
+    }
+
+    @Test
+    fun aHostAtTheKeyLimitHasNoProblem() {
+        val keys = (1..HostProblems.MAX_KEYS).map { "k$it" }
+        assertEquals(emptyList<HostProblem>(), HostProblems.of(profile("p", keys = keys), false, keys.toSet()))
+        assertEquals(100, HostProblems.MAX_KEYS)
+    }
+
+    @Test
+    fun keysThatCouldNotBeListedAreNotCalledMissing() {
+        assertEquals(emptyList<HostProblem>(), HostProblems.of(profile("p", keys = listOf("a")), false, null))
+        assertEquals(
+            listOf(HostProblem.MissingKey("a"), HostProblem.MissingKey("b")),
+            HostProblems.of(profile("p", keys = listOf("a", "b", "c")), false, setOf("c")),
+        )
+    }
+
+    @Test
+    fun aSessionBelongsToTheOneHostThatAnswersToIt() {
+        val endpoints =
+            mapOf(
+                "a" to HostEndpoint("build.example.com", 22, "dev"),
+                "b" to HostEndpoint("build.example.com", 2222, "dev"),
+                "c" to HostEndpoint("nas", 22, null),
+                "d" to HostEndpoint("nas", 22, null),
+            )
+        val open = SshSessionStateKind.OPEN
+        val all = endpoints.keys
+        // A record with no port is on 22.
+        assertEquals("a", HostEndpoints.owner(record("build.example.com", null, "dev", open), endpoints, all))
+        assertEquals("b", HostEndpoints.owner(record("build.example.com", 2222u, "dev", open), endpoints, all))
+        // Another user, or two hosts that answer: no host.
+        assertNull(HostEndpoints.owner(record("build.example.com", 22u, "root", open), endpoints, all))
+        assertNull(HostEndpoints.owner(record("nas", 22u, null, open), endpoints, all))
+        assertNull(HostEndpoints.owner(record("other", 22u, "dev", open), emptyMap(), emptySet()))
+        // An endpoint of a host that is no longer listed does not count.
+        assertEquals("a", HostEndpoints.owner(record("build.example.com", 22u, "dev", open), endpoints, setOf("a")))
+    }
+
+    @Test
+    fun aSessionBelongsToNoHostWhileAnyHostsEndpointIsUnknown() {
+        val open = record("box.example.com", 22u, "dev", SshSessionStateKind.OPEN)
+        // Two hosts lead to the same place; only the first was checked.
+        val first = mapOf("a" to HostEndpoint("box.example.com", 22, "dev"))
+        val both = setOf("a", "b")
+        assertNull(HostEndpoints.owner(open, first, both))
+        val summary = SessionSummary.of(listOf(open), first, both)
+        assertEquals(emptyMap<String, Int>(), summary.openByProfile)
+        // Once the second is known, two answer: still no host.
+        val second = first + ("b" to HostEndpoint("box.example.com", 22, "dev"))
+        assertNull(HostEndpoints.owner(open, second, both))
+        // A host that leads elsewhere, once known, leaves the session to the first.
+        val elsewhere = first + ("b" to HostEndpoint("nas.example.com", 22, "dev"))
+        assertEquals("a", HostEndpoints.owner(open, elsewhere, both))
+    }
+
+    @Test
+    fun theSetAsideNoteStaysUntilItsBandIsUpAndTheBandShowsOnce() {
+        val note =
+            object : SetAsideNote {
+                var marked = true
+
+                override fun peek() = marked
+
+                override fun take() {
+                    marked = false
+                }
+            }
+        // A read found the note, and the page went before it put the band up: the note stays.
+        assertTrue(note.peek())
+        assertFalse(SetAsideBand().takesNote(note.peek()))
+        // The next page reads it again and puts the band up; then the note is taken.
+        val read = note.peek()
+        val band = SetAsideBand().afterRead(read)
+        assertEquals(SetAsideBand(shown = true, told = true), band)
+        assertTrue(band.takesNote(read))
+        note.take()
+        assertFalse(note.peek())
+        // Closed, the band stays closed for the same read, and for a page made again with its state.
+        val closed = band.closed()
+        assertEquals(closed, closed.afterRead(read))
+        assertFalse(closed.afterRead(read).shown)
+        // A read without the note shows nothing.
+        assertEquals(SetAsideBand(), SetAsideBand().afterRead(false))
+    }
+
+    @Test
+    fun theSummaryCountsEverySessionAndEachHostItsOwn() {
+        val endpoints = mapOf("a" to HostEndpoint("box", 22, "me"))
+        val records =
+            listOf(
+                record("box", 22u, "me", SshSessionStateKind.OPEN),
+                record("box", 22u, "me", SshSessionStateKind.CLOSED, SshSessionCauseKind.Released),
+                record("far", 2200u, "me", SshSessionStateKind.CLOSED, SshSessionCauseKind.Lost("reset by peer")),
+                record("far", 22u, null, SshSessionStateKind.CLOSED, SshSessionCauseKind.Other, retryable = true),
+            )
+        val summary = SessionSummary.of(records, endpoints, setOf("a"))
+        assertEquals(1, summary.open)
+        assertEquals(mapOf("a" to 1), summary.openByProfile)
+        assertEquals(mapOf("a" to 1), summary.closedByProfile)
+        assertEquals(
+            listOf(
+                ClosedSession("a", "me@box", SshSessionCauseKind.Released, "the record's text", false),
+                ClosedSession(
+                    null,
+                    "me@far:2200",
+                    SshSessionCauseKind.Lost("reset by peer"),
+                    "the record's text",
+                    false,
+                ),
+                ClosedSession(null, "far", SshSessionCauseKind.Other, "the record's text", true),
+            ),
+            summary.closed,
+        )
+    }
+
+    @Test
+    fun aClosedSessionWithoutACauseKeepsNoText() {
+        val summary =
+            SessionSummary.of(listOf(record("box", 22u, "me", SshSessionStateKind.CLOSED)), emptyMap(), emptySet())
+        assertEquals(listOf(ClosedSession(null, "me@box", null, "", false)), summary.closed)
+    }
+
+    @Test
+    fun shellValuesAreWrittenAsSshSettingsWriteThem() {
+        assertEquals(
+            listOf("auto", "posix", "powershell", "cmd"),
+            ProfileShell.entries.map(::shellValue),
+        )
+    }
+
+    @Test
+    fun aBackStackReadsBackAsItWasKept() {
+        val routes =
+            listOf(
+                RemoteRoute.Hosts,
+                RemoteRoute.Destination(RemotePlace("git", "p1", "/srv/repo")),
+                RemoteRoute.Destination(RemotePlace("explorer", "p1", null)),
+            )
+        for (route in routes) assertEquals(route, RemoteRoute.decode(RemoteRoute.encode(route)))
+        assertNull(RemoteRoute.decode("something else"))
+        assertNull(RemoteRoute.decode(""))
+    }
+}

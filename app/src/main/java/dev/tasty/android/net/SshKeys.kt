@@ -50,6 +50,14 @@ class SshKeys internal constructor(
     constructor(vault: KeyVault, folder: SshFolder, profiles: SshProfiles) :
         this(vault, folder, profiles, ::opensshPublicLine)
 
+    /**
+     * The names of the stored keys, sorted: what a screen checks a profile's key names against.
+     *
+     * @throws KeyVaultException when the key folder cannot be listed.
+     */
+    @WorkerThread
+    fun names(): List<String> = vault.list()
+
     /** The result of [make] and [importKey]. */
     data class Added(
         /** Whether this call stored the key, or the name already had one (left unchanged). */

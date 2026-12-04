@@ -1,6 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <!-- Words of the Remote page, the host page and the feedback of their connections and saves. -->
+
+  <!-- The Tasty menu and the Remote page -->
+  <string name="menu_remote">Remote</string>
+  <string name="remote_title">Remote</string>
+  <string name="remote_hosts_heading">Hosts</string>
+  <string name="remote_sessions_heading">Sessions</string>
+  <string name="remote_loading">Loading</string>
+  <string name="remote_hosts_empty_title">No hosts</string>
+  <plurals name="remote_host_sessions">
+    <item quantity="one">%1$d open</item>
+    <item quantity="other">%1$d open</item>
+  </plurals>
+  <plurals name="remote_host_closed">
+    <item quantity="one">%1$d closed</item>
+    <item quantity="other">%1$d closed</item>
+  </plurals>
+  <string name="remote_host_no_sessions">No sessions</string>
+  <plurals name="remote_host_problem">
+    <item quantity="one">Problem</item>
+    <item quantity="other">%1$d problems</item>
+  </plurals>
+  <string name="remote_sessions_summary" tools:ignore="PluralsCandidate">Opened by Tasty: %1$d open, %2$d recently closed</string>
+  <string name="remote_sessions_none">No sessions opened by Tasty</string>
+  <string name="remote_sessions_note">Only recent closings are kept. Older ones drop off.</string>
+  <string name="remote_session_retryable">Can retry</string>
+  <string name="remote_session_released">Closed here</string>
+  <string name="remote_session_lost">Connection lost</string>
+  <string name="remote_profiles_reset_title">Couldn\'t read the hosts file</string>
+  <string name="remote_profiles_reset_body">Tasty set it aside and started an empty list. Keys and SSH config are unchanged.</string>
+  <string name="remote_profiles_failed_title">Can\'t load hosts</string>
+
+  <!-- Problems on a host -->
+  <string name="problem_alias_short">Not a destination</string>
+  <string name="problem_keys_short">Over 100 keys</string>
+  <string name="problem_missing_key_short">Missing key</string>
 
   <!-- Text sent by others -->
   <string name="text_from_remote">Sent by the remote</string>

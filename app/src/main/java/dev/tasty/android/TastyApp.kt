@@ -7,6 +7,7 @@ import androidx.core.content.ContextCompat
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.AppSignalHub
 import dev.tasty.android.net.AppSignals
+import dev.tasty.android.net.HostEndpoints
 import dev.tasty.android.net.KeyVault
 import dev.tasty.android.net.LocalNetworkGate
 import dev.tasty.android.net.NetEvents
@@ -73,6 +74,9 @@ class AppNet private constructor(
 
     /** The app's SSH folder (config, known hosts, public keys). */
     val sshFolder = SshFolder.forApp(context)
+
+    /** Where the profiles connect, as screens read it; the Remote page matches sessions with it. */
+    val endpoints = HostEndpoints()
 
     /** The app's SSH keys, the key files of [SshConnections.deleteKey]. */
     val keys = SshKeys(KeyVault.forApp(context), sshFolder, profiles)
