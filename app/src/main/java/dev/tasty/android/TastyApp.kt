@@ -12,6 +12,7 @@ import dev.tasty.android.net.LocalNetworkGate
 import dev.tasty.android.net.NetEvents
 import dev.tasty.android.net.NetworkEntry
 import dev.tasty.android.net.NetworkSignalSource
+import dev.tasty.android.net.PassphraseRelay
 import dev.tasty.android.net.SshConnections
 import dev.tasty.android.net.SshFolder
 import dev.tasty.android.net.SshKeys
@@ -74,8 +75,14 @@ class AppNet private constructor(
     /** The app's SSH keys, the key files of [SshConnections.deleteKey]. */
     val keys = SshKeys(KeyVault.forApp(context), sshFolder, profiles)
 
+    /** Passes the passphrases of app keys on to the screen in front. */
+    val passphrases = PassphraseRelay()
+
     /** The one way the app opens SSH. */
-    val connections = SshConnections(SshOpenBackendNet(context, profiles), prompts, gate)
+    val connections =
+        SshConnections(SshOpenBackendNet(context, profiles), prompts, gate).also {
+            it.passphraseScreen = passphrases
+        }
 
     /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
     val hub = AppSignalHub(appSignals, prompts, gate, connections)

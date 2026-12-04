@@ -735,6 +735,142 @@ class SshPromptBrokerTest {
     }
 
     @Test
+    fun aScreenMadeAgainGetsTheQuestionsHandedOnFirstInLineFirst() {
+        val screen = Screen()
+        broker.attach(screen)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val first = later { broker.password("a", "h") }
+        val firstShown = screen.nextShown()
+        val second = later { broker.password("b", "h") }
+        awaitState { broker.questionsInLine == 1 }
+        broker.handOver(screen)
+        assertEquals(firstShown, screen.nextHidden())
+        assertNull(broker.attachedScreen)
+        assertEquals(2, broker.questionsInLine)
+        // A question that comes while no screen is attached waits too.
+        val third = later { broker.password("c", "h") }
+        awaitState { broker.questionsInLine == 3 }
+        assertFalse(first.isDone)
+
+        val next = Screen()
+        broker.attach(next)
+        val again = next.nextShown()
+        assertEquals(SshQuestion.Password("a", "h"), again.question)
+        assertTrue(screen.shown.isEmpty())
+        again.answer("1".toCharArray())
+        assertEquals("1", first.get(WAIT_S, TimeUnit.SECONDS))
+        next.nextShown().answer("2".toCharArray())
+        assertEquals("2", second.get(WAIT_S, TimeUnit.SECONDS))
+        next.nextShown().answer("3".toCharArray())
+        assertEquals("3", third.get(WAIT_S, TimeUnit.SECONDS))
+        release.countDown()
+    }
+
+    @Test
+    fun aQuestionHandedOnKeepsTheTimeItWasGiven() {
+        val screen = Screen()
+        broker.attach(screen)
+        broker.timeout = Duration.ofSeconds(30)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        screen.nextShown()
+        now.addAndGet(Duration.ofSeconds(20).toNanos())
+        broker.handOver(screen)
+        val next = Screen()
+        broker.attach(next)
+        next.nextShown()
+        // The time goes on from when it came, not from the new screen.
+        now.addAndGet(Duration.ofSeconds(11).toNanos())
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        release.countDown()
+    }
+
+    @Test
+    fun aQuestionWhoseTimeRunsOutWhileHandedOnIsNotShown() {
+        val screen = Screen()
+        broker.attach(screen)
+        broker.timeout = Duration.ofSeconds(30)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        screen.nextShown()
+        broker.handOver(screen)
+        now.addAndGet(Duration.ofSeconds(31).toNanos())
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        val next = Screen()
+        broker.attach(next)
+        assertNull(broker.shownQuestion)
+        assertTrue(next.shown.isEmpty())
+        release.countDown()
+    }
+
+    @Test
+    fun questionsHandedOnAreTakenBackLikeAnyOther() {
+        val takers: List<(SshPromptBroker) -> Unit> =
+            listOf(
+                { it.withdraw() },
+                { it.follow(AppEvent.Background(1)) },
+            )
+        for (take in takers) {
+            val broker = SshPromptBroker(clock = { now.get() }, isMainThread = { false })
+            val screen = Screen()
+            broker.attach(screen)
+            val release = CountDownLatch(1)
+            holdAttempt(release, broker)
+            val answer = later { broker.password("me", "edge") }
+            screen.nextShown()
+            broker.handOver(screen)
+            take(broker)
+            assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+            broker.follow(AppEvent.Foreground(2))
+            val next = Screen()
+            broker.attach(next)
+            assertNull(broker.shownQuestion)
+            assertTrue(next.shown.isEmpty())
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun theEndOfTheLastAttemptTakesBackQuestionsHandedOn() {
+        val screen = Screen()
+        broker.attach(screen)
+        val release = CountDownLatch(1)
+        val attempt = holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        screen.nextShown()
+        broker.handOver(screen)
+        release.countDown()
+        attempt.get(WAIT_S, TimeUnit.SECONDS)
+        assertNull(answer.get(WAIT_S, TimeUnit.SECONDS))
+        assertEquals(0, broker.questionsInLine)
+        // With no attempt running, a question answers at once even while handing over.
+        assertNull(broker.password("me", "edge"))
+    }
+
+    @Test
+    fun onlyTheAttachedScreenHandsOn() {
+        val screen = Screen()
+        broker.attach(screen)
+        val release = CountDownLatch(1)
+        holdAttempt(release)
+        val answer = later { broker.password("me", "edge") }
+        val shown = screen.nextShown()
+        broker.handOver(Screen())
+        assertEquals(screen, broker.attachedScreen)
+        shown.answer("x".toCharArray())
+        assertEquals("x", answer.get(WAIT_S, TimeUnit.SECONDS))
+        // A plain attach after a plain detach still takes the questions back.
+        val again = later { broker.password("me", "edge") }
+        screen.nextShown()
+        broker.detach(screen)
+        assertNull(again.get(WAIT_S, TimeUnit.SECONDS))
+        release.countDown()
+    }
+
+    @Test
     fun theBackgroundAnswersAtOnceUntilTheForeground() {
         val screen = Screen()
         broker.attach(screen)

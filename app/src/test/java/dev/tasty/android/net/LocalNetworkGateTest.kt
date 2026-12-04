@@ -3,6 +3,7 @@ package dev.tasty.android.net
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.SettingEntry
@@ -210,6 +211,103 @@ class LocalNetworkGateTest {
         assertFalse(third.isDone)
         gate.endTurn()
         assertFalse(third.answer())
+    }
+
+    @Test
+    fun aRequestHandedOnIsAnsweredThroughTheNextRequester() {
+        gate.timeout = Duration.ofSeconds(10)
+        gate.attach(requester)
+        foreground()
+        val first = check()
+        val generation = requester.next()
+        joined(1)
+        gate.handOver(requester)
+        assertEquals(generation, gate.openGeneration)
+        // A check that comes meanwhile joins the same request.
+        val second = check()
+        joined(2)
+        val next = FakeRequester()
+        gate.attach(next)
+        assertEquals(generation, gate.openGeneration)
+        assertTrue(next.asked.isEmpty())
+        assertFalse(first.isDone)
+        // The system hands the answer to the new activity with the generation it kept.
+        gate.onRequestResult(generation, true)
+        assertTrue(first.answer())
+        assertTrue(second.answer())
+    }
+
+    @Test
+    fun aRequestHandedOnKeepsItsLimit() {
+        gate.timeout = Duration.ofSeconds(10)
+        gate.attach(requester)
+        foreground()
+        val first = check()
+        requester.next()
+        joined(1)
+        clock.now.addAndGet(Duration.ofSeconds(6).toNanos())
+        gate.handOver(requester)
+        gate.attach(FakeRequester())
+        clock.now.addAndGet(Duration.ofSeconds(5).toNanos())
+        assertFalse(first.answer())
+    }
+
+    @Test
+    fun aRequestThatCameToStartWhileHandingOverStartsOnTheNextRequester() {
+        val posted = LinkedBlockingQueue<Runnable>()
+        val queued = LocalNetworkGate(permission, { posted.put(it) }, clock)
+        queued.attach(requester)
+        queued.follow(AppEvent.Foreground(1))
+        queued.beginTurn()
+        val first = threads.submit<Boolean> { queued.allow("box", null) }
+        val start = checkNotNull(posted.poll(5, TimeUnit.SECONDS))
+        queued.handOver(requester)
+        // The main thread runs the start between the two activities: it waits for the next one.
+        start.run()
+        assertTrue(requester.asked.isEmpty())
+        assertFalse(first.isDone)
+        val next = FakeRequester()
+        queued.attach(next)
+        val generation = next.next()
+        queued.onRequestResult(generation, true)
+        assertTrue(first.answer())
+    }
+
+    @Test
+    fun aRequestHandedOnEndsWithTheBackgroundOrTheTurn() {
+        val enders: List<(LocalNetworkGate) -> Unit> =
+            listOf(
+                { it.follow(AppEvent.Background(2)) },
+                { it.endTurn() },
+            )
+        for (end in enders) {
+            val gate = LocalNetworkGate(permission, direct, clock)
+            gate.attach(requester)
+            gate.follow(AppEvent.Foreground(1))
+            gate.beginTurn()
+            val before = gate.joins
+            val first = threads.submit<Boolean> { gate.allow("box", null) }
+            requester.next()
+            joined(before + 1, gate)
+            gate.handOver(requester)
+            end(gate)
+            assertFalse(first.answer())
+            assertNull(gate.openGeneration)
+        }
+    }
+
+    @Test
+    fun onlyTheAttachedRequesterHandsOn() {
+        gate.attach(requester)
+        foreground()
+        val first = check()
+        requester.next()
+        joined(1)
+        gate.handOver(FakeRequester())
+        assertEquals(requester, gate.attachedRequester)
+        // A plain attach after it still ends the open request.
+        gate.attach(FakeRequester())
+        assertFalse(first.answer())
     }
 
     @Test

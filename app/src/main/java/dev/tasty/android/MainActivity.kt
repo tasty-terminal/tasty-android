@@ -23,12 +23,15 @@ import dev.tasty.android.workspace.WorkspaceScreen
  * The one activity. While it is started it is the screen of the SSH questions, of the passphrases
  * of app keys and of the local network permission request: it attaches them in [onStart] and
  * detaches them in [onStop], so a question or a request never waits on a screen the user cannot
- * see.
+ * see. An activity that stops to be made again at once (it turned, or took another language) hands
+ * them on to the next one instead, which shows them again; their time goes on counting.
  *
  * The permission request carries the gate's generation. The generation of the request on screen is
  * kept across a recreation of the activity (`savedInstanceState`), and the system hands the
  * result to the new activity's launcher, which gives it back with that generation; the gate ends
- * only the waits of that generation, and a late one only updates the permission state.
+ * only the waits of that generation, and a late one only updates the permission state. A request
+ * that comes while the system window is on screen opens no other window: it waits for that one,
+ * and gets the permission state the window leaves, not the window's answer.
  */
 class MainActivity : ComponentActivity() {
     /** The question screen; tests read it. */
@@ -37,18 +40,30 @@ class MainActivity : ComponentActivity() {
     /** The passphrase screen; tests read it. */
     internal val passphrases = KeyPassphraseHost()
 
-    // The generation of the request on screen, or NO_REQUEST.
+    // The generation of the request on screen, WITHOUT_GENERATION for one of the buttons, or NO_REQUEST.
     private var requested = NO_REQUEST
+
+    // The generation of a request that came while the window was on screen, or NO_REQUEST.
+    private var waiting = NO_REQUEST
 
     private val permission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val generation = requested
+            val later = waiting
             requested = NO_REQUEST
-            if (generation != NO_REQUEST) AppNet.of(this).gate.onRequestResult(generation, granted)
+            waiting = NO_REQUEST
+            val gate = AppNet.of(this).gate
+            if (generation != NO_REQUEST && generation != WITHOUT_GENERATION) gate.onRequestResult(generation, granted)
+            if (later != NO_REQUEST) gate.onRequestResult(later, AndroidLocalNetworkPermission(this).granted())
         }
 
     private val requester =
         LocalNetworkRequester { generation ->
+            if (requested != NO_REQUEST) {
+                // The window is on screen: the request waits for it.
+                waiting = generation
+                return@LocalNetworkRequester
+            }
             requested = generation
             LocalNetworkAsk.markAsked(this)
             permission.launch(AndroidLocalNetworkPermission.NAME)
@@ -56,11 +71,15 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The local network buttons of the failure screens. A request from them carries no
-     * generation; while the gate's request is on screen it starts none.
+     * generation; while a window is on screen it starts none, and a gate request that comes while
+     * its window is on screen waits for it as for the gate's own.
      */
     val localNetwork by lazy {
         LocalNetworkAsk(this, AndroidLocalNetworkPermission(this)) {
-            if (requested == NO_REQUEST) permission.launch(AndroidLocalNetworkPermission.NAME)
+            if (requested == NO_REQUEST) {
+                requested = WITHOUT_GENERATION
+                permission.launch(AndroidLocalNetworkPermission.NAME)
+            }
         }
     }
 
@@ -74,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requested = savedInstanceState?.getLong(REQUESTED, NO_REQUEST) ?: NO_REQUEST
+        waiting = savedInstanceState?.getLong(WAITING, NO_REQUEST) ?: NO_REQUEST
         // The app is always dark, so the system bars draw light icons whatever the system theme.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -97,26 +117,34 @@ class MainActivity : ComponentActivity() {
         net.hub.restart()
         net.gate.attach(requester)
         net.prompts.attach(questions)
-        net.connections.passphraseScreen = passphrases
+        net.passphrases.attach(passphrases)
     }
 
     override fun onStop() {
         val net = AppNet.of(this)
-        net.gate.detach(requester)
-        net.prompts.detach(questions)
-        if (net.connections.passphraseScreen === passphrases) net.connections.passphraseScreen = null
-        // A passphrase asked on this screen gets none: the open does not wait on a screen that left.
-        passphrases.request.value?.dismiss()
+        if (isChangingConfigurations) {
+            net.gate.handOver(requester)
+            net.prompts.handOver(questions)
+            net.passphrases.handOver(passphrases)
+        } else {
+            // What was asked on this screen gets no answer: nothing waits on a screen that left.
+            net.gate.detach(requester)
+            net.prompts.detach(questions)
+            net.passphrases.detach(passphrases)
+        }
         super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(REQUESTED, requested)
+        outState.putLong(WAITING, waiting)
     }
 
     private companion object {
         const val REQUESTED = "dev.tasty.android.localNetworkRequest"
+        const val WAITING = "dev.tasty.android.localNetworkWaiting"
         const val NO_REQUEST = -1L
+        const val WITHOUT_GENERATION = -2L
     }
 }

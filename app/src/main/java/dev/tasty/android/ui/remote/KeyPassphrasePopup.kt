@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The screen that asks for the passphrase of a locked key in the app's key store
- * ([dev.tasty.android.net.SshConnections.passphraseScreen]). [show] and [hide] only set
- * [request], which the UI collects, so they return at once on the attempt's thread.
+ * The screen that asks for the passphrase of a locked key in the app's key store; the activity
+ * attaches it to [dev.tasty.android.net.PassphraseRelay]. [show] and [hide] only set [request],
+ * which the UI collects, so they return at once on any thread.
  */
 class KeyPassphraseHost : PassphraseScreen {
     private val current = MutableStateFlow<PassphraseRequest?>(null)

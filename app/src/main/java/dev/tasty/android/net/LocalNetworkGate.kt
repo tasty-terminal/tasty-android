@@ -87,6 +87,10 @@ fun interface LocalNetworkRequester {
  * still yes. The limit counts from the start of the request and is shared by every check that
  * joined it; a yes that comes after it is no. `LocalNetworkGateTest` has the cases.
  *
+ * A requester that is made again at once (the activity turned, or took another language) hands the
+ * open request on instead ([handOver]): it stays open for the next requester, which gets its
+ * answer from the system with the same generation, and its limit goes on counting.
+ *
  * Whether the app can close the system's request window when it ends a wait is not known; the
  * window may stay and its answer then comes as a late answer.
  */
@@ -116,6 +120,12 @@ class LocalNetworkGate internal constructor(
     private var open: Request? = null
     private var generation = 0L
     private var inTurn = false
+
+    /** A requester handed the open request on ([handOver]) and the next one has not attached yet. */
+    private var handingOver = false
+
+    /** A request that came to start while handing over; the next requester starts it. */
+    private var startLater: Request? = null
 
     // For tests: how many times a check began to wait for a request's answer.
     private var joinCount = 0L
@@ -158,7 +168,7 @@ class LocalNetworkGate internal constructor(
         var started: Request? = null
         val request =
             lock.withLock {
-                if (background || requester == null || !inTurn) return false
+                if (background || (requester == null && !handingOver) || !inTurn) return false
                 open ?: Request(++generation, clock.nanoTime() + timeout.toNanos()).also {
                     open = it
                     started = it
@@ -193,8 +203,11 @@ class LocalNetworkGate internal constructor(
         try {
             mainThread.execute {
                 lock.withLock {
-                    val to = requester.takeIf { open === request && clock.nanoTime() < request.deadline }
-                    if (to == null) {
+                    val current = open === request && clock.nanoTime() < request.deadline
+                    val to = requester.takeIf { current }
+                    if (to == null && current && handingOver) {
+                        startLater = request
+                    } else if (to == null) {
                         finish(request, false)
                     } else {
                         try {
@@ -237,12 +250,42 @@ class LocalNetworkGate internal constructor(
         }
     }
 
-    /** Takes requests from [requester], in place of the one attached before; the open request ends with no. */
+    /**
+     * Takes requests from [requester], in place of the one attached before; the open request ends
+     * with no, unless that one handed it on ([handOver]): then it stays open, and [requester]
+     * starts it if it had not started yet.
+     */
     @MainThread
     fun attach(requester: LocalNetworkRequester) {
         lock.withLock {
-            open?.let { finish(it, false) }
+            val handedOn = handingOver
+            handingOver = false
+            val waiting = startLater
+            startLater = null
+            if (!handedOn) open?.let { finish(it, false) }
             this.requester = requester
+            val request = open
+            if (request != null && request === waiting) {
+                try {
+                    requester.request(request.generation)
+                } catch (_: Throwable) {
+                    refuse(request)
+                }
+            }
+        }
+    }
+
+    /**
+     * Detaches [requester] when it is the one attached and keeps the open request for the
+     * requester that attaches next, for one that is made again at once. The request keeps its
+     * generation and its limit; the background, the end of the turn and [detach] end it as ever.
+     */
+    @MainThread
+    fun handOver(requester: LocalNetworkRequester) {
+        lock.withLock {
+            if (this.requester !== requester) return
+            this.requester = null
+            handingOver = true
         }
     }
 
@@ -258,6 +301,8 @@ class LocalNetworkGate internal constructor(
         lock.withLock {
             if (this.requester !== requester) return
             this.requester = null
+            handingOver = false
+            startLater = null
             open?.let { finish(it, false) }
         }
     }
@@ -272,6 +317,8 @@ class LocalNetworkGate internal constructor(
             is AppEvent.Background -> {
                 lock.withLock {
                     background = true
+                    handingOver = false
+                    startLater = null
                     open?.let { finish(it, false) }
                 }
             }

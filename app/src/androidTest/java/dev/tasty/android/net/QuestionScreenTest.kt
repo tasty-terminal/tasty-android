@@ -6,7 +6,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
+import dev.tasty.android.ui.remote.KeyPassphraseHost
 import dev.tasty.android.ui.remote.SshQuestionHost
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -56,6 +59,56 @@ class QuestionScreenTest {
                 prompts.withdraw()
                 asking.join()
             }
+        }
+    }
+
+    @Test
+    fun aQuestionOnScreenWhenTheActivityIsMadeAgainIsShownOnTheNewOne() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val host = questionsOf(scenario)
+            val asking = askUntilShown(prompts, host) { prompts.password("me", "example.org") }
+            try {
+                val handle = checkNotNull(asking.shown)
+                scenario.recreate()
+                val next = questionsOf(scenario)
+                assertNotSame(host, next)
+                assertSame(next, prompts.attachedScreen)
+                assertTrue(waitFor { next.question.value === handle })
+                assertNull(host.question.value)
+                assertFalse(handle.closed.value)
+                asking.stop()
+                handle.answer("x".toCharArray())
+                assertTrue(waitFor { next.question.value == null })
+            } finally {
+                asking.stop()
+                prompts.withdraw()
+                asking.join()
+            }
+        }
+    }
+
+    @Test
+    fun aPassphraseOnScreenWhenTheActivityIsMadeAgainIsShownOnTheNewOne() {
+        val net = AppNet.of(InstrumentationRegistry.getInstrumentation().targetContext)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val request = PassphraseRequest("deploy", net.connections)
+            var host: KeyPassphraseHost? = null
+            scenario.onActivity { host = it.passphrases }
+            val first = checkNotNull(host)
+            net.passphrases.show(request)
+            try {
+                assertSame(request, first.request.value)
+                scenario.recreate()
+                var next: KeyPassphraseHost? = null
+                scenario.onActivity { next = it.passphrases }
+                assertNotSame(first, next)
+                assertTrue(waitFor { checkNotNull(next).request.value === request })
+                assertNull(first.request.value)
+                assertSame(request, net.passphrases.request)
+            } finally {
+                net.passphrases.hide(request)
+            }
+            assertNull(net.passphrases.request)
         }
     }
 

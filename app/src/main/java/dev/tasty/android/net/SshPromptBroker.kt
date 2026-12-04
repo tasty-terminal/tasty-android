@@ -161,6 +161,8 @@ class SshQuestionHandle internal constructor(
  *   after a cancel. Each time it reaches zero the generation goes up and every question is taken
  *   back. A question is shown only in the generation it came in, while an attempt runs.
  * - The screen is to [attach] itself and [detach] when it goes; detaching takes back its questions.
+ *   A screen that is made again at once (the activity turned, or took another language) hands its
+ *   questions on instead ([handOver]): they wait for the next screen, each with its own time.
  * - On [AppEvent.Background] ([follow]) every question is answered at once (no answer, a host key
  *   refused) until [AppEvent.Foreground]. The opener is to cancel its own `CancelHandle` too.
  * - When the opener cancels an attempt for any reason, it is to call [withdraw] too: taking the
@@ -268,6 +270,9 @@ class SshPromptBroker internal constructor(
     private val undeliveredHides = ArrayDeque<() -> Unit>()
     private var shown: Entry? = null
     private var screen: SshQuestionScreen? = null
+
+    /** A screen handed its questions on ([handOver]) and the next one has not attached yet. */
+    private var handingOver = false
     private var running = 0
     private var generation = 0L
     private var background = false
@@ -319,12 +324,19 @@ class SshPromptBroker internal constructor(
         lock.withLock { withdrawAllLocked() }
     }
 
-    /** Shows the next questions on [screen], in place of the screen attached before. */
+    /**
+     * Shows the next questions on [screen], in place of the screen attached before. The questions
+     * of that screen are taken back, unless it handed them on ([handOver]): then [screen] shows
+     * them, the first in line first.
+     */
     fun attach(screen: SshQuestionScreen) {
         lock.withLock {
-            withdrawAllLocked()
+            val handedOn = handingOver
+            handingOver = false
+            if (!handedOn) withdrawAllLocked()
             deliverHidesLocked()
             this.screen = screen
+            if (handedOn) showNextLocked()
         }
     }
 
@@ -337,12 +349,34 @@ class SshPromptBroker internal constructor(
         }
     }
 
+    /**
+     * Detaches [screen] when it is the one attached and keeps its questions for the screen that
+     * attaches next, for a screen that is made again at once (an activity turned, or made again
+     * in another language). The shown question is hidden here and goes back to the front of the
+     * line; the questions keep waiting, and so do those that come meanwhile. Each keeps the time
+     * it was given when it came, which goes on counting: the asker's time is the one that holds.
+     * The background, the end of the last attempt and [withdraw] take them back as ever.
+     */
+    fun handOver(screen: SshQuestionScreen) {
+        lock.withLock {
+            if (this.screen !== screen) return
+            shown?.let { entry ->
+                shown = null
+                hideLocked(entry)
+                queue.addFirst(entry)
+            }
+            this.screen = null
+            handingOver = true
+        }
+    }
+
     /** Follows the app's foreground and background. */
     fun follow(event: AppEvent) {
         when (event) {
             is AppEvent.Background -> {
                 lock.withLock {
                     background = true
+                    handingOver = false
                     withdrawAllLocked()
                 }
             }
@@ -388,7 +422,7 @@ class SshPromptBroker internal constructor(
         if (isMainThread()) return Answer.None
         val entry =
             lock.withLock {
-                if (screen == null || background || running == 0) {
+                if ((screen == null && !handingOver) || background || running == 0) {
                     null
                 } else {
                     val added = Entry(generation, clock.nanoTime() + timeout.toNanos())
@@ -457,9 +491,13 @@ class SshPromptBroker internal constructor(
         }
     }
 
-    /** Shows the first question in line that may be shown; the others before it get no answer. */
+    /**
+     * Shows the first question in line that may be shown; the others before it get no answer.
+     * While a screen hands its questions on they stay in line for the next one.
+     */
     private fun showNextLocked() {
         if (shown != null) return
+        if (screen == null && handingOver) return
         while (true) {
             val next = queue.removeFirstOrNull() ?: return
             val target = screen

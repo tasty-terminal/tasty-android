@@ -706,6 +706,88 @@ class SshConnectionsTest {
     }
 
     @Test
+    fun aPassphraseHandedOnIsAskedAgainOnTheNextScreen() {
+        val relay = PassphraseRelay()
+        connections.passphraseScreen = relay
+        val got = LinkedBlockingQueue<String>()
+        backend.onEnsure = { profile, passphrase ->
+            got.put(passphrase("k")?.let { String(it) } ?: "null")
+            profile.alias
+        }
+        val first = Passphrases()
+        relay.attach(first)
+        val opening = run(connections.openSftp(owner, "p1"))
+        val request = checkNotNull(first.shown.poll(5, TimeUnit.SECONDS))
+        waitFor { connections.passphraseWaits >= 1 }
+        relay.handOver(first)
+        assertSame(request, first.hidden.poll(5, TimeUnit.SECONDS))
+        assertSame(request, relay.request)
+        val next = Passphrases()
+        relay.attach(next)
+        assertSame(request, next.shown.poll(5, TimeUnit.SECONDS))
+        request.answer("secret".toCharArray())
+        opening.result().opened()
+        assertEquals("secret", got.poll())
+        assertSame(request, next.hidden.poll(5, TimeUnit.SECONDS))
+        assertNull(relay.request)
+        assertTrue(first.shown.isEmpty())
+    }
+
+    @Test
+    fun aPassphraseAskedWhileHandingOverWaitsForTheNextScreen() {
+        val relay = PassphraseRelay()
+        connections.passphraseScreen = relay
+        val got = LinkedBlockingQueue<String>()
+        backend.onEnsure = { profile, passphrase ->
+            got.put(passphrase("k")?.let { String(it) } ?: "null")
+            profile.alias
+        }
+        val first = Passphrases()
+        relay.attach(first)
+        relay.handOver(first)
+        val opening = run(connections.openSftp(owner, "p1"))
+        waitFor { relay.request != null }
+        val next = Passphrases()
+        relay.attach(next)
+        checkNotNull(next.shown.poll(5, TimeUnit.SECONDS)).answer("later".toCharArray())
+        opening.result().opened()
+        assertEquals("later", got.poll())
+        assertTrue(first.shown.isEmpty())
+    }
+
+    @Test
+    fun aScreenThatLeavesGivesNoPassphraseAndNoScreenAsksNothing() {
+        val relay = PassphraseRelay()
+        connections.passphraseScreen = relay
+        val got = LinkedBlockingQueue<String>()
+        backend.onEnsure = { profile, passphrase ->
+            got.put(passphrase("k")?.let { String(it) } ?: "null")
+            profile.alias
+        }
+        val screen = Passphrases()
+        relay.attach(screen)
+        val opening = run(connections.openSftp(owner, "p1"))
+        val request = checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS))
+        relay.detach(screen)
+        assertSame(request, screen.hidden.poll(5, TimeUnit.SECONDS))
+        opening.result().opened()
+        assertEquals("null", got.poll())
+        assertNull(relay.request)
+        // With no screen attached the key gets no passphrase, and nothing is shown.
+        connections.openSftp(owner, "p1").await().opened()
+        assertEquals("null", got.poll())
+        assertTrue(screen.shown.isEmpty())
+        // A screen that is not the attached one neither hands on nor detaches.
+        relay.attach(screen)
+        relay.handOver(Passphrases())
+        relay.detach(Passphrases())
+        val again = run(connections.openSftp(owner, "p1"))
+        checkNotNull(screen.shown.poll(5, TimeUnit.SECONDS)).answer("x".toCharArray())
+        again.result().opened()
+        assertEquals("x", got.poll())
+    }
+
+    @Test
     fun thePassphraseWaitEndsAtTheQuestionTime() {
         val clock = FakeClock()
         val timed = SshConnections(backend, prompts, turns, clock, timer)
