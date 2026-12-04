@@ -45,6 +45,15 @@ sealed interface ViewerFailure {
         val limit: DecodeLimit,
     ) : ViewerFailure
 
+    /**
+     * The app could not hold the file's bytes in its memory: receiving stopped after [counted]
+     * bytes, within [limit]. A device with a small app heap cannot show a file this large.
+     */
+    data class OutOfMemory(
+        val counted: Long,
+        val limit: SizeLimit,
+    ) : ViewerFailure
+
     /** The format is in the table but the decoder could not read this file. */
     data class DecodeFailed(
         val format: FileFormat,
@@ -137,3 +146,28 @@ fun viewerFailure(
     height: Long,
     limit: DecodeLimit,
 ): ViewerFailure = ViewerFailure.DecodeTooLarge(width, height, verdict.excess, limit)
+
+/**
+ * What a link's target is when `stat` through the link failed with [failure]: a target that does
+ * not exist is a broken link, one the user may not look at is denied, any other failure is shown as
+ * it came. [target] is the link's text, when known.
+ */
+fun linkTarget(
+    failure: SftpFailure,
+    target: String?,
+): LinkTarget =
+    when (failure) {
+        is SftpFailure.NotFound -> LinkTarget.Broken(target)
+        is SftpFailure.PermissionDenied -> LinkTarget.Denied(target)
+        is SftpFailure.SessionLost -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.ChannelTimeout -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.AlreadyClosed -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.Other -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.Timeout -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.SubsystemUnavailable -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.EndedBeforeSftp -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.Cancelled -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.Ssh -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.UnknownSshTarget -> LinkTarget.Failed(target, viewerFailure(failure))
+        is SftpFailure.NoSshSetup -> LinkTarget.Failed(target, viewerFailure(failure))
+    }
