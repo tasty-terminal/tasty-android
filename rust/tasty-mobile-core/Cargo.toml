@@ -36,7 +36,10 @@ toml = "1"
 image = { version = "0.25.10", default-features = false, features = ["tiff"] }
 # The TIFF reader under image, the same version: only to read the compression and chunk width of
 # the first image before its pixels, so the decode's memory can be counted; no package is added.
-tiff = "0.11.3"
+# At exactly this version: that count, and the bytes of a JPEG chunk the decode changes before
+# its reader, follow the order of the work inside this version (how it puts a chunk's stream
+# together, then headers, output colour space, decode). To be compared again when it is raised.
+tiff = "=0.11.3"
 # The JPEG decoder under tiff, at exactly the version whose header reading and buffers the decode's
 # memory is counted from: the frame of each JPEG chunk is read with it before any pixel. With
 # tiff's features; no package is added.
