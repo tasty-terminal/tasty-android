@@ -404,35 +404,14 @@ struct TiffLayout {
 /// is then past the limit whatever the other chunks hold.
 fn tiff_layout(bytes: &[u8], max_bytes: u64) -> Option<TiffLayout> {
     let mut tiff = TiffReader::new(Cursor::new(bytes)).ok()?;
-    let compression = tiff
-        .find_tag_unsigned::<u16>(Tag::Compression)
-        .ok()?
-        .unwrap_or(1);
-    let jpeg = compression == CompressionMethod::ModernJPEG.to_u16();
-    if !jpeg && !STREAMED.contains(&compression) {
-        return None;
-    }
+    let TiffChunks {
+        jpeg,
+        tile,
+        offsets,
+        lengths,
+        jpeg_tables,
+    } = tiff_chunks(&mut tiff)?;
     let (width, height) = tiff.dimensions().ok()?;
-    let tile_width = tiff.find_tag_unsigned::<u32>(Tag::TileWidth).ok()?;
-    let tile_length = tiff.find_tag_unsigned::<u32>(Tag::TileLength).ok()?;
-    let tile = match (tile_width, tile_length) {
-        (Some(width), Some(length)) => Some((width, length)),
-        (None, None) => None,
-        _ => return None,
-    };
-    let (offsets, lengths) = match tile {
-        Some(_) => (Tag::TileOffsets, Tag::TileByteCounts),
-        None => (Tag::StripOffsets, Tag::StripByteCounts),
-    };
-    let offsets = tiff.get_tag_u64_vec(offsets).ok()?;
-    let lengths = tiff.get_tag_u64_vec(lengths).ok()?;
-    if offsets.len() != lengths.len() {
-        return None;
-    }
-    let jpeg_tables = match tiff.find_tag(Tag::JPEGTables).ok()? {
-        Some(value) if jpeg => Some(value.into_u8_vec().ok()?),
-        _ => None,
-    };
     let jpeg_bytes = jpeg_tables.as_ref().map_or(0, Vec::len) as u64;
     let directory = first_directory_entries(bytes)?.saturating_mul(DIRECTORY_ENTRY_BYTES);
     let tables = (offsets.len() as u64 * 16)
@@ -485,6 +464,58 @@ fn tiff_layout(bytes: &[u8], max_bytes: u64) -> Option<TiffLayout> {
     Some(TiffLayout {
         tables,
         chunk: CODEC_BYTES.saturating_add(chunk),
+    })
+}
+
+/// Where the chunks of the first image are in the file, as the reader's directory names them.
+struct TiffChunks {
+    /// Whether the chunks are JPEG streams.
+    jpeg: bool,
+    /// The width and length of a tile; `None` for strips.
+    tile: Option<(u32, u32)>,
+    offsets: Vec<u64>,
+    lengths: Vec<u64>,
+    /// The JPEG tables put before each chunk, when the chunks are JPEG streams.
+    jpeg_tables: Option<Vec<u8>>,
+}
+
+/// The chunks of the first image `tiff` opened. `None` for a codec that is not counted
+/// ([`tiff_layout`]) and for a directory that names its chunks in a way the reader refuses.
+fn tiff_chunks(tiff: &mut TiffReader<Cursor<&[u8]>>) -> Option<TiffChunks> {
+    let compression = tiff
+        .find_tag_unsigned::<u16>(Tag::Compression)
+        .ok()?
+        .unwrap_or(1);
+    let jpeg = compression == CompressionMethod::ModernJPEG.to_u16();
+    if !jpeg && !STREAMED.contains(&compression) {
+        return None;
+    }
+    let tile_width = tiff.find_tag_unsigned::<u32>(Tag::TileWidth).ok()?;
+    let tile_length = tiff.find_tag_unsigned::<u32>(Tag::TileLength).ok()?;
+    let tile = match (tile_width, tile_length) {
+        (Some(width), Some(length)) => Some((width, length)),
+        (None, None) => None,
+        _ => return None,
+    };
+    let (offsets, lengths) = match tile {
+        Some(_) => (Tag::TileOffsets, Tag::TileByteCounts),
+        None => (Tag::StripOffsets, Tag::StripByteCounts),
+    };
+    let offsets = tiff.get_tag_u64_vec(offsets).ok()?;
+    let lengths = tiff.get_tag_u64_vec(lengths).ok()?;
+    if offsets.len() != lengths.len() {
+        return None;
+    }
+    let jpeg_tables = match tiff.find_tag(Tag::JPEGTables).ok()? {
+        Some(value) if jpeg => Some(value.into_u8_vec().ok()?),
+        _ => None,
+    };
+    Some(TiffChunks {
+        jpeg,
+        tile,
+        offsets,
+        lengths,
+        jpeg_tables,
     })
 }
 
