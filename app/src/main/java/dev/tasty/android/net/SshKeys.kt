@@ -5,8 +5,10 @@ import androidx.annotation.WorkerThread
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
+import dev.tasty.android.core.WrappedKeyException
 import dev.tasty.android.core.makeEd25519Key
 import dev.tasty.android.core.opensshPublicLine
+import dev.tasty.android.core.wrappedKeyCheckName
 import java.io.InputStream
 
 /**
@@ -58,6 +60,9 @@ class SshKeys internal constructor(
     @WorkerThread
     fun names(): List<String> = vault.list()
 
+    /** The names of the keys being deleted now ([SshConnections.deleteKey]): a screen marks them. */
+    fun deleting(): Set<String> = KeyNames.deletingNames()
+
     /** The result of [make] and [importKey]. */
     data class Added(
         /** Whether this call stored the key, or the name already had one (left unchanged). */
@@ -67,6 +72,11 @@ class SshKeys internal constructor(
          * cannot be read from the key: the key is stored and no public key file is written for it.
          */
         val publicLine: String?,
+        /**
+         * Why the public key file could not be written, or null when it was written or there is
+         * none to write. The key itself is stored (or kept) all the same.
+         */
+        val publicFailure: SshFileException? = null,
     )
 
     /**
@@ -92,12 +102,11 @@ class SshKeys internal constructor(
                 made.privateOpenssh.fill(0)
                 when (stored) {
                     KeyVault.StoreResult.Inserted -> {
-                        folder.writePublicKey(name, made.publicLine)
-                        Added(stored, made.publicLine)
+                        Added(stored, made.publicLine, writePublic(name, made.publicLine))
                     }
 
                     KeyVault.StoreResult.Exists -> {
-                        Added(stored, publicLine(name))
+                        kept(name)
                     }
                 }
             }
@@ -130,17 +139,36 @@ class SshKeys internal constructor(
             return KeyNames.whileNotDeleting(name) {
                 val stored = storeNew(name, privateKey)
                 if (stored == KeyVault.StoreResult.Exists) {
-                    Added(stored, publicLine(name))
+                    kept(name)
                 } else {
                     val line = opensshPublicLine(privateKey)
-                    if (line != null) folder.writePublicKey(name, line)
-                    Added(stored, line)
+                    Added(stored, line, line?.let { writePublic(name, it) })
                 }
             }
         } finally {
             privateKey.fill(0)
         }
     }
+
+    /** Writes the public key file of a key just stored; the failure, or null when it was written. */
+    private fun writePublic(
+        name: String,
+        line: String,
+    ): SshFileException? =
+        try {
+            folder.writePublicKey(name, line)
+            null
+        } catch (failure: SshFileException) {
+            failure
+        }
+
+    /** The result for a name that already had a key: kept, with its public key file as [publicLine] leaves it. */
+    private fun kept(name: String): Added =
+        try {
+            Added(KeyVault.StoreResult.Exists, publicLine(name))
+        } catch (failure: SshFileException) {
+            Added(KeyVault.StoreResult.Exists, null, failure)
+        }
 
     /**
      * Stores [secret] as [name] unless the name has a key. A name without a key is given one only
@@ -251,6 +279,18 @@ class SshKeys internal constructor(
     override fun deletePublicKey(name: String): FileChange = folder.removePublicKey(name)
 
     companion object {
+        /**
+         * Whether [name] is a key name the store takes: 1 to 64 letters, digits, `_` or `-`. A
+         * screen checks it as the name is typed; [make] and [importKey] refuse a bad one anyway.
+         */
+        fun isKeyName(name: String): Boolean =
+            try {
+                wrappedKeyCheckName(name)
+                true
+            } catch (_: WrappedKeyException) {
+                false
+            }
+
         /** The first line of a PuTTY private key file (`PuTTY-User-Key-File-2:` or `-3:`). */
         private val PUTTY_MAGIC = "PuTTY-User-Key-File-".toByteArray(Charsets.US_ASCII)
 

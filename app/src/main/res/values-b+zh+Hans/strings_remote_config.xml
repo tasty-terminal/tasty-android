@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
+
+  <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_keys">密钥</string>
+  <string name="host_add_key_no_stored">没有已存储的密钥，请在“密钥”中创建</string>
+  <string name="host_add_key_unreadable">无法读取已存储的密钥</string>
+
+  <!-- The steps of a run -->
+  <string name="step_done">已完成</string>
+  <string name="step_waiting">等待中</string>
+  <string name="step_failed">失败</string>
+
+  <!-- Keys -->
+  <string name="keys_title">密钥</string>
+  <string name="keys_add">添加密钥</string>
+  <string name="keys_create">创建密钥</string>
+  <string name="keys_import">导入密钥文件</string>
+  <string name="keys_loading">正在读取密钥</string>
+  <string name="key_more">%1$s 的更多操作</string>
+  <string name="keys_empty_title">没有密钥</string>
+  <string name="keys_empty_body">可以创建 Ed25519 密钥，也可以从文件导入密钥。</string>
+  <plurals name="key_used_by_hosts">
+    <item quantity="other">由 %1$d 台主机使用：%2$s</item>
+  </plurals>
+  <string name="key_unused">没有主机使用此密钥</string>
+  <string name="key_no_public">没有公钥</string>
+  <string name="key_deleting">正在删除</string>
+  <string name="key_copy_public">复制公钥</string>
+  <string name="key_delete">删除密钥</string>
+  <string name="create_key_title">创建密钥</string>
+  <string name="create_key_hint">密钥名称</string>
+  <string name="create_key_ok">创建</string>
+  <string name="import_key_title">导入密钥</string>
+  <string name="import_key_ok">导入</string>
+  <string name="key_created_band">已创建 %1$s</string>
+  <string name="key_imported_band">已导入 %1$s</string>
+  <string name="key_kept_band">名为 %1$s 的密钥已存在。Tasty 保留了现有密钥。</string>
+  <string name="key_public_not_written">密钥已保存，但无法写入公钥文件。</string>
+  <string name="key_blocked_used_band">仍有 %2$d 台主机在使用 %1$s。请先从这些主机移除该密钥。</string>
+  <string name="key_remove_from_hosts">从主机移除</string>
+  <string name="key_finish_delete">完成删除</string>
+  <string name="key_copied_band">公钥已复制</string>
+  <string name="key_deleted_band">已删除 %1$s</string>
+  <string name="delete_key_title">删除密钥</string>
+  <string name="delete_key_body_used">要删除 %1$s 吗？以下主机将不再使用此密钥：</string>
+  <string name="delete_key_body_unused">要删除 %1$s 吗？没有主机使用此密钥。</string>
+  <plurals name="delete_key_more">
+    <item quantity="other">以及另外 %1$d 台主机</item>
+  </plurals>
+  <string name="delete_key_ok">删除</string>
+  <string name="delete_step_refs">从主机移除密钥</string>
+  <string name="delete_step_key">删除已存储的密钥</string>
+  <string name="delete_step_public">删除公钥文件</string>
+  <string name="delete_step_mark">完成</string>
+  <string name="key_delete_stopped_band">删除 %1$s 时停止于以下步骤：%2$s</string>
+  <string name="key_delete_unchanged_band">未删除。未发生任何更改。</string>
+</resources>

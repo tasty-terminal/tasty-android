@@ -348,7 +348,7 @@ class FeedbackTest {
     @Test
     fun eachButtonHasItsOwnWords() {
         val labels = FeedbackAction.entries.map { it.label }
-        assertEquals(10, labels.size)
+        assertEquals(12, labels.size)
         assertEquals(labels.size, labels.toSet().size)
     }
 

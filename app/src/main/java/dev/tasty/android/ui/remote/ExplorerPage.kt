@@ -194,13 +194,25 @@ private fun explorerAction(
 ) {
     when (action) {
         FeedbackAction.TryAgain -> model.tryAgain()
+
         FeedbackAction.Reconnect -> model.reconnect()
+
         FeedbackAction.Cancel -> model.back()
+
         FeedbackAction.CancelOther -> (model.state.value.body as? ExplorerBody.Opening)?.ahead?.let(model::cancelAhead)
+
         FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
+
         FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
+
         FeedbackAction.GoToRemote -> onGoToRemote()
-        FeedbackAction.SetShell, FeedbackAction.EditConfig, FeedbackAction.Reload -> Unit
+
+        FeedbackAction.SetShell,
+        FeedbackAction.EditConfig,
+        FeedbackAction.Reload,
+        FeedbackAction.RemoveFromHosts,
+        FeedbackAction.FinishDelete,
+        -> Unit
     }
 }
 
@@ -552,6 +564,8 @@ private fun ImageViewer(
                 FeedbackAction.SetShell,
                 FeedbackAction.EditConfig,
                 FeedbackAction.Reload,
+                FeedbackAction.RemoveFromHosts,
+                FeedbackAction.FinishDelete,
                 -> Unit
             }
         },

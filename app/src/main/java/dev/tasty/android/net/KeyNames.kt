@@ -40,6 +40,9 @@ internal object KeyNames {
     /** Whether [name] is being deleted. */
     fun keyNameBusy(name: String): Boolean = lock.withLock { name in deletingKeyNames }
 
+    /** The names being deleted now. */
+    fun deletingNames(): Set<String> = lock.withLock { deletingKeyNames.toSet() }
+
     /**
      * Marks [name] as being deleted; false when it is already. Waits for the [whileNotDeleting]
      * runs of the name that began before; none begins once the name is marked. Call it with no

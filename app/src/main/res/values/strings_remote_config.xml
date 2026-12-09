@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
+
+  <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_keys">Keys</string>
+  <string name="host_add_key_no_stored">No saved keys. Create one in Keys</string>
+  <string name="host_add_key_unreadable">Can\'t read the saved keys</string>
+
+  <!-- The steps of a run -->
+  <string name="step_done">Done</string>
+  <string name="step_waiting">Waiting</string>
+  <string name="step_failed">Failed</string>
+
+  <!-- Keys -->
+  <string name="keys_title">Keys</string>
+  <string name="keys_add">Add key</string>
+  <string name="keys_create">Create key</string>
+  <string name="keys_import">Import key file</string>
+  <string name="keys_loading">Reading keys</string>
+  <string name="key_more">More for %1$s</string>
+  <string name="keys_empty_title">No keys</string>
+  <string name="keys_empty_body">Create an Ed25519 key, or import one from a file.</string>
+  <plurals name="key_used_by_hosts">
+    <item quantity="one">Used by %2$s</item>
+    <item quantity="other">Used by %1$d hosts: %2$s</item>
+  </plurals>
+  <string name="key_unused">Not used by any host</string>
+  <string name="key_no_public">No public key</string>
+  <string name="key_deleting">Deleting</string>
+  <string name="key_copy_public">Copy public key</string>
+  <string name="key_delete">Delete key</string>
+  <string name="create_key_title">Create key</string>
+  <string name="create_key_hint">Key name</string>
+  <string name="create_key_ok">Create</string>
+  <string name="import_key_title">Import key</string>
+  <string name="import_key_ok">Import</string>
+  <string name="key_created_band">Created %1$s</string>
+  <string name="key_imported_band">Imported %1$s</string>
+  <string name="key_kept_band">A key named %1$s already exists. Tasty kept it.</string>
+  <string name="key_public_not_written">The key is stored, but its public key file could not be written.</string>
+  <string name="key_blocked_used_band" tools:ignore="PluralsCandidate">%1$s is still on %2$d hosts. Remove it from them first.</string>
+  <string name="key_remove_from_hosts">Remove from hosts</string>
+  <string name="key_finish_delete">Finish deleting</string>
+  <string name="key_copied_band">Public key copied</string>
+  <string name="key_deleted_band">Deleted %1$s</string>
+  <string name="delete_key_title">Delete key</string>
+  <string name="delete_key_body_used">Delete %1$s? These hosts stop using it:</string>
+  <string name="delete_key_body_unused">Delete %1$s? No host uses it.</string>
+  <plurals name="delete_key_more">
+    <item quantity="one">and %1$d more</item>
+    <item quantity="other">and %1$d more</item>
+  </plurals>
+  <string name="delete_key_ok">Delete</string>
+  <string name="delete_step_refs">Remove it from hosts</string>
+  <string name="delete_step_key">Delete the stored key</string>
+  <string name="delete_step_public">Delete the public key file</string>
+  <string name="delete_step_mark">Finish</string>
+  <string name="key_delete_stopped_band">Deleting %1$s stopped at: %2$s</string>
+  <string name="key_delete_unchanged_band">Not deleted. Nothing changed.</string>
+</resources>

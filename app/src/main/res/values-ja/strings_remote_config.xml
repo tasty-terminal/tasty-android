@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
+
+  <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_keys">鍵</string>
+  <string name="host_add_key_no_stored">保存済みの鍵なし。「鍵」で作成</string>
+  <string name="host_add_key_unreadable">保存済みの鍵を読み込めません</string>
+
+  <!-- The steps of a run -->
+  <string name="step_done">完了</string>
+  <string name="step_waiting">待機</string>
+  <string name="step_failed">失敗</string>
+
+  <!-- Keys -->
+  <string name="keys_title">鍵</string>
+  <string name="keys_add">鍵を追加</string>
+  <string name="keys_create">鍵を作成</string>
+  <string name="keys_import">鍵ファイルをインポート</string>
+  <string name="keys_loading">鍵を読み込んでいます</string>
+  <string name="key_more">%1$s のその他の操作</string>
+  <string name="keys_empty_title">鍵がありません</string>
+  <string name="keys_empty_body">Ed25519 鍵を作成するか、ファイルから鍵をインポートできます。</string>
+  <plurals name="key_used_by_hosts">
+    <item quantity="other">%1$d台のホストで使用中：%2$s</item>
+  </plurals>
+  <string name="key_unused">使用しているホストなし</string>
+  <string name="key_no_public">公開鍵なし</string>
+  <string name="key_deleting">削除中</string>
+  <string name="key_copy_public">公開鍵をコピー</string>
+  <string name="key_delete">鍵を削除</string>
+  <string name="create_key_title">鍵を作成</string>
+  <string name="create_key_hint">鍵の名前</string>
+  <string name="create_key_ok">作成</string>
+  <string name="import_key_title">鍵をインポート</string>
+  <string name="import_key_ok">インポート</string>
+  <string name="key_created_band">%1$s を作成しました</string>
+  <string name="key_imported_band">%1$s をインポートしました</string>
+  <string name="key_kept_band">%1$s という名前の鍵がすでにあります。Tasty は既存の鍵をそのまま残しました。</string>
+  <string name="key_public_not_written">鍵は保存しましたが、公開鍵ファイルを書き込めませんでした。</string>
+  <string name="key_blocked_used_band">%1$s はまだ %2$d 件のホストで使われています。先にそれらのホストから鍵を取り除いてください。</string>
+  <string name="key_remove_from_hosts">ホストから取り除く</string>
+  <string name="key_finish_delete">削除を完了</string>
+  <string name="key_copied_band">公開鍵をコピーしました</string>
+  <string name="key_deleted_band">%1$s を削除しました</string>
+  <string name="delete_key_title">鍵を削除</string>
+  <string name="delete_key_body_used">%1$s を削除しますか？次のホストはこの鍵を使用しなくなります：</string>
+  <string name="delete_key_body_unused">%1$s を削除しますか？この鍵を使用しているホストはありません。</string>
+  <plurals name="delete_key_more">
+    <item quantity="other">ほか %1$d 件</item>
+  </plurals>
+  <string name="delete_key_ok">削除</string>
+  <string name="delete_step_refs">ホストから鍵を取り除く</string>
+  <string name="delete_step_key">保存済みの鍵を削除</string>
+  <string name="delete_step_public">公開鍵ファイルを削除</string>
+  <string name="delete_step_mark">完了</string>
+  <string name="key_delete_stopped_band">%1$s の削除が次の手順で停止しました：%2$s</string>
+  <string name="key_delete_unchanged_band">削除しませんでした。変更はありません。</string>
+</resources>

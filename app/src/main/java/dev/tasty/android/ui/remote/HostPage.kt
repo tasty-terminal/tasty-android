@@ -65,6 +65,7 @@ fun HostPage(
     onBack: () -> Unit,
     onOpen: (id: String, path: String?) -> Unit,
     onEnded: (Feedback?) -> Unit,
+    onKeys: () -> Unit,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -99,7 +100,7 @@ fun HostPage(
         }
 
         is HostLoad.Loaded -> {
-            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen)
+            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen, onKeys)
         }
     }
 }
@@ -132,6 +133,7 @@ private fun HostContent(
     activity: MainActivity?,
     onBack: () -> Unit,
     onOpen: (id: String, path: String?) -> Unit,
+    onKeys: () -> Unit,
 ) {
     val profile = host.profile
     val check by model.check.state.collectAsState()
@@ -202,7 +204,7 @@ private fun HostContent(
                         onClick = { popup = Popup.SHELL },
                     )
                 }
-                keyRows(host, busy, popup == Popup.ADD_KEY, model::removeKey) { popup = Popup.ADD_KEY }
+                keyRows(host, busy, popup == Popup.ADD_KEY, model::removeKey, onKeys) { popup = Popup.ADD_KEY }
                 item(key = "sessions") { GroupHeading(stringResource(R.string.remote_sessions_heading), rule = true) }
                 item(key = "summary") {
                     val open = sessions.openByProfile[profile.id] ?: 0
@@ -307,14 +309,16 @@ private fun CheckRowView(
 
 /**
  * The keys group: a row for each key the host uses, with its remove button and a mark when the
- * key is no longer stored; then Add key, not available at the key limit or when no other key is
- * stored.
+ * key is no longer stored; then Add key, not available at the key limit, when every stored key is
+ * on the host or when the stored keys cannot be read. With no key stored at all, Add key opens
+ * the Keys page ([onKeys]) to create one.
  */
 private fun LazyListScope.keyRows(
     host: HostDetails,
     busy: Boolean,
     adding: Boolean,
     onRemove: (String) -> Unit,
+    onKeys: () -> Unit,
     onAdd: () -> Unit,
 ) {
     val keys = host.profile.keyNames
@@ -352,21 +356,25 @@ private fun LazyListScope.keyRows(
     }
     item(key = "add-key") {
         val limit = keys.size >= HostProblems.MAX_KEYS
-        val noneLeft = host.otherKeys.isNullOrEmpty()
+        val others = host.otherKeys
+        val noneStored = others != null && !host.anyStored
         val reason =
             when {
                 limit -> stringResource(R.string.host_add_key_limit)
-                noneLeft -> stringResource(R.string.host_add_key_none_left)
+                others == null -> stringResource(R.string.host_add_key_unreadable)
+                others.isEmpty() && !noneStored -> stringResource(R.string.host_add_key_none_left)
                 busy -> stringResource(R.string.host_busy)
                 else -> null
             }
         ListRow(
             name = stringResource(R.string.host_add_key),
             icon = TastyIcons.plus,
+            detail = stringResource(R.string.host_add_key_no_stored).takeIf { noneStored },
+            chevron = noneStored && reason == null,
             enabled = reason == null,
             reason = reason,
             held = adding,
-            onClick = onAdd,
+            onClick = if (noneStored) onKeys else onAdd,
         )
     }
 }

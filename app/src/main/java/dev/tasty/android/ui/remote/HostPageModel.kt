@@ -10,7 +10,6 @@ import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.sshAliasDestinationProblem
 import dev.tasty.android.net.KeyNameBusyException
-import dev.tasty.android.net.KeyNames
 import dev.tasty.android.net.KeyVaultException
 import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.ui.parts.FeedbackTone
@@ -32,6 +31,8 @@ data class HostDetails(
     val otherKeys: List<String>?,
     /** The stored keys being deleted now. */
     val deleting: Set<String>,
+    /** Whether any key is stored; false also when the stored keys could not be listed. */
+    val anyStored: Boolean,
     /** The alias of every host by profile ID, to name the host another screen connects to. */
     val aliases: Map<String, String>,
 )
@@ -78,7 +79,8 @@ fun readHost(
             profile = profile,
             problems = HostProblems.of(profile, notDestination, stored?.toSet()),
             otherKeys = stored?.filterNot { it in profile.keyNames },
-            deleting = stored.orEmpty().filter(KeyNames::keyNameBusy).toSet(),
+            deleting = net.keys.deleting(),
+            anyStored = !stored.isNullOrEmpty(),
             aliases = profiles.associate { it.id to it.alias },
         ),
     )

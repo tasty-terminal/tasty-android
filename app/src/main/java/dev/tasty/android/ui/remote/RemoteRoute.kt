@@ -21,6 +21,9 @@ sealed interface RemoteRoute {
         val profileId: String,
     ) : RemoteRoute
 
+    /** The keys the app keeps ([KeysPage]). */
+    data object Keys : RemoteRoute
+
     /** A destination of a host, such as Explorer or Git ([RemoteDestinations]). */
     data class Destination(
         val place: RemotePlace,
@@ -32,6 +35,7 @@ sealed interface RemoteRoute {
         private const val HOSTS = "hosts"
         private const val HOST = "host"
         private const val DESTINATION = "destination"
+        private const val KEYS = "keys"
 
         /** [route] as one line of text, to keep across a recreation of the activity. */
         fun encode(route: RemoteRoute): String =
@@ -42,6 +46,10 @@ sealed interface RemoteRoute {
 
                 is Host -> {
                     listOf(HOST, route.profileId).joinToString(SEPARATOR.toString())
+                }
+
+                is Keys -> {
+                    KEYS
                 }
 
                 is Destination -> {
@@ -61,6 +69,10 @@ sealed interface RemoteRoute {
 
                 parts.size == 2 && parts[0] == HOST -> {
                     Host(parts[1])
+                }
+
+                parts == listOf(KEYS) -> {
+                    Keys
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -99,6 +111,10 @@ fun RemoteScreen(onClose: () -> Unit) {
     val goBack = {
         if (stack.size > 1) stack = stack.dropLast(1) else onClose()
     }
+    val open = { route: RemoteRoute ->
+        hostsBand = null
+        stack = stack + route
+    }
     val navigator =
         object : RemoteNavigator {
             override fun open(
@@ -121,12 +137,10 @@ fun RemoteScreen(onClose: () -> Unit) {
             is RemoteRoute.Hosts -> {
                 RemotePage(
                     onBack = goBack,
-                    onOpenHost = { id ->
-                        hostsBand = null
-                        stack = stack + RemoteRoute.Host(id)
-                    },
+                    onOpenHost = { id -> open(RemoteRoute.Host(id)) },
                     band = hostsBand,
                     onCloseBand = { hostsBand = null },
+                    onKeys = { open(RemoteRoute.Keys) },
                 )
             }
 
@@ -139,7 +153,12 @@ fun RemoteScreen(onClose: () -> Unit) {
                         hostsBand = band
                         stack = listOf(RemoteRoute.Hosts)
                     },
+                    onKeys = { open(RemoteRoute.Keys) },
                 )
+            }
+
+            is RemoteRoute.Keys -> {
+                KeysPage(onBack = goBack)
             }
 
             is RemoteRoute.Destination -> {

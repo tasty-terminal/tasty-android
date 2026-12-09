@@ -48,6 +48,12 @@ enum class FeedbackAction(
 
     /** Read again what changed under the screen. */
     Reload(R.string.btn_reload),
+
+    /** Take a key name out of the hosts that still name it. */
+    RemoveFromHosts(R.string.key_remove_from_hosts),
+
+    /** Run again the delete of a key that did not end. */
+    FinishDelete(R.string.key_finish_delete),
 }
 
 /** Words of the app: a string resource and its arguments; an argument that is [Words] is read first. */

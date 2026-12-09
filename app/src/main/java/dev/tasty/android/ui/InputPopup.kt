@@ -46,9 +46,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import dev.tasty.android.ui.parts.Reason
+import dev.tasty.android.ui.parts.ReasonTone
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
@@ -56,6 +59,10 @@ import dev.tasty.android.ui.TastyTokens as T
  * popup's frame. The field takes focus with [initial] fully selected, so typing replaces it.
  * Rename, Enter or the keyboard's action key confirm; Cancel, Esc, back or the scrim cancel.
  * A blank entry leaves Rename disabled. The confirmed text is trimmed.
+ *
+ * [refusal] gives why an entry is not taken, shown under the field while Rename stays disabled;
+ * a blank entry gets no reason. [literal] is for a name typed as it must be stored, such as a key
+ * name: the keyboard neither corrects it nor capitalizes it.
  */
 @Composable
 fun InputPopup(
@@ -67,11 +74,14 @@ fun InputPopup(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    refusal: (String) -> String? = { null },
+    literal: Boolean = false,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val blank = value.text.isBlank()
+    val reason = if (blank) null else refusal(value.text)
     val confirm = {
-        if (!blank) {
+        if (!blank && reason == null) {
             onDismiss()
             onConfirm(value.text.trim())
         }
@@ -101,21 +111,29 @@ fun InputPopup(
                     }
                 },
         ) {
-            PopupField(value, placeholder, focus, onChange = { value = it }, onDone = confirm)
+            PopupField(value, placeholder, focus, onChange = { value = it }, onDone = confirm, literal = literal)
+        }
+        if (reason != null) {
+            Reason(
+                reason,
+                Modifier.padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, top = T.spaceXs),
+                ReasonTone.Error,
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(T.androidPopupPaddingX),
             horizontalArrangement = Arrangement.spacedBy(T.spaceSm, Alignment.End),
         ) {
             PopupButton(cancelLabel, primary = false, enabled = true, onClick = onDismiss)
-            PopupButton(confirmLabel, primary = true, enabled = !blank, onClick = confirm)
+            PopupButton(confirmLabel, primary = true, enabled = !blank && reason == null, onClick = confirm)
         }
     }
 }
 
 /**
  * The one-line field of the Android popups. [visualTransformation] and [keyboardType] let a popup
- * hide what is typed; [imeAction] other than Done moves on to the next field.
+ * hide what is typed; [imeAction] other than Done moves on to the next field. [literal] turns the
+ * keyboard's corrections and capitals off.
  */
 @Composable
 internal fun PopupField(
@@ -127,6 +145,7 @@ internal fun PopupField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Done,
+    literal: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -140,7 +159,17 @@ internal fun PopupField(
             textStyle = TextStyle(color = T.inputFg, fontSize = T.androidPopupFontSize),
             cursorBrush = SolidColor(T.textPrimary),
             visualTransformation = visualTransformation,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+            keyboardOptions =
+                if (literal) {
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = keyboardType,
+                        imeAction = imeAction,
+                    )
+                } else {
+                    KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction)
+                },
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
             decorationBox = { field ->

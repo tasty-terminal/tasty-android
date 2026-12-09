@@ -502,11 +502,12 @@ class SshTargetsTest {
         // A name takes a new key only while no profile names it; the registration made before stays.
         check(profiles.dropKeyName("k") == ProfileSave.Published)
         val before = vault.generation("k")
-        val refused = runCatching { keys.make("k", "new") }.exceptionOrNull()
-        Log.i(TAG, "public key file: $refused")
-        assertTrue(refused is SshFileException)
+        // The key is stored all the same; the failed write comes back with it.
+        val made = keys.make("k", "new")
+        Log.i(TAG, "public key file: ${made.publicFailure}")
+        assertTrue(made.publicFailure is SshFileException)
         assertEquals(before + 1, vault.generation("k"))
-        // The store dropped the registration of the old key, though the make failed after it.
+        // The store dropped the registration of the old key, though the public key file was not written.
         assertEquals(emptyMap<String, Any>(), registered())
         check(profiles.update(profile) == ProfileSave.Published)
         val fingerprints = targets.ensure(profile).fingerprints
