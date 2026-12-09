@@ -156,6 +156,14 @@
   <string name="inspect_unknown_title">This host is not registered</string>
   <string name="inspect_failed_title">Settings check failed</string>
 
+  <!-- Why a host key was rejected -->
+  <string name="conn_host_key_rejected_body">Reason: %1$s</string>
+  <string name="conn_host_key_reason_changed">the server\'s key changed</string>
+  <string name="conn_host_key_reason_revoked">the server\'s key is revoked</string>
+  <string name="conn_host_key_reason_revoked_list">the list of revoked keys can\'t be read</string>
+  <string name="conn_host_key_reason_rsa_short">the server\'s RSA key is too short</string>
+  <string name="conn_host_key_reason_other">other</string>
+
   <!-- Two texts, one under the other -->
   <string name="text_lines" translatable="false">%1$s\n%2$s</string>
 </resources>

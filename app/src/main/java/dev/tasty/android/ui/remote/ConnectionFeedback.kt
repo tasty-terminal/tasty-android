@@ -53,6 +53,7 @@ fun connectionFeedback(
         is SshCause.HostKeyRefused -> {
             failed(
                 words(R.string.conn_host_key_rejected),
+                words(R.string.conn_host_key_rejected_body, hostKeyReasonWords(cause.failure.reason)),
                 detail = details(hostKeyReason(cause.failure.reason)),
                 actions = listOf(FeedbackAction.TryAgain),
             )
@@ -129,13 +130,23 @@ fun connectionFeedback(
         }
     }
 
-/** Why a host key was refused, as values: the kind and where it was read. */
+/** Why a host key was refused, in words; one this version has no words for is "other", its text under Details. */
+internal fun hostKeyReasonWords(reason: HostKeyReasonKind): Words =
+    when (reason) {
+        is HostKeyReasonKind.Changed -> words(R.string.conn_host_key_reason_changed)
+        is HostKeyReasonKind.Revoked -> words(R.string.conn_host_key_reason_revoked)
+        is HostKeyReasonKind.RevokedListUnreadable -> words(R.string.conn_host_key_reason_revoked_list)
+        is HostKeyReasonKind.RsaTooSmall -> words(R.string.conn_host_key_reason_rsa_short)
+        is HostKeyReasonKind.Unknown, is HostKeyReasonKind.Other -> words(R.string.conn_host_key_reason_other)
+    }
+
+/** Why a host key was refused, as values only: where it was read. The words in the band say the kind. */
 internal fun hostKeyReason(reason: HostKeyReasonKind): String =
     when (reason) {
-        is HostKeyReasonKind.Changed -> "changed: ${reason.file}:${reason.line}"
-        is HostKeyReasonKind.Revoked -> "revoked: ${reason.file}${reason.line?.let { ":$it" }.orEmpty()}"
+        is HostKeyReasonKind.Changed -> "${reason.file}:${reason.line}"
+        is HostKeyReasonKind.Revoked -> "${reason.file}${reason.line?.let { ":$it" }.orEmpty()}"
         is HostKeyReasonKind.Unknown -> "unknown"
-        is HostKeyReasonKind.RevokedListUnreadable -> "revoked list unreadable: ${reason.file}"
+        is HostKeyReasonKind.RevokedListUnreadable -> reason.file
         is HostKeyReasonKind.RsaTooSmall -> "RSA ${reason.bits} bits, RequiredRSASize ${reason.required}"
         is HostKeyReasonKind.Other -> reason.detail
     }

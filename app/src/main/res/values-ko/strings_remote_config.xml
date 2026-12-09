@@ -145,4 +145,12 @@
   <string name="inspect_refused_keys_body">Tasty는 키를 100개 넘게 사용하는 호스트를 파일을 읽기 전에 거부합니다.</string>
   <string name="inspect_unknown_title">등록되지 않은 호스트</string>
   <string name="inspect_failed_title">설정 확인 실패</string>
+
+  <!-- Why a host key was rejected -->
+  <string name="conn_host_key_rejected_body">이유: %1$s</string>
+  <string name="conn_host_key_reason_changed">서버 키가 변경됨</string>
+  <string name="conn_host_key_reason_revoked">서버 키가 폐기됨</string>
+  <string name="conn_host_key_reason_revoked_list">폐기된 키 목록을 읽을 수 없음</string>
+  <string name="conn_host_key_reason_rsa_short">서버 RSA 키 길이 부족</string>
+  <string name="conn_host_key_reason_other">기타</string>
 </resources>

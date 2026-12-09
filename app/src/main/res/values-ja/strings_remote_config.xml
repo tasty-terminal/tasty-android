@@ -145,4 +145,12 @@
   <string name="inspect_refused_keys_body">ホストが 100 個を超える鍵を使用している場合、Tasty はファイルを一切読み込まずにそのホストを拒否します。</string>
   <string name="inspect_unknown_title">このホストは登録されていません</string>
   <string name="inspect_failed_title">設定の確認に失敗しました</string>
+
+  <!-- Why a host key was rejected -->
+  <string name="conn_host_key_rejected_body">理由：%1$s</string>
+  <string name="conn_host_key_reason_changed">サーバーの鍵が変わった</string>
+  <string name="conn_host_key_reason_revoked">サーバーの鍵が失効している</string>
+  <string name="conn_host_key_reason_revoked_list">失効した鍵の一覧を読み込めない</string>
+  <string name="conn_host_key_reason_rsa_short">サーバーの RSA 鍵が短すぎる</string>
+  <string name="conn_host_key_reason_other">その他</string>
 </resources>

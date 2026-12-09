@@ -66,7 +66,12 @@ class FeedbackTest {
             SshCause.HostKeyUnknown(hostKey) to
                 hostKeyUnknown,
             SshCause.HostKeyRefused(changedKey) to
-                error(R.string.conn_host_key_rejected, detail = details("changed: known_hosts:3"), actions = tryAgain),
+                error(
+                    R.string.conn_host_key_rejected,
+                    body = words(R.string.conn_host_key_rejected_body, words(R.string.conn_host_key_reason_changed)),
+                    detail = details("known_hosts:3"),
+                    actions = tryAgain,
+                ),
             SshCause.UserRequired(SshFailure.UserRequired("box")) to error(R.string.conn_user_missing),
             SshCause.SshConfigProblem(SshFailure.ConfigRefused(refusal, emptyList())) to
                 error(
@@ -313,12 +318,34 @@ class FeedbackTest {
     }
 
     @Test
+    fun eachHostKeyReasonHasItsWords() {
+        assertEquals(
+            words(R.string.conn_host_key_reason_changed),
+            hostKeyReasonWords(HostKeyReasonKind.Changed("/k", 3u)),
+        )
+        assertEquals(
+            words(R.string.conn_host_key_reason_revoked),
+            hostKeyReasonWords(HostKeyReasonKind.Revoked("/k", null)),
+        )
+        assertEquals(
+            words(R.string.conn_host_key_reason_revoked_list),
+            hostKeyReasonWords(HostKeyReasonKind.RevokedListUnreadable("/r")),
+        )
+        assertEquals(
+            words(R.string.conn_host_key_reason_rsa_short),
+            hostKeyReasonWords(HostKeyReasonKind.RsaTooSmall(1024u, 2048u)),
+        )
+        assertEquals(words(R.string.conn_host_key_reason_other), hostKeyReasonWords(HostKeyReasonKind.Other("said no")))
+        assertEquals(words(R.string.conn_host_key_reason_other), hostKeyReasonWords(HostKeyReasonKind.Unknown))
+    }
+
+    @Test
     fun theHostKeyReasonIsReadFromItsFields() {
-        assertEquals("changed: /k:3", hostKeyReason(HostKeyReasonKind.Changed("/k", 3u)))
-        assertEquals("revoked: /k", hostKeyReason(HostKeyReasonKind.Revoked("/k", null)))
-        assertEquals("revoked: /k:4", hostKeyReason(HostKeyReasonKind.Revoked("/k", 4u)))
+        assertEquals("/k:3", hostKeyReason(HostKeyReasonKind.Changed("/k", 3u)))
+        assertEquals("/k", hostKeyReason(HostKeyReasonKind.Revoked("/k", null)))
+        assertEquals("/k:4", hostKeyReason(HostKeyReasonKind.Revoked("/k", 4u)))
         assertEquals("unknown", hostKeyReason(HostKeyReasonKind.Unknown))
-        assertEquals("revoked list unreadable: /r", hostKeyReason(HostKeyReasonKind.RevokedListUnreadable("/r")))
+        assertEquals("/r", hostKeyReason(HostKeyReasonKind.RevokedListUnreadable("/r")))
         assertEquals("RSA 1024 bits, RequiredRSASize 2048", hostKeyReason(HostKeyReasonKind.RsaTooSmall(1024u, 2048u)))
         assertEquals("said no", hostKeyReason(HostKeyReasonKind.Other("said no")))
     }

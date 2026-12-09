@@ -145,4 +145,12 @@
   <string name="inspect_refused_keys_body">如果主机使用的密钥超过 100 个，Tasty 会在读取任何文件之前拒绝该主机。</string>
   <string name="inspect_unknown_title">此主机未注册</string>
   <string name="inspect_failed_title">配置检查失败</string>
+
+  <!-- Why a host key was rejected -->
+  <string name="conn_host_key_rejected_body">原因：%1$s</string>
+  <string name="conn_host_key_reason_changed">服务器密钥已更改</string>
+  <string name="conn_host_key_reason_revoked">服务器密钥已撤销</string>
+  <string name="conn_host_key_reason_revoked_list">无法读取已撤销的密钥列表</string>
+  <string name="conn_host_key_reason_rsa_short">服务器的 RSA 密钥过短</string>
+  <string name="conn_host_key_reason_other">其他</string>
 </resources>
