@@ -42,6 +42,9 @@ interface RemoteNavigator {
 
     /** Goes back to the page before. */
     fun back()
+
+    /** Goes to the Remote page, the list of hosts, leaving the pages over it. */
+    fun toHosts()
 }
 
 /** Where the remote page is: a destination of a profile at a path. */

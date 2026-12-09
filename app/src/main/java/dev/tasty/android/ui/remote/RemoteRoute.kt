@@ -110,6 +110,10 @@ fun RemoteScreen(onClose: () -> Unit) {
             }
 
             override fun back() = goBack()
+
+            override fun toHosts() {
+                stack = listOf(RemoteRoute.Hosts)
+            }
         }
     val top = stack.last()
     key(stack.size, top) {

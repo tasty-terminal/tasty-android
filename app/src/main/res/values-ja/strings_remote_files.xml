@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the remote Explorer, the image viewer and the size of a file before it opens. -->
+
+  <!-- The host page's way to Explorer -->
+  <string name="host_open_explorer">エクスプローラー</string>
+  <string name="host_open_explorer_sub">リモートのホームフォルダーにあるファイル</string>
+
+  <!-- A hint that the connection a file screen holds may be lost -->
+  <string name="conn_maybe_lost_band">このホストへの別の接続が切断されました。この接続も切断されている可能性があります。</string>
+
+  <!-- Explorer -->
+  <string name="explorer_up">上の階層へ</string>
+  <string name="explorer_reload">フォルダーを再読み込み</string>
+  <string name="explorer_reading">フォルダーを読み込み中</string>
+  <string name="explorer_empty_title">このフォルダーは空です</string>
+  <string name="explorer_size_unknown">サイズ不明</string>
+  <string name="explorer_kind_other">特殊ファイル</string>
+  <string name="explorer_link_pending">リンク先を読み込み中…</string>
+  <string name="explorer_link_folder">フォルダー %1$s へのリンク</string>
+  <string name="explorer_link_file">ファイル %1$s へのリンク</string>
+  <string name="explorer_link_other">%1$s へのリンク</string>
+  <string name="explorer_link_broken">リンク切れ: %1$s</string>
+  <string name="explorer_link_denied">リンク先を開けない：アクセス拒否</string>
+  <string name="explorer_name_not_utf8">開けない：リモート名が UTF-8 ではない</string>
+  <string name="explorer_mark_link">リンク</string>
+  <string name="explorer_mark_broken">リンク切れ</string>
+  <string name="explorer_mark_not_utf8">非UTF-8</string>
+  <string name="explorer_unsupported_band">Tasty には %1$s に対応するビューアがありません。画像、Markdown、HTML、SVG を開けます。</string>
+
+  <!-- Size before a file opens -->
+  <string name="size_confirm_title">サイズの大きいファイル</string>
+  <string name="size_confirm_body_image">%1$s のサイズは %2$s です。Tasty では、%3$s を超える画像を開く前に確認します。</string>
+  <string name="size_confirm_ok">開く</string>
+  <string name="size_over_title">ファイルが大きすぎて開けません</string>
+  <string name="size_over_body_image">%1$s のサイズは %2$s です。Tasty で開ける画像のサイズは %3$s までです。</string>
+
+  <!-- Receiving a file -->
+  <string name="recv_title">受信中</string>
+  <string name="recv_amount_known">全 %2$s のうち %1$s</string>
+  <string name="recv_amount_unknown">%1$s を受信しました。ファイルサイズは不明です。</string>
+  <string name="recv_over_title">ファイルが大きすぎるため受信を中止しました</string>
+  <string name="recv_over_body_image">受信したデータが、Tasty で受信できる画像の上限である %1$s を超えました。</string>
+
+  <!-- Image viewer -->
+  <string name="image_fit">画面に合わせる</string>
+  <string name="image_zoom_fit">全体表示</string>
+  <string name="image_too_big_title">画像が大きすぎて表示できません</string>
+  <string name="image_too_big_side">%1$d × %2$d px。Tasty で表示できる画像は、幅、高さともに %3$d px までです。</string>
+  <string name="image_too_big_pixels">%1$d × %2$d px。Tasty で表示できる画像は %3$d メガピクセルまでです。</string>
+  <string name="image_decode_failed_title">この画像を表示できません</string>
+  <string name="image_decode_failed_body">ファイルの内容が破損しているか、拡張子 .%1$s と実際の形式が一致しません。</string>
+</resources>

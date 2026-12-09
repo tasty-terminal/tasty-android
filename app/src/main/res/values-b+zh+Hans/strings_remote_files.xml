@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the remote Explorer, the image viewer and the size of a file before it opens. -->
+
+  <!-- The host page's way to Explorer -->
+  <string name="host_open_explorer">文件浏览器</string>
+  <string name="host_open_explorer_sub">远程主文件夹中的文件</string>
+
+  <!-- A hint that the connection a file screen holds may be lost -->
+  <string name="conn_maybe_lost_band">到此主机的另一个连接已断开。此连接也可能已断开。</string>
+
+  <!-- Explorer -->
+  <string name="explorer_up">转到上级文件夹</string>
+  <string name="explorer_reload">刷新文件夹</string>
+  <string name="explorer_reading">正在读取文件夹</string>
+  <string name="explorer_empty_title">此文件夹为空</string>
+  <string name="explorer_size_unknown">大小未知</string>
+  <string name="explorer_kind_other">特殊文件</string>
+  <string name="explorer_link_pending">正在读取链接目标…</string>
+  <string name="explorer_link_folder">指向文件夹 %1$s 的链接</string>
+  <string name="explorer_link_file">指向文件 %1$s 的链接</string>
+  <string name="explorer_link_other">指向 %1$s 的链接</string>
+  <string name="explorer_link_broken">失效链接：%1$s</string>
+  <string name="explorer_link_denied">无法打开链接目标：权限被拒绝</string>
+  <string name="explorer_name_not_utf8">无法打开：远程名称不是 UTF-8</string>
+  <string name="explorer_mark_link">链接</string>
+  <string name="explorer_mark_broken">失效链接</string>
+  <string name="explorer_mark_not_utf8">非 UTF-8</string>
+  <string name="explorer_unsupported_band">Tasty 没有可打开 %1$s 的查看器。支持打开图像以及 Markdown、HTML 和 SVG 文件。</string>
+
+  <!-- Size before a file opens -->
+  <string name="size_confirm_title">大文件</string>
+  <string name="size_confirm_body_image">%1$s 的大小为 %2$s。Tasty 在打开超过 %3$s 的图像前会请求确认。</string>
+  <string name="size_confirm_ok">打开</string>
+  <string name="size_over_title">文件过大，无法打开</string>
+  <string name="size_over_body_image">%1$s 的大小为 %2$s。Tasty 可打开最大 %3$s 的图像。</string>
+
+  <!-- Receiving a file -->
+  <string name="recv_title">正在接收</string>
+  <string name="recv_amount_known">%1$s / %2$s</string>
+  <string name="recv_amount_unknown">已接收 %1$s。文件大小未知。</string>
+  <string name="recv_over_title">文件过大，已停止接收</string>
+  <string name="recv_over_body_image">已接收的数据量超过了 Tasty 的单张图像接收上限 %1$s。</string>
+
+  <!-- Image viewer -->
+  <string name="image_fit">适应屏幕</string>
+  <string name="image_zoom_fit">适应</string>
+  <string name="image_too_big_title">图像过大，无法显示</string>
+  <string name="image_too_big_side">图像尺寸为 %1$d × %2$d px。Tasty 可显示宽和高均不超过 %3$d px 的图像。</string>
+  <string name="image_too_big_pixels">图像尺寸为 %1$d × %2$d px。Tasty 可显示总像素数不超过 %3$d 百万像素的图像。</string>
+  <string name="image_decode_failed_title">无法显示此图像</string>
+  <string name="image_decode_failed_body">文件内容已损坏，或实际格式与扩展名 .%1$s 不符。</string>
+</resources>

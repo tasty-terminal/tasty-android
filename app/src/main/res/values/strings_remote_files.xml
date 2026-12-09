@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the remote Explorer, the image viewer and the size of a file before it opens. -->
+
+  <!-- The host page's way to Explorer -->
+  <string name="host_open_explorer">Explorer</string>
+  <string name="host_open_explorer_sub">Files in the remote home folder</string>
+
+  <!-- A hint that the connection a file screen holds may be lost -->
+  <string name="conn_maybe_lost_band">Another connection to this host was lost. This one may be lost too.</string>
+
+  <!-- Explorer -->
+  <string name="explorer_up">Up one folder</string>
+  <string name="explorer_reload">Read the folder again</string>
+  <string name="explorer_reading">Reading folder</string>
+  <string name="explorer_empty_title">Empty folder</string>
+  <string name="explorer_size_unknown">Size unknown</string>
+  <string name="explorer_kind_other">Special file</string>
+  <string name="explorer_link_pending">Reading the target</string>
+  <string name="explorer_link_folder">Link to folder %1$s</string>
+  <string name="explorer_link_file">Link to file %1$s</string>
+  <string name="explorer_link_other">Link to %1$s</string>
+  <string name="explorer_link_broken">Broken link to %1$s</string>
+  <string name="explorer_link_denied">Can\'t follow the link: permission denied</string>
+  <string name="explorer_name_not_utf8">Can\'t open: the remote name is not UTF-8</string>
+  <string name="explorer_mark_link">Link</string>
+  <string name="explorer_mark_broken">Broken link</string>
+  <string name="explorer_mark_not_utf8">Not UTF-8</string>
+  <string name="explorer_unsupported_band">Tasty has no viewer for %1$s. It opens images, Markdown, HTML and SVG.</string>
+
+  <!-- Size before a file opens -->
+  <string name="size_confirm_title">Large file</string>
+  <string name="size_confirm_body_image">%1$s is %2$s. Tasty asks before it opens an image over %3$s.</string>
+  <string name="size_confirm_ok">Open</string>
+  <string name="size_over_title">Too large to open</string>
+  <string name="size_over_body_image">%1$s is %2$s. Tasty opens images up to %3$s.</string>
+
+  <!-- Receiving a file -->
+  <string name="recv_title">Receiving</string>
+  <string name="recv_amount_known">%1$s of %2$s</string>
+  <string name="recv_amount_unknown">%1$s received. Size unknown.</string>
+  <string name="recv_over_title">Stopped: too large</string>
+  <string name="recv_over_body_image">The file passed %1$s, the most Tasty receives for an image.</string>
+
+  <!-- Image viewer -->
+  <string name="image_fit">Fit to screen</string>
+  <string name="image_zoom_fit">Fit</string>
+  <string name="image_dimensions" translatable="false">%1$d × %2$d px</string>
+  <string name="image_too_big_title">Too large to show</string>
+  <string name="image_too_big_side">%1$d × %2$d px. Tasty shows images up to %3$d px on a side.</string>
+  <string name="image_too_big_pixels" tools:ignore="PluralsCandidate">%1$d × %2$d px. Tasty shows images up to %3$d megapixels.</string>
+  <string name="image_decode_failed_title">Can\'t show this image</string>
+  <string name="image_decode_failed_body">Its content is damaged or does not match the .%1$s extension.</string>
+</resources>
