@@ -10,6 +10,9 @@ import org.junit.Test
 class GitCommandsTest {
     private val current = GitVersion(2, 53, 0)
     private val common = "--no-optional-locks -c core.quotepath=false -c core.fsmonitor=false --literal-pathspecs"
+
+    // Fixed prefixes: what the parser reads whatever diff.mnemonicPrefix or diff.noprefix says.
+    private val diffFlags = "--no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/"
     private val oid = "645b8ae44e7941e9600e1aecae4a7c3892e05a0b"
 
     private fun text(build: CommandBuild): String = (build as CommandBuild.Ok).command.text
@@ -61,16 +64,15 @@ class GitCommandsTest {
             text(c.log(repo)),
         )
         assertEquals(
-            "LC_ALL=C git $common -C '$repo' diff --no-color --no-ext-diff --no-textconv -M HEAD -- " +
-                "'old.txt' 'new.txt'",
+            "LC_ALL=C git $common -C '$repo' diff $diffFlags -M HEAD -- 'old.txt' 'new.txt'",
             text(c.uncommittedDiff(repo, "new.txt", "old.txt", hasHead = true)),
         )
         assertEquals(
-            "LC_ALL=C git $common -C '$repo' diff --no-color --no-ext-diff --no-textconv -M --cached -- 'a.txt'",
+            "LC_ALL=C git $common -C '$repo' diff $diffFlags -M --cached -- 'a.txt'",
             text(c.uncommittedDiff(repo, "a.txt", null, hasHead = false)),
         )
         assertEquals(
-            "LC_ALL=C git $common -C '$repo' show --format= --no-color --no-ext-diff --no-textconv -M -m " +
+            "LC_ALL=C git $common -C '$repo' show --format= $diffFlags -M -m " +
                 "--first-parent $oid --",
             text(c.commitDiff(repo, oid)),
         )
@@ -100,6 +102,50 @@ class GitCommandsTest {
             text(cmd.status(repo)),
         )
         assertEquals(CommandBuild.Refused(Rejection.Character), cmd.status("C:/100%"))
+    }
+
+    @Test
+    fun anUntrackedFileIsComparedWithNothingInEveryShell() {
+        val file = "notes/remote todo.txt"
+        val tail = "diff $diffFlags --no-index -- /dev/null"
+        assertEquals(
+            "LC_ALL=C git $common -C '/srv/r' $tail './$file'",
+            text(GitCommands(ShellKind.Posix, PathScheme.Posix, current).untrackedDiff("/srv/r", file)),
+        )
+        assertEquals(
+            "\$env:LC_ALL='C'; git $common -C 'C:/r' $tail './$file'; exit \$LASTEXITCODE",
+            text(GitCommands(ShellKind.PowerShell, PathScheme.Drive, current).untrackedDiff("C:/r", file)),
+        )
+        val cmd = GitCommands(ShellKind.Cmd, PathScheme.Drive, current)
+        assertEquals("set LC_ALL=C&& git $common -C \"C:/r\" $tail \"./$file\"", text(cmd.untrackedDiff("C:/r", file)))
+        assertEquals(CommandBuild.Refused(Rejection.Character), cmd.untrackedDiff("C:/r", "100%.txt"))
+    }
+
+    @Test
+    fun anUntrackedFileNamedWithADashIsNamedFromTheTop() {
+        // A lone `-` after `--no-index` is standard input; `./-` is the file.
+        val tail = "diff $diffFlags --no-index -- /dev/null"
+        val posix = GitCommands(ShellKind.Posix, PathScheme.Posix, current)
+        val power = GitCommands(ShellKind.PowerShell, PathScheme.Drive, current)
+        val cmd = GitCommands(ShellKind.Cmd, PathScheme.Drive, current)
+        for (file in listOf("-", "-x", "--y", "dir/-")) {
+            assertEquals(
+                "LC_ALL=C git $common -C '/srv/r' $tail './$file'",
+                text(posix.untrackedDiff("/srv/r", file)),
+            )
+            assertEquals(
+                "\$env:LC_ALL='C'; git $common -C 'C:/r' $tail './$file'; exit \$LASTEXITCODE",
+                text(power.untrackedDiff("C:/r", file)),
+            )
+            assertEquals(
+                "set LC_ALL=C&& git $common -C \"C:/r\" $tail \"./$file\"",
+                text(cmd.untrackedDiff("C:/r", file)),
+            )
+        }
+        // A path that already starts from the top or from a root is given as it is.
+        assertEquals("LC_ALL=C git $common -C '/srv/r' $tail './a'", text(posix.untrackedDiff("/srv/r", "./a")))
+        val rooted = posix.untrackedDiff("/srv/r", "/srv/r/a")
+        assertEquals("LC_ALL=C git $common -C '/srv/r' $tail '/srv/r/a'", text(rooted))
     }
 
     @Test

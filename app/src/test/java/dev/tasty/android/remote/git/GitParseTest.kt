@@ -207,6 +207,67 @@ class GitParseTest {
         assertEquals("a.txt", diff.files.first().filePath)
     }
 
+    private fun onlyLines(diff: GitDiff): List<DiffLine> {
+        val file = diff.files.single()
+        return file.hunks.single().lines
+    }
+
+    // An untracked file of [lines] as Git compares it with nothing.
+    private fun untrackedDiff(lines: List<String>): ByteArray =
+        (
+            "diff --git a/f.txt b/f.txt\nnew file mode 100644\n--- /dev/null\n+++ b/f.txt\n" +
+                "@@ -0,0 +1,${lines.size} @@\n" + lines.joinToString("") { "+$it\n" }
+        ).toByteArray()
+
+    @Test
+    fun aDiffOfMoreRowsThanAPageShowsIsCutAtThem() {
+        // The file and its hunk header are rows of the page too: 10 rows hold 8 lines.
+        val diff = ok(parseDiff(untrackedDiff(List(30) { "l$it" }), truncated = false, maxLines = 10))
+        assertTrue(diff.truncated)
+        assertEquals((0 until 8).map { "l$it" }, onlyLines(diff).map { it.content })
+        val whole = ok(parseDiff(untrackedDiff(List(8) { "l$it" }), truncated = false, maxLines = 10))
+        assertFalse(whole.truncated)
+        assertEquals(8, onlyLines(whole).size)
+    }
+
+    @Test
+    fun aDiffOfMillionsOfEmptyLinesIsReadOnlyToTheLimit() {
+        val lines = 2_000_000
+        val body = ByteArray(lines * 2) { if (it % 2 == 0) '+'.code.toByte() else '\n'.code.toByte() }
+        val head =
+            "diff --git a/e.txt b/e.txt\nnew file mode 100644\n--- /dev/null\n+++ b/e.txt\n" +
+                "@@ -0,0 +1,$lines @@\n"
+        var read = 0
+        val output = head.toByteArray() + body
+        val diff = ok(readDiff(output, truncated = false, DIFF_LINES_SHOWN, DIFF_LINE_CHARS) { read++ })
+        assertTrue(diff.truncated)
+        assertEquals(DIFF_LINES_SHOWN - 2, onlyLines(diff).size)
+        // The lines past the limit are not read: the five header lines, the rows, the one that did not fit.
+        assertEquals(5 + DIFF_LINES_SHOWN - 2 + 1, read)
+    }
+
+    @Test
+    fun aCommitOfManyFilesWhoseModeChangedIsCutAtTheLimit() {
+        val output =
+            (0 until 50).joinToString("") { "diff --git a/f$it b/f$it\nold mode 100644\nnew mode 100755\n" }
+        val diff = ok(parseDiff(output.toByteArray(), truncated = false, maxLines = 20))
+        assertTrue(diff.truncated)
+        assertEquals((0 until 20).map { "f$it" }, diff.files.map { it.filePath })
+        val few = ok(parseDiff(output.toByteArray(), truncated = false, maxLines = 50))
+        assertFalse(few.truncated)
+        assertEquals(50, few.files.size)
+    }
+
+    @Test
+    fun aLineLongerThanAPageShowsIsCut() {
+        val long = "a".repeat(1024 * 1024)
+        val diff = ok(parseDiff(untrackedDiff(listOf(long, "b")), truncated = false))
+        assertTrue(diff.truncated)
+        val lines = onlyLines(diff)
+        assertEquals(listOf(DIFF_LINE_CHARS, 1), lines.map { it.content.length })
+        assertEquals(listOf(1, 2), lines.map { it.newLineno })
+    }
+
     @Test
     fun worktreesWithNulReadEveryKindOfEntry() {
         val list = ok(parseWorktrees(bytes("worktrees-z.out"), nulSeparated = true, truncated = false))

@@ -179,6 +179,29 @@ class GitCommands(
         )
     }
 
+    /**
+     * The whole of the untracked [file] as added lines: Git compares it with nothing
+     * (`diff --no-index` against `/dev/null`). Run at [toplevel], where status paths start. Git
+     * ends this with 1 when the file has content to show, as `--exit-code` does. The path is given
+     * from the top as `./<path>`: Git reads a lone `-` there as standard input.
+     */
+    fun untrackedDiff(
+        toplevel: String,
+        file: String,
+    ): CommandBuild =
+        build(
+            CommandKind.Diff,
+            toplevel,
+            *fixed("diff", *DIFF_FLAGS, "--no-index", "--", NULL_FILE),
+            GitArg.Value(fromTop(file)),
+        )
+
+    /** [path] from the top, `./` put before it unless it has it or starts at a root. */
+    private fun fromTop(path: String): String {
+        val rooted = path.startsWith("/") || path.startsWith("\\") || DRIVE.containsMatchIn(path)
+        return if (rooted || path.startsWith("./")) path else "./$path"
+    }
+
     /** The changes of commit [oid] against its first parent (a root commit against nothing). */
     fun commitDiff(
         repo: String,
@@ -205,7 +228,19 @@ class GitCommands(
     companion object {
         /** The most commits the log view asks for. */
         const val LOG_COUNT = 1000
-        private val DIFF_FLAGS = arrayOf("--no-color", "--no-ext-diff", "--no-textconv")
+
+        /**
+         * The prefixes are fixed so that the parser's `a/`/`b/` hold whatever `diff.mnemonicPrefix`
+         * or `diff.noprefix` the remote sets.
+         */
+        private val DIFF_FLAGS =
+            arrayOf("--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
+
+        /** The empty side of an untracked file's diff; Git for Windows takes the same name. */
+        private const val NULL_FILE = "/dev/null"
+
+        /** A Windows drive at the start of a path, `C:`. */
+        private val DRIVE = Regex("^[A-Za-z]:")
     }
 }
 

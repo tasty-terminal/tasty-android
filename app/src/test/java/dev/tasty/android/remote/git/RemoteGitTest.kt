@@ -281,6 +281,47 @@ class RemoteGitTest {
     }
 
     @Test
+    fun anUntrackedFileShowsAsAddedLinesThoughGitEndsWithOne() {
+        backend.reply(" --no-index ") { ran(bytes("diff-untracked.out"), 1) }
+        val entry = StatusEntry(StatusRecord.Untracked, '?', '?', "my file.txt")
+        val diff = ok(git.uncommittedDiff(owner, "p", RepoState.WorkTree(repo), entry, hasHead = true))
+        val file = diff.files.single()
+        assertEquals("my file.txt", file.filePath)
+        val lines = file.hunks.single().lines
+        assertEquals(listOf("a", "b"), lines.map { it.content })
+        assertTrue(lines.all { it.kind == DiffLineKind.Addition && it.oldLineno == null })
+        // Named from the top, as Git then writes it, and shown as the status path.
+        assertTrue(backend.commands.single().endsWith(" --no-index -- /dev/null './my file.txt'"))
+    }
+
+    @Test
+    fun anEmptyUntrackedFileWithAQuoteAndASpaceIsShownAsTheStatusPath() {
+        // Only the header comes for an empty file; its quoted halves do not read back whole.
+        val header = "diff --git \"a/./a\\\" b\" \"b/./a\\\" b\"\nnew file mode 100644\nindex 0000000..e69de29\n"
+        backend.reply(" --no-index ") { ran(header.toByteArray(), 1) }
+        val entry = StatusEntry(StatusRecord.Untracked, '?', '?', "a\" b")
+        val diff = ok(git.uncommittedDiff(owner, "p", RepoState.WorkTree(repo), entry, hasHead = true))
+        val file = diff.files.single()
+        assertEquals("a\" b", file.filePath)
+        assertTrue(file.hunks.isEmpty())
+    }
+
+    @Test
+    fun anUntrackedFileThatWentAwayIsAFailureNotAnEmptyDiff() {
+        backend.reply(" --no-index ") { ran(ByteArray(0), 1, bytes("diff-untracked-gone.err")) }
+        val entry = StatusEntry(StatusRecord.Untracked, '?', '?', "gone.txt")
+        assertEquals(GitFault.Exit(1), fault(git.uncommittedDiff(owner, "p", RepoState.WorkTree(repo), entry, true)))
+    }
+
+    @Test
+    fun exitOneIsAFailureForATrackedFile() {
+        backend.reply(" diff ") { ran(bytes("diff-head.out"), 1) }
+        val entry = StatusEntry(StatusRecord.Changed, '.', 'M', "a.txt")
+        assertEquals(GitFault.Exit(1), fault(git.uncommittedDiff(owner, "p", RepoState.WorkTree(repo), entry, true)))
+        assertTrue(backend.commands.single().endsWith(" -M HEAD -- 'a.txt'"))
+    }
+
+    @Test
     fun anUncommittedDiffRunsAtTheTopOfTheWorkTree() {
         // The status ran in a folder below the top; its paths are relative to the top.
         backend.reply(" diff ") { ran(bytes("diff-head.out")) }

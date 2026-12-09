@@ -248,8 +248,9 @@ class RemoteGit(
     /**
      * The uncommitted diff of a status [entry] of the work tree [worktree] ([repository]'s state
      * of the path the status ran at, which may be a folder below the top); [hasHead] is false
-     * before the first commit. An entry whose paths, or a top whose path, were not UTF-8 is
-     * refused before anything runs: its text names no file.
+     * before the first commit. An untracked entry shows the whole file as added lines. An entry
+     * whose paths, or a top whose path, were not UTF-8 is refused before anything runs: its text
+     * names no file.
      */
     @WorkerThread
     fun uncommittedDiff(
@@ -262,10 +263,41 @@ class RemoteGit(
         if (!entry.pathsAreUtf8 || !worktree.toplevelIsUtf8) {
             return GitOutcome.Failed(GitFault.Refused(Rejection.Character))
         }
-        val build = { c: GitCommands -> c.uncommittedDiff(worktree.toplevel, entry.path, entry.origPath, hasHead) }
-        return execute(owner, profileId, build).then { output, _ ->
-            parsedOrRefused(output) { parseDiff(output.stdout, output.stdoutCut) }
+        val untracked = entry.record == StatusRecord.Untracked
+        val build = { c: GitCommands ->
+            if (untracked) {
+                c.untrackedDiff(worktree.toplevel, entry.path)
+            } else {
+                c.uncommittedDiff(worktree.toplevel, entry.path, entry.origPath, hasHead)
+            }
         }
+        return execute(owner, profileId, build).then { output, _ ->
+            // Against nothing, Git ends with 1 when it wrote the file's diff; 1 with nothing
+            // written is a failure, such as a file that went away.
+            val differs = untracked && exitCode(output) == 1L && output.stdout.isNotEmpty()
+            parsedOrRefused(output, exitOk = differs) {
+                val parsed = parseDiff(output.stdout, output.stdoutCut)
+                if (untracked) namedAsAsked(parsed, entry.path) else parsed
+            }
+        }
+    }
+
+    // The untracked file was named from the top (`./<path>`), and a header-only diff of an empty
+    // file may not read back whole: its one file is shown as the status path [path].
+    private fun namedAsAsked(
+        parsed: Parsed<GitDiff>,
+        path: String,
+    ): Parsed<GitDiff> {
+        if (parsed !is Parsed.Ok) return parsed
+        val files = parsed.value.files
+        val named =
+            if (files.size == 1) {
+                listOf(files.single().copy(filePath = path))
+            } else {
+                // One asked path gives one file; were it not one, only the `./` is taken off.
+                files.map { it.copy(filePath = it.filePath.removePrefix("./")) }
+            }
+        return Parsed.Ok(parsed.value.copy(files = named))
     }
 
     @WorkerThread
@@ -315,13 +347,17 @@ class RemoteGit(
         return GitRepoJudge.unknownOption(code.toInt(), output.stderr)
     }
 
-    /** A ran command's result, or the fault of its exit: Git's refusal of the path first. */
+    /**
+     * A ran command's result, or the fault of its exit: Git's refusal of the path first. [exitOk]
+     * takes the exit as a result whatever its code, for a command whose code is not a failure.
+     */
     private inline fun <T> parsedOrRefused(
         output: RunOutput,
+        exitOk: Boolean = false,
         parse: () -> Parsed<T>,
     ): GitOutcome<T> {
         val code = exitCode(output)
-        if (code != 0L && !output.stdoutCut) {
+        if (code != 0L && !output.stdoutCut && !exitOk) {
             val refusal = GitRepoJudge.refusal(output.stderr)
             val fault = if (refusal == RepoRefusal.Other) GitFault.Exit(code ?: -1) else GitFault.Repository(refusal)
             return GitOutcome.Failed(fault, output)

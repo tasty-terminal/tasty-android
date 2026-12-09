@@ -1,0 +1,9 @@
+diff --git a/./my file.txt b/./my file.txt
+new file mode 100644
+index 0000000..0a207c0
+--- /dev/null
++++ b/./my file.txt	
+@@ -0,0 +1,2 @@
++a
++b
+\ No newline at end of file

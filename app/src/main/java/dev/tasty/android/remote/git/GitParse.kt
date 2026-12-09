@@ -303,19 +303,48 @@ fun isOid(value: String): Boolean =
 
 private val HUNK = Regex("""^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*""")
 
+/** The most diff lines a diff page shows: past them the diff is cut, as at the display limit. */
+const val DIFF_LINES_SHOWN = 20_000
+
+/** The most characters of one diff line a diff page shows; a longer line is cut. */
+const val DIFF_LINE_CHARS = 2_000
+
 /**
  * Reads unified diff output (`git diff`, `git show --format=`): a `diff --git` header per file,
  * then its hunks. A combined diff (`diff --cc`, `diff --combined`) gives [Parsed.CombinedDiff].
+ * The output is read line by line from the start, and only [maxLines] rows are kept (a file, a
+ * hunk header and a line each count one), each line to [maxLineChars] characters: a diff that has
+ * more is read as [truncated] and the rest is not read, so a page does not hold more than it can
+ * show.
  */
 fun parseDiff(
     output: ByteArray,
     truncated: Boolean,
+    maxLines: Int = DIFF_LINES_SHOWN,
+    maxLineChars: Int = DIFF_LINE_CHARS,
+): Parsed<GitDiff> = readDiff(output, truncated, maxLines, maxLineChars) {}
+
+/** [parseDiff], telling [lineRead] of each line it reads. */
+internal fun readDiff(
+    output: ByteArray,
+    truncated: Boolean,
+    maxLines: Int,
+    maxLineChars: Int,
+    lineRead: () -> Unit,
 ): Parsed<GitDiff> {
-    val lines = splitBytes(output, LF)
-    if (truncated && lines.isNotEmpty()) lines.removeAt(lines.size - 1)
+    val end = if (truncated) lastLineStart(output) else output.size
     val files = mutableListOf<DiffData>()
     var file: FileBuilder? = null
     var hunk: HunkBuilder? = null
+    var rows = 0
+    var cut = false
+
+    // Whether one more row fits; at the limit the diff is cut there. A line cut short is not the limit.
+    fun room(): Boolean {
+        if (rows < maxLines) return true
+        cut = true
+        return false
+    }
 
     fun endHunk() {
         hunk?.let { file?.hunks?.add(DiffHunk(it.header, it.lines)) }
@@ -327,41 +356,43 @@ fun parseDiff(
         file?.let { files += it.build() ?: return@let }
         file = null
     }
-    for (raw in lines) {
+    var at = 0
+    while (at < end) {
+        val stop = output.indexOf(LF, at, end)
+        val from = at
+        at = stop + 1
+        lineRead()
+        val first = if (stop > from) output[from].toInt().toChar() else LINE_END
+        val open = hunk
+        if (open != null && (first in CONTENT_MARKS)) {
+            if (!room()) break
+            rows++
+            val content = lineText(output, from + (if (first == LINE_END) 0 else 1), stop, maxLineChars) { cut = true }
+            open.lines +=
+                when (first) {
+                    '+' -> DiffLine(DiffLineKind.Addition, content, null, open.new++)
+                    '-' -> DiffLine(DiffLineKind.Deletion, content, open.old++, null)
+                    else -> DiffLine(DiffLineKind.Context, content, open.old++, open.new++)
+                }
+            continue
+        }
+        if (open != null && first == '\\') continue
+        val raw = output.copyOfRange(from, stop)
         val line = text(raw)
         if (line.startsWith("diff --cc ") || line.startsWith("diff --combined ")) return Parsed.CombinedDiff
         if (line.startsWith("diff --git ")) {
             endFile()
+            if (!room()) break
+            rows++
             file = FileBuilder(raw)
             continue
         }
         val current = file ?: continue
-        val open = hunk
-        if (open != null) {
-            when {
-                line.startsWith("+") -> {
-                    open.lines += DiffLine(DiffLineKind.Addition, line.substring(1), null, open.new++)
-                    continue
-                }
-
-                line.startsWith("-") -> {
-                    open.lines += DiffLine(DiffLineKind.Deletion, line.substring(1), open.old++, null)
-                    continue
-                }
-
-                line.startsWith(" ") || line.isEmpty() -> {
-                    open.lines += DiffLine(DiffLineKind.Context, line.drop(1), open.old++, open.new++)
-                    continue
-                }
-
-                line.startsWith("\\") -> {
-                    continue
-                }
-            }
-        }
         val match = HUNK.matchEntire(line)
         if (match != null) {
             endHunk()
+            if (!room()) break
+            rows++
             hunk = HunkBuilder(line, match.groupValues[1].toInt(), match.groupValues[3].toInt())
             continue
         }
@@ -388,8 +419,50 @@ fun parseDiff(
         }
     }
     endFile()
-    return Parsed.Ok(GitDiff(files, truncated))
+    return Parsed.Ok(GitDiff(files, truncated || cut))
 }
+
+// The first character of an empty line, which a hunk reads as an empty context line.
+private const val LINE_END = '\n'
+private val CONTENT_MARKS = setOf('+', '-', ' ', LINE_END)
+
+/** Where the last line of [bytes] starts: a cut output's last line may be partial and is left out. */
+private fun lastLineStart(bytes: ByteArray): Int {
+    var start = if (bytes.isNotEmpty() && bytes.last() == LF) bytes.size - 1 else bytes.size
+    while (start > 0 && bytes[start - 1] != LF) start--
+    return start
+}
+
+/** The first [byte] at or after [from] and before [until]; [until] when there is none. */
+private fun ByteArray.indexOf(
+    byte: Byte,
+    from: Int,
+    until: Int,
+): Int {
+    var i = from
+    while (i < until && this[i] != byte) i++
+    return i
+}
+
+/**
+ * The text of bytes [from] to [until], to [maxChars] characters. Only as many bytes as that many
+ * characters can take are read; a longer line calls [cutShort].
+ */
+private fun lineText(
+    bytes: ByteArray,
+    from: Int,
+    until: Int,
+    maxChars: Int,
+    cutShort: () -> Unit,
+): String {
+    val readTo = minOf(until, from + maxChars * UTF8_MAX_BYTES)
+    val text = String(bytes, from, readTo - from, Charsets.UTF_8)
+    if (text.length <= maxChars && readTo == until) return text
+    cutShort()
+    return text.take(maxChars)
+}
+
+private const val UTF8_MAX_BYTES = 4
 
 private class HunkBuilder(
     val header: String,
