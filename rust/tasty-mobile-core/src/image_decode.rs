@@ -12,7 +12,8 @@
 //! The limits are judged on the size the image names, not on the scaled one.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt;
 use std::io::Cursor;
 use std::ops::Range;
@@ -241,10 +242,12 @@ fn decode_checked(
     }
     let (out_width, out_height) = output_size(width, height, limits.max_output_pixels);
     let scaled = (out_width, out_height) != (width, height);
-    // Bytes the mending refuses are not counted: a chunk refused for a change not made is not
-    // read as the decode should read it. So they are unreadable even where the whole count would
-    // have been past the memory limit; the checks before the count (the side, the pixels, and a
-    // stream alone past the limit before the refused chunk) still come first.
+    // Bytes the mending refuses are not counted. The count reads the headers of the chunks as the
+    // bytes are, and those of a chunk refused for its extended XMP are the slow ones the mending
+    // keeps from the decoder; a chunk refused for a change not made is not read as the decode
+    // should read it either. So they are unreadable even where the whole count would have been
+    // past the memory limit; the checks before the count (the side, the pixels, and a stream
+    // alone past the limit before the refused chunk) still come first.
     let needed = if readable {
         needed_bytes(&decoder, bytes, &limits)
     } else {
@@ -298,8 +301,9 @@ const JPEG_ROW_BYTES: u64 = 1024;
 /// length (`decoder.rs` 74–78), the list has room for up to twice its entries after it grows, and
 /// while it grows the old list is alive beside the new one, so 96 bytes of list and the byte
 /// copied for 19 of the stream. The lists of extended XMP segments (`headers.rs` 593) and of gain
-/// maps (650–661) take less for each byte. The segments between the scans of a progressive frame
-/// are read the same way, so this is for the whole stream.
+/// maps (650–661) take less for each byte; extended XMP past [`EXTENDED_XMP_WORK`] does not reach
+/// the decoder ([`mend_jpeg_chunks`]), which only takes from that. The segments between the scans
+/// of a progressive frame are read the same way, so this is for the whole stream.
 const JPEG_METADATA_COPIES: u64 = 6;
 
 /// The most bytes one pixel of a chunk row takes in the reader (four 32-bit float samples).
@@ -557,14 +561,26 @@ fn chunk_bytes(bytes: &[u8], offset: u64, length: u64) -> Option<&[u8]> {
 }
 
 /// Mends, in place and before any reader is made of them, the JPEG chunks of the first image of
-/// `bytes` that the TIFF reader would not decode correctly as they are. The lengths stay, so the
-/// offsets of the file do; the app's own copy of the file is the only one changed. Each range of
-/// bytes the chunks name is gone through once, in the order the reader first reads it, however
-/// many chunks name it:
+/// `bytes` that the TIFF reader would take too long to read or would not decode correctly as they
+/// are. The lengths stay, so the offsets of the file do; the app's own copy of the file is the only
+/// one changed. Each range of bytes the chunks name is gone through once, in the order the reader
+/// first reads it, however many chunks name it:
 ///
 /// 1. A stream that with the file is alone past `max_bytes` ends the mending: its headers are not
 ///    read, here or in the count ([`tiff_layout`]), which is then past the limit.
-/// 2. Adobe transform 0. A chunk of three components whose Adobe segment names transform 0 is
+/// 2. Extended XMP. While the decoder reads the headers it holds each extended XMP segment of a
+///    document not yet whole, and goes through all it holds after each marker it reads, to the
+///    first scan (zune-jpeg 0.5.15 `headers.rs` 564–593, `decoder.rs` 341–386, 483–487): the work
+///    grows with the segments times the markers after them, once for the count and once for the
+///    decode, for each chunk that names the range. The work of a stream is taken as at most its
+///    segments times its markers ([`extended_xmp_work`]), times those chunks. While the work of
+///    the file's streams so far is within [`EXTENDED_XMP_WORK`], nothing is changed. Past it, the
+///    first byte of every extended XMP prefix in the range is changed: the decoder then takes
+///    those segments as unknown ones and skips them (`headers.rs` 594–596). No pixel comes from
+///    them: the reader uses only the pixels and the count only the frame. A prefix the range does
+///    not hold whole (in the JPEG tables, or across them and the chunk) is not changed, and the
+///    bytes are then refused.
+/// 3. Adobe transform 0. A chunk of three components whose Adobe segment names transform 0 is
 ///    read as CMYK by the decoder's headers, unless its components are named `R`, `G`, `B`
 ///    (`headers.rs` 498–502, `decoder.rs` 508–516). The reader asks for the output in the colour
 ///    space the headers gave (tiff 0.11.3 `decoder/image.rs` 594–599), the decode then takes the
@@ -579,7 +595,7 @@ fn chunk_bytes(bytes: &[u8], offset: u64, length: u64) -> Option<&[u8]> {
 ///
 /// The segments are found by their bytes, not by walking the markers: every place the decoder
 /// can read as such a segment is found, and a place that only looks like one (inside another
-/// segment's body) is changed with them.
+/// segment's body) is changed with them. Neither change makes a place of the other kind.
 ///
 /// The JPEG tables, which the reader puts before every chunk, are gone through once; for each
 /// range only its own bytes are, with the few bytes across the tables and the range. A stream is
@@ -626,17 +642,18 @@ struct Most {
 /// The most bytes the mending of a file of `len` bytes goes through and puts together: four times
 /// the file and 256 MiB.
 ///
-/// The JPEG tables are gone through once, and each range of the file once for its searches:
-/// when the chunks do not overlap, the tables and the ranges are in the file apart, so that is the
-/// file at most. A stream, the tables with the range, is put together only to read its headers,
-/// for a range with an Adobe segment naming transform 0 and a place that can be a frame of three
-/// components, unless every such place in the range names its components `R`, `G`, `B`
-/// ([`frames_named_rgb`]): the ranges once more, and the tables once for each such range, which
-/// is within the rest while those tables are 256 MiB in all (65,536 tiles with tables of 4 KiB).
-/// The headers are so read only for ranges that are not decoded correctly unless they are mended,
-/// and for those whose frame may be in the tables. Past it are files whose chunks overlap in
-/// ranges of other lengths and files of more such ranges than that; the mending then stops. The
-/// time is that of going through that many bytes once.
+/// The JPEG tables are gone through once, and each range of the file once for its searches and
+/// once more when its extended XMP prefixes are changed: when the chunks do not overlap, the
+/// tables and the ranges are in the file apart, so that is twice the file at most. A stream, the
+/// tables with the range, is put together only to read its headers, for a range with an Adobe
+/// segment naming transform 0 and a place that can be a frame of three components, unless every
+/// such place in the range names its components `R`, `G`, `B` ([`frames_named_rgb`]): the ranges
+/// once more, and the tables once for each such range, which is within the rest while those
+/// tables are 256 MiB in all (65,536 tiles with tables of 4 KiB). The headers are so read only
+/// for ranges that are not decoded correctly unless they are mended, and for those whose frame
+/// may be in the tables. Past it are files whose chunks overlap in ranges of other lengths and
+/// files of more such ranges than that; the mending then stops. The time is that of going
+/// through that many bytes once.
 fn mending_bytes(len: usize) -> u64 {
     (len as u64)
         .saturating_mul(4)
@@ -649,8 +666,8 @@ fn mending_bytes(len: usize) -> u64 {
 /// A file has at most 524,288 chunks (the offsets the reader reads, 1 MiB of them at most, two
 /// bytes each at least; tiff 0.11.3 `decoder/mod.rs` 500–502), and within the limits of the
 /// pixels at most 156,250 tiles of 16 × 16 pixels in each plane, 468,750 in three. A file whose
-/// chunks each hold an Adobe segment or two is within it. Past it the mending stops before the
-/// list grows.
+/// chunks each hold an Adobe segment or two is within it, as is extended XMP of any size a writer
+/// gives. Past it the mending stops before the list grows.
 const MENDING_CHANGES: usize = 1 << 20;
 
 /// [`mend_jpeg_chunks`], within `most`.
@@ -685,17 +702,22 @@ fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
     let before = tables.unwrap_or_default();
     // What the tables hold, gone through once.
     read = read.saturating_add(before.len() as u64);
+    let tables_prefixes = extended_xmp_count(before);
     let tables_three = before.windows(THREE_FRAMED).any(three_framed);
-    // The ranges, each once, in the order the reader first reads them, to the first chunk the
-    // reader does not read.
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    let mut named: HashSet<(usize, usize)> = HashSet::new();
+    // The ranges, each once, in the order the reader first reads them, with the chunks naming each,
+    // to the first chunk the reader does not read.
+    let mut ranges: Vec<(Range<usize>, u64)> = Vec::new();
+    let mut named: HashMap<(usize, usize), usize> = HashMap::new();
     for (&offset, &length) in chunks.offsets.iter().zip(&chunks.lengths) {
         let Some(range) = chunk_range(bytes.len(), offset, length) else {
             break;
         };
-        if named.insert((range.start, range.end)) {
-            ranges.push(range);
+        match named.entry((range.start, range.end)) {
+            Entry::Occupied(entry) => ranges[*entry.get()].1 += 1,
+            Entry::Vacant(entry) => {
+                entry.insert(ranges.len());
+                ranges.push((range, 1));
+            }
         }
     }
     drop(named);
@@ -708,7 +730,8 @@ fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
         }
         room
     };
-    for range in &ranges {
+    let mut work = 0u64;
+    for (range, chunks_naming) in &ranges {
         let chunk = &bytes[range.clone()];
         let Some(after) = chunk.get(dropped..) else {
             break;
@@ -722,6 +745,44 @@ fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
         if read > most.read {
             return refused(read);
         }
+        let prefixes = tables_prefixes
+            + extended_xmp_count(after)
+            + across(before, after, EXTENDED_XMP.len(), is_extended_xmp);
+        let mut cost = extended_xmp_work(prefixes, stream_len).saturating_mul(*chunks_naming);
+        // The changes of this range: those of its extended XMP, then of its Adobe segments.
+        let first = changes.len();
+        if work.saturating_add(cost) > EXTENDED_XMP_WORK {
+            read = read.saturating_add(after.len() as u64);
+            if read > most.read {
+                return refused(read);
+            }
+            let mut at = 0;
+            while at + EXTENDED_XMP.len() <= after.len() {
+                if after[at..at + EXTENDED_XMP.len()] == *EXTENDED_XMP {
+                    if !change(&mut changes, range.start + dropped + at, b'X') {
+                        return refused(read);
+                    }
+                    at += EXTENDED_XMP.len();
+                } else {
+                    at += 1;
+                }
+            }
+            // Every prefix the range holds whole is changed; those of the tables and across them
+            // and the range are left in the stream.
+            let mut start = after[..after.len().min(EXTENDED_XMP.len() - 1)].to_vec();
+            for &(at, byte) in &changes[first..] {
+                if let Some(place) = start.get_mut(at - range.start - dropped) {
+                    *place = byte;
+                }
+            }
+            let left =
+                tables_prefixes + across(before, &start, EXTENDED_XMP.len(), is_extended_xmp);
+            if left > 0 {
+                return refused(read);
+            }
+            cost = 0;
+        }
+        work = work.saturating_add(cost);
         // The headers are read only for a range that holds such a segment, in a stream that can
         // hold a frame of three components whose names are not all `R`, `G`, `B`.
         let three = || {
@@ -735,7 +796,10 @@ fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
             if read > most.read {
                 return refused(read);
             }
-            let stream = [before, after].concat();
+            let mut stream = [before, after].concat();
+            for &(at, byte) in &changes[first..] {
+                stream[before.len() + at - range.start - dropped] = byte;
+            }
             let cmyk = three_read_as_cmyk(&stream);
             drop(stream);
             let mut from = dropped;
@@ -753,7 +817,7 @@ fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
             read,
         };
     }
-    if !changes_are_own(bytes, ranges.iter(), &changes) {
+    if !changes_are_own(bytes, ranges.iter().map(|(range, _)| range), &changes) {
         return refused(read);
     }
     for &(at, byte) in &changes {
@@ -915,6 +979,41 @@ fn directory_ranges(bytes: &[u8]) -> Option<Vec<Range<usize>>> {
         }
     }
     Some(merged)
+}
+
+/// The prefix of an extended XMP segment's body (zune-jpeg 0.5.15 `headers.rs` 531, 564–566).
+const EXTENDED_XMP: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+
+/// The most work of the extended XMP of a file's JPEG streams left as it is
+/// ([`extended_xmp_work`]): about 16.8 million, counted for all the chunks together. Within it the
+/// bytes are not changed; past it the prefixes are ([`mend_jpeg_chunks`]), which changes no pixel.
+///
+/// A file stays as it is when its streams' prefixes times a quarter of their lengths are within
+/// it: four prefixes (an extended XMP document of up to about 256 KiB) in 16 MiB of streams, or
+/// 64 in 1 MiB. Past it the work left is at most this much in each of the three readings of the
+/// streams (the mending, the count and the decode).
+const EXTENDED_XMP_WORK: u64 = 1 << 24;
+
+/// Whether `bytes` are the extended XMP prefix.
+fn is_extended_xmp(bytes: &[u8]) -> bool {
+    bytes == EXTENDED_XMP
+}
+
+/// How many times the extended XMP prefix is in `stream`: at least the segments the decoder takes
+/// as extended XMP, since it takes one only where the prefix is.
+fn extended_xmp_count(stream: &[u8]) -> u64 {
+    stream
+        .windows(EXTENDED_XMP.len())
+        .filter(|bytes| *bytes == EXTENDED_XMP)
+        .count() as u64
+}
+
+/// The most entries the decoder goes through for the extended XMP it holds while it reads the
+/// headers of a stream of `stream_len` bytes holding `prefixes` extended XMP prefixes: the
+/// segments it can hold ([`extended_xmp_count`]) times the markers it can read, four bytes each
+/// at least (a marker, then a length of at least 2; `decoder.rs` 444–487, 638–653).
+fn extended_xmp_work(prefixes: u64, stream_len: u64) -> u64 {
+    prefixes.saturating_mul(stream_len / 4)
 }
 
 /// The chunks of the first image of `bytes` when they are JPEG streams ([`tiff_chunks`]).
@@ -2299,6 +2398,238 @@ mod tests {
             }
         );
         assert!(decode(&marked, AppImageFormat::Tiff, within(expected)).is_ok());
+    }
+
+    /// `count` extended XMP segments of one document with no body, each at offset 0 of a document
+    /// of `u32::MAX` bytes, so that it is never whole and the decoder holds them all (79 bytes
+    /// each).
+    fn extended_xmp_segments(count: usize) -> Vec<u8> {
+        let mut segment = vec![0xFF, 0xE1, 0, 2 + 35 + 40];
+        segment.extend_from_slice(EXTENDED_XMP);
+        segment.extend_from_slice(&[b'7'; 32]);
+        segment.extend_from_slice(&u32::MAX.to_be_bytes());
+        segment.extend_from_slice(&0u32.to_be_bytes());
+        assert_eq!(segment.len(), 79);
+        segment.repeat(count)
+    }
+
+    /// The extended XMP prefixes in the stream the reader decodes for each chunk of `bytes`, as
+    /// the decode has them mended.
+    fn prefixes_read(bytes: &[u8]) -> Vec<u64> {
+        let bytes = mended(bytes);
+        let chunks = jpeg_chunks(&bytes).unwrap();
+        let tables = chunks.jpeg_tables.as_deref();
+        let streams = chunks.offsets.iter().zip(&chunks.lengths);
+        streams
+            .map(|(&offset, &length)| {
+                let chunk = chunk_bytes(&bytes, offset, length).unwrap();
+                extended_xmp_count(&jpeg_stream(chunk, tables).unwrap())
+            })
+            .collect()
+    }
+
+    /// Where the extended XMP prefixes start in `bytes`.
+    fn prefixes_at(bytes: &[u8]) -> Vec<usize> {
+        let size = EXTENDED_XMP.len();
+        (0..bytes.len().saturating_sub(size - 1))
+            .filter(|&at| bytes[at..at + size] == *EXTENDED_XMP)
+            .collect()
+    }
+
+    /// Checks that `image` is the grey baseline JPEG's 16 × 16 samples.
+    fn assert_grey_pixels(image: &DecodedImage) {
+        assert_eq!((image.width(), image.height()), (16, 16));
+        assert!(grey_at(image, 15, 0).abs_diff(240) <= 16);
+        assert!(grey_at(image, 0, 15).abs_diff(15) <= 16);
+    }
+
+    #[test]
+    fn many_extended_xmp_segments_do_not_reach_the_decoder() {
+        let baseline = hex(BASELINE_JPEG);
+        let chunk = jpeg_marked(&baseline, &extended_xmp_segments(1000));
+        let bytes = tiff_jpeg((16, 16), None, 16, std::slice::from_ref(&chunk), None);
+        // 1000 prefixes times a quarter of 79,375 bytes: past the work left as it is.
+        let work = extended_xmp_work(extended_xmp_count(&chunk), chunk.len() as u64);
+        assert_eq!(work, 1000 * (79_375 / 4));
+        assert!(work > EXTENDED_XMP_WORK);
+        assert_eq!(extended_xmp_count(&chunk), 1000);
+        assert_eq!(prefixes_read(&bytes), [0]);
+        // Only the first byte of each prefix is changed.
+        let first_bytes = prefixes_at(&bytes);
+        assert_eq!(first_bytes.len(), 1000);
+        assert_eq!(differing(&bytes, &mended(&bytes)), first_bytes);
+        let image = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+        assert_grey_pixels(&image);
+        // The count reads the mended bytes: the segments' bytes, with no colour.
+        let plain = tiff_jpeg((16, 16), None, 16, &[baseline], None);
+        let segments = 79 * 1000;
+        assert_eq!(
+            needed(&bytes),
+            needed(&plain) + (2 + JPEG_METADATA_COPIES) * segments
+        );
+    }
+
+    #[test]
+    fn extended_xmp_within_the_work_is_left_as_it_is() {
+        let baseline = hex(BASELINE_JPEG);
+        // 900 prefixes in 71,475 bytes: 900 × 17,868, within; 950 in 75,425 bytes is past it.
+        for (count, kept) in [(900, true), (950, false)] {
+            let chunk = jpeg_marked(&baseline, &extended_xmp_segments(count));
+            let work = extended_xmp_work(extended_xmp_count(&chunk), chunk.len() as u64);
+            assert_eq!(work <= EXTENDED_XMP_WORK, kept);
+            let bytes = tiff_jpeg((16, 16), None, 16, &[chunk], None);
+            assert_eq!(mended(&bytes) == bytes, kept, "{count}");
+            let read = if kept { count as u64 } else { 0 };
+            assert_eq!(prefixes_read(&bytes), [read], "{count}");
+            let image = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+            assert_grey_pixels(&image);
+        }
+        // The work is of the file: two strips of 900 each are past it together, and the second
+        // is mended.
+        let chunk = jpeg_marked(&baseline, &extended_xmp_segments(900));
+        let strips = [jpeg_naming(&chunk, 16, 8), jpeg_naming(&chunk, 16, 8)];
+        let bytes = tiff_jpeg((16, 16), None, 8, &strips, None);
+        assert_eq!(prefixes_read(&bytes), [900, 0]);
+    }
+
+    #[test]
+    fn extended_xmp_the_chunk_does_not_hold_whole_is_unreadable() {
+        let baseline = hex(BASELINE_JPEG);
+        let (tables, chunk) = jpeg_split(&baseline);
+        let tabled = |tables: &[u8], chunk: &[u8]| {
+            tiff_jpeg((16, 16), None, 16, &[chunk.to_vec()], Some(tables))
+        };
+        let plain = tabled(&tables, &chunk);
+        assert_grey_pixels(&decode(&plain, AppImageFormat::Tiff, LIMITS).unwrap());
+        // In the tables, past the work: not changed, and refused.
+        let segments = extended_xmp_segments(1000);
+        let marked_tables = jpeg_marked(&tables, &segments);
+        let bytes = tabled(&marked_tables, &chunk);
+        assert_eq!(mended(&bytes), bytes);
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
+        // Within the work they are left to the decoder, which reads them.
+        let few = tabled(&jpeg_marked(&tables, &extended_xmp_segments(10)), &chunk);
+        assert_eq!(prefixes_read(&few), [10]);
+        assert_grey_pixels(&decode(&few, AppImageFormat::Tiff, LIMITS).unwrap());
+        // A prefix across the tables and the chunk, with segments in the chunk past the work:
+        // the one across is left in the stream, so the bytes are refused, and none is changed.
+        let (head, tail) = EXTENDED_XMP.split_at(10);
+        let end = tables.len() - 2;
+        let across_tables = [&tables[..end], head, &[0xFF, 0xD9][..]].concat();
+        let across_chunk = [&chunk[..2], tail, &segments[..], &chunk[2..]].concat();
+        let bytes = tabled(&across_tables, &across_chunk);
+        assert_eq!(prefixes_read(&bytes), [1001]);
+        assert_eq!(mended(&bytes), bytes);
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
+        // The checks before keep their order: the memory of the stream alone, its side and its
+        // pixels come first.
+        let bytes = tabled(&marked_tables, &chunk);
+        let stream = (marked_tables.len() - 2 + chunk.len() - 2) as u64;
+        let alone = bytes.len() as u64 + (1 + JPEG_METADATA_COPIES) * stream;
+        let small = ImageLimits {
+            max_bytes: alone - 1,
+            ..LIMITS
+        };
+        assert_eq!(
+            decode(&bytes, AppImageFormat::Tiff, small).unwrap_err(),
+            ImageDecodeError::TooLarge {
+                width: 16,
+                height: 16,
+                excess: ImageExcess::Memory
+            }
+        );
+        for (width, height, excess) in [
+            (8193, 16, ImageExcess::Side),
+            (6400, 6400, ImageExcess::Pixels),
+        ] {
+            let chunks = [chunk.clone()];
+            let tables = Some(marked_tables.as_slice());
+            let large = tiff_jpeg((width, height), None, height, &chunks, tables);
+            let error = decode(&large, AppImageFormat::Tiff, LIMITS).unwrap_err();
+            assert_eq!(
+                error,
+                ImageDecodeError::TooLarge {
+                    width,
+                    height,
+                    excess
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn only_extended_xmp_prefixes_are_changed() {
+        let baseline = hex(BASELINE_JPEG);
+        let segment = |body: &[u8]| {
+            let mut out = vec![0xFF, 0xE1];
+            out.extend_from_slice(&((2 + body.len()) as u16).to_be_bytes());
+            out.extend_from_slice(body);
+            out
+        };
+        let xmp = segment(b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>");
+        // An Exif segment whose body holds the prefix: it is changed with the others.
+        let exif = segment(&[b"Exif\0\0".as_slice(), EXTENDED_XMP, b"!".as_slice()].concat());
+        let others = [xmp.clone(), exif.clone()].concat();
+        // Without extended XMP segments nothing is changed.
+        let alone = tiff_jpeg((16, 16), None, 16, &[jpeg_marked(&baseline, &others)], None);
+        assert_eq!(mended(&alone), alone);
+        let marked = [others, extended_xmp_segments(1000)].concat();
+        let bytes = tiff_jpeg((16, 16), None, 16, &[jpeg_marked(&baseline, &marked)], None);
+        let changed = differing(&bytes, &mended(&bytes));
+        assert_eq!(changed, prefixes_at(&bytes));
+        assert_eq!(changed.len(), 1001);
+        // The XMP and the Exif segments keep their own prefixes.
+        let data_at = bytes.len() - baseline.len() - marked.len();
+        let exif_at = data_at + 2 + xmp.len();
+        let out = mended(&bytes);
+        assert_eq!(&out[data_at + 2..exif_at], &xmp[..]);
+        assert_eq!(&out[exif_at..exif_at + 10], &exif[..10]);
+        assert_eq!(changed[0], exif_at + 10);
+        assert_grey_pixels(&decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap());
+    }
+
+    #[test]
+    fn chunks_of_one_range_and_with_an_adobe_segment_are_mended_once() {
+        let baseline = hex(BASELINE_JPEG);
+        // Two strips of 8 rows read from the same bytes: the second finds them mended.
+        let chunk = jpeg_naming(&jpeg_marked(&baseline, &extended_xmp_segments(1000)), 16, 8);
+        let entries = vec![
+            (256, 4, vec![16]),
+            (257, 4, vec![16]),
+            (258, 3, vec![8]),
+            (259, 3, vec![7]),
+            (262, 3, vec![1]),
+            (273, 4, vec![0, 0]),
+            (277, 3, vec![1]),
+            (278, 4, vec![8]),
+            (279, 4, vec![chunk.len() as u32; 2]),
+        ];
+        let bytes = tiff_file(&entries, &chunk);
+        assert_eq!(prefixes_read(&bytes), [0, 0]);
+        assert_eq!(differing(&bytes, &mended(&bytes)).len(), 1000);
+        let image = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+        assert_eq!((image.width(), image.height()), (16, 16));
+        // An RGB chunk with both an Adobe segment naming no transform and extended XMP.
+        let jpeg = hex(RGB_JPEG);
+        let expected = rows(&tiff_rgb_jpeg(&jpeg_named_rgb(&jpeg), None));
+        let both = [adobe(0), extended_xmp_segments(1000)].concat();
+        let bytes = tiff_rgb_jpeg(&jpeg_marked(&jpeg, &both), None);
+        assert_eq!(differing(&bytes, &mended(&bytes)).len(), 1001);
+        assert_eq!(rows(&bytes), expected);
+    }
+
+    #[test]
+    fn a_chunk_refused_before_its_decode_keeps_its_refusal_with_extended_xmp() {
+        let baseline = hex(BASELINE_JPEG);
+        let marked = jpeg_marked(&baseline, &extended_xmp_segments(1000));
+        let named = jpeg_naming(&marked, 16, 4096);
+        let bytes = tiff_jpeg((16, 16), None, 16, &[named], None);
+        assert_eq!(prefixes_read(&bytes), [0]);
+        assert!(tiff_layout(&mended(&bytes), LIMITS.max_bytes).is_none());
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
     }
 
     /// A little-endian TIFF of one directory of `entries` (tag, type, count, value), written as
