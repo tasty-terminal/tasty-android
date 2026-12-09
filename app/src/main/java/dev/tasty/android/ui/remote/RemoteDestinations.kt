@@ -2,6 +2,7 @@ package dev.tasty.android.ui.remote
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * A page the remote page can move to from a host, such as Explorer or Git. Each feature makes its
@@ -16,8 +17,18 @@ interface RemoteDestination {
     @get:StringRes
     val label: Int
 
+    /** The glyph of the destination's row on the host page. */
+    val icon: ImageVector
+
+    /** The second line of the destination's row on the host page: what it shows. */
+    @get:StringRes
+    val detail: Int
+
     /** Whether the destination needs a path to open (Git does, Explorer starts at the home). */
     val needsPath: Boolean
+
+    /** The popup that asks for the path of a destination that [needsPath]; null for one that does not. */
+    val pathPrompt: PathPrompt? get() = null
 
     /**
      * The page of the profile [profileId] at [path] (null: the destination's own start). It moves
@@ -30,6 +41,13 @@ interface RemoteDestination {
         navigator: RemoteNavigator,
     )
 }
+
+/** The words of the popup that asks for a destination's path: its title, the field's hint and the confirm button. */
+data class PathPrompt(
+    @param:StringRes val title: Int,
+    @param:StringRes val hint: Int,
+    @param:StringRes val confirm: Int,
+)
 
 /** How a destination's page moves: to another destination of the same profile, or back. */
 interface RemoteNavigator {
@@ -57,9 +75,9 @@ data class RemotePlace(
 /** The destinations the remote page offers, in menu order. */
 object RemoteDestinations {
     /**
-     * The registered destinations; none yet. A feature adds its line here and nothing else in
-     * this file: the remote Explorer (`openExplorer(profileId, path?)`) and the remote Git view
-     * (`openGit(profileId, path)`) are the ones planned.
+     * The registered destinations: the remote Explorer so far. A feature adds its line here and
+     * nothing else in this file; the remote Git view (`openGit(profileId, path)`) is the one
+     * planned next.
      */
     val all: List<RemoteDestination> =
         listOf(

@@ -54,6 +54,8 @@ import java.util.UUID
 object ExplorerDestination : RemoteDestination {
     override val id = "explorer"
     override val label = R.string.host_open_explorer
+    override val icon = TastyIcons.folder
+    override val detail = R.string.host_open_explorer_sub
     override val needsPath = false
 
     @Composable

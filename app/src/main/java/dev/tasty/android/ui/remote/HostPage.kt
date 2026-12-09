@@ -50,10 +50,11 @@ import java.util.UUID
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * The host page of the profile [profileId]: its problems, the connection check, the way to
- * Explorer, its shell and keys, and its sessions; More renames or deletes it. [onBack] goes back;
- * [onOpen] opens a destination by its ID ([RemoteDestinations]); [onEnded] goes back to the Remote
- * page with the band of a delete (null for none), or when the host is gone.
+ * The host page of the profile [profileId]: its problems, the connection check, the destinations
+ * it opens ([RemoteDestinations]), its shell and keys, and its sessions; More renames or deletes
+ * it. [onBack] goes back; [onOpen] opens a destination by its ID, with the path the user gave
+ * when it needs one; [onEnded] goes back to the Remote page with the band of a delete (null for
+ * none), or when the host is gone.
  *
  * The page's state ([HostPageModel]) lives across a recreation of the activity and ends when the
  * page leaves. The local network button of a failure is read again each time the page comes back,
@@ -135,6 +136,9 @@ private object Popup {
     const val ADD_KEY = "add-key"
     const val RENAME = "rename"
     const val DELETE = "delete"
+
+    /** The path popup of a destination: this, then the destination's ID. */
+    const val PATH = "path:"
 }
 
 @Composable
@@ -194,16 +198,8 @@ private fun HostContent(
                     CheckRowView(check.row, profile.alias, busy, model.check::check, model.check::cancel)
                 }
                 item(key = "open") { GroupHeading(stringResource(R.string.host_open_heading), rule = true) }
-                item(key = "open-explorer") {
-                    ListRow(
-                        name = stringResource(R.string.host_open_explorer),
-                        icon = TastyIcons.folder,
-                        detail = stringResource(R.string.host_open_explorer_sub),
-                        chevron = true,
-                        enabled = !busy,
-                        reason = stringResource(R.string.host_busy).takeIf { busy },
-                        onClick = { onOpen(ExplorerDestination.id, null) },
-                    )
+                destinationRows(busy) { destination ->
+                    if (destination.needsPath) popup = Popup.PATH + destination.id else onOpen(destination.id, null)
                 }
                 item(key = "settings-check") {
                     ListRow(
@@ -246,6 +242,24 @@ private fun HostContent(
             }
         }
         HostPopups(host, model, popup) { popup = it }
+        popup?.takeIf { it.startsWith(Popup.PATH) }?.let { open ->
+            val destination = RemoteDestinations.find(open.removePrefix(Popup.PATH))
+            val prompt = destination?.pathPrompt
+            if (destination == null || prompt == null) {
+                // A destination this build does not have, or one that asks for no path.
+                LaunchedEffect(open) { popup = null }
+            } else {
+                InputPopup(
+                    title = stringResource(prompt.title),
+                    initial = "",
+                    placeholder = stringResource(prompt.hint),
+                    confirmLabel = stringResource(prompt.confirm),
+                    cancelLabel = stringResource(R.string.cancel),
+                    onConfirm = { path -> onOpen(destination.id, path) },
+                    onDismiss = { popup = null },
+                )
+            }
+        }
         check.userName?.let { proposal ->
             UserNamePopup(
                 proposal = proposal,
@@ -254,6 +268,30 @@ private fun HostContent(
                 onDismiss = model.check::closeUserName,
             )
         }
+    }
+}
+
+/**
+ * The rows of the Open group: one for each destination this build registers
+ * ([RemoteDestinations.all]), in its order, none when there is none. While the host is saved they
+ * are not available.
+ */
+private fun LazyListScope.destinationRows(
+    busy: Boolean,
+    onOpen: (RemoteDestination) -> Unit,
+) {
+    val destinations = RemoteDestinations.all
+    if (destinations.isEmpty()) return
+    items(destinations, key = { "open-${it.id}" }) { destination ->
+        ListRow(
+            name = stringResource(destination.label),
+            icon = destination.icon,
+            detail = stringResource(destination.detail),
+            chevron = true,
+            enabled = !busy,
+            reason = stringResource(R.string.host_busy).takeIf { busy },
+            onClick = { onOpen(destination) },
+        )
     }
 }
 
