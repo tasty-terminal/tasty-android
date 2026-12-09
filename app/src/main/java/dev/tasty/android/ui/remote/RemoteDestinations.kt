@@ -64,6 +64,7 @@ object RemoteDestinations {
     val all: List<RemoteDestination> =
         listOf(
             // One line for each feature: Explorer, then Git.
+            ExplorerDestination,
         )
 
     /** The destination [id], or null when none is registered under it. */

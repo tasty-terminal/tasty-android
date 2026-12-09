@@ -134,6 +134,7 @@ fun RemoteScreen(onClose: () -> Unit) {
                 HostPage(
                     profileId = top.profileId,
                     onBack = goBack,
+                    onOpen = { id, path -> navigator.open(id, top.profileId, path) },
                     onEnded = { band ->
                         hostsBand = band
                         stack = listOf(RemoteRoute.Hosts)

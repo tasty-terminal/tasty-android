@@ -50,9 +50,10 @@ import java.util.UUID
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * The host page of the profile [profileId]: its problems, the connection check, its shell and
- * keys, and its sessions; More renames or deletes it. [onBack] goes back; [onEnded] goes back to
- * the Remote page with the band of a delete (null for none), or when the host is gone.
+ * The host page of the profile [profileId]: its problems, the connection check, the way to
+ * Explorer, its shell and keys, and its sessions; More renames or deletes it. [onBack] goes back;
+ * [onOpen] opens a destination by its ID ([RemoteDestinations]); [onEnded] goes back to the Remote
+ * page with the band of a delete (null for none), or when the host is gone.
  *
  * The page's state ([HostPageModel]) lives across a recreation of the activity and ends when the
  * page leaves. The local network button of a failure is read again each time the page comes back,
@@ -62,6 +63,7 @@ import dev.tasty.android.ui.TastyTokens as T
 fun HostPage(
     profileId: String,
     onBack: () -> Unit,
+    onOpen: (id: String, path: String?) -> Unit,
     onEnded: (Feedback?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -97,7 +99,7 @@ fun HostPage(
         }
 
         is HostLoad.Loaded -> {
-            HostContent(state.host, model, net, activity as? MainActivity, onBack)
+            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen)
         }
     }
 }
@@ -129,6 +131,7 @@ private fun HostContent(
     net: AppNet,
     activity: MainActivity?,
     onBack: () -> Unit,
+    onOpen: (id: String, path: String?) -> Unit,
 ) {
     val profile = host.profile
     val check by model.check.state.collectAsState()
@@ -172,6 +175,17 @@ private fun HostContent(
                 item(key = "connection") { GroupHeading(stringResource(R.string.host_connection_heading)) }
                 item(key = "check") {
                     CheckRowView(check.row, profile.alias, busy, model.check::check, model.check::cancel)
+                }
+                item(key = "open-explorer") {
+                    ListRow(
+                        name = stringResource(R.string.host_open_explorer),
+                        icon = TastyIcons.folder,
+                        detail = stringResource(R.string.host_open_explorer_sub),
+                        chevron = true,
+                        enabled = !busy,
+                        reason = stringResource(R.string.host_busy).takeIf { busy },
+                        onClick = { onOpen(ExplorerDestination.id, null) },
+                    )
                 }
                 item(key = "profile") { GroupHeading(stringResource(R.string.host_profile_heading), rule = true) }
                 item(key = "shell") {
