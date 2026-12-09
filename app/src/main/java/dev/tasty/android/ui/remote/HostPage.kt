@@ -66,6 +66,7 @@ fun HostPage(
     onOpen: (id: String, path: String?) -> Unit,
     onEnded: (Feedback?) -> Unit,
     onKeys: () -> Unit,
+    onEditConfig: () -> Unit,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -100,7 +101,7 @@ fun HostPage(
         }
 
         is HostLoad.Loaded -> {
-            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen, onKeys)
+            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen, onKeys, onEditConfig)
         }
     }
 }
@@ -134,6 +135,7 @@ private fun HostContent(
     onBack: () -> Unit,
     onOpen: (id: String, path: String?) -> Unit,
     onKeys: () -> Unit,
+    onEditConfig: () -> Unit,
 ) {
     val profile = host.profile
     val check by model.check.state.collectAsState()
@@ -169,9 +171,10 @@ private fun HostContent(
     Box(Modifier.fillMaxSize()) {
         PageFrame(profile.alias, onBack, busy = busy, onMore = { popup = Popup.MORE }) {
             RowList {
-                problemBands(host)
+                val toConfig: (FeedbackAction) -> Unit = { if (it == FeedbackAction.EditConfig) onEditConfig() }
+                problemBands(host, toConfig)
                 saved?.let { band ->
-                    item(key = "saved") { FeedbackBand(band, onAction = {}, onClose = model::closeBand) }
+                    item(key = "saved") { FeedbackBand(band, onAction = toConfig, onClose = model::closeBand) }
                 }
                 checkBands(check, host, place, onCheckAction, model.check::closeBand)
                 item(key = "connection") { GroupHeading(stringResource(R.string.host_connection_heading)) }
@@ -225,18 +228,20 @@ private fun HostContent(
             UserNamePopup(
                 proposal = proposal,
                 onUser = model.check::giveUser,
-                onEditConfig = {},
+                onEditConfig = onEditConfig,
                 onDismiss = model.check::closeUserName,
-                editConfig = false,
             )
         }
     }
 }
 
 /** The host's problems, each with what to do, on top of the page. */
-private fun LazyListScope.problemBands(host: HostDetails) {
+private fun LazyListScope.problemBands(
+    host: HostDetails,
+    onAction: (FeedbackAction) -> Unit,
+) {
     host.problems.forEachIndexed { index, problem ->
-        item(key = "problem-$index") { FeedbackBand(problemFeedback(problem), onAction = {}) }
+        item(key = "problem-$index") { FeedbackBand(problemFeedback(problem), onAction = onAction) }
     }
 }
 
@@ -473,7 +478,9 @@ fun problemFeedback(problem: HostProblem): Feedback {
             HostProblem.TooManyKeys -> words(R.string.problem_keys_long)
             is HostProblem.MissingKey -> words(R.string.problem_missing_key_long, problem.name)
         }
-    return Feedback(FeedbackTone.Warning, title = words(problem.short), body = body)
+    // An alias SSH cannot use is changed in its Host block.
+    val actions = if (problem == HostProblem.NotDestination) listOf(FeedbackAction.EditConfig) else emptyList()
+    return Feedback(FeedbackTone.Warning, title = words(problem.short), body = body, actions = actions)
 }
 
 /**

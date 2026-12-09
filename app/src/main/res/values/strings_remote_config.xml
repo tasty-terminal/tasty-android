@@ -3,9 +3,33 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_edit_config">Edit SSH config</string>
   <string name="remote_keys">Keys</string>
   <string name="host_add_key_no_stored">No saved keys. Create one in Keys</string>
   <string name="host_add_key_unreadable">Can\'t read the saved keys</string>
+
+  <!-- Edit SSH config -->
+  <string name="config_title">SSH config</string>
+  <string name="config_save">Save</string>
+  <string name="config_loading">Reading SSH config</string>
+  <string name="config_empty_hint">Type or paste an SSH config</string>
+  <string name="config_saved_band">SSH config saved</string>
+  <string name="config_hosts_heading">Add hosts from this config</string>
+  <string name="config_hosts_none">Every Host block here already has a host in Tasty.</string>
+  <string name="config_host_added_already">Already in Tasty</string>
+  <string name="config_host_bad_alias">The alias breaks Tasty\'s alias rules</string>
+  <string name="config_host_not_destination">SSH can\'t use this alias as a destination</string>
+  <string name="config_host_same_alias">Two blocks use this alias</string>
+  <plurals name="config_add_selected">
+    <item quantity="one">Add %1$d host</item>
+    <item quantity="other">Add %1$d hosts</item>
+  </plurals>
+  <string name="config_add_done">Added</string>
+  <string name="config_add_failed">Not added</string>
+  <string name="discard_title">Discard changes</string>
+  <string name="discard_body">Your edits to SSH config are not saved.</string>
+  <string name="discard_keep">Keep editing</string>
+  <string name="discard_ok">Discard</string>
 
   <!-- The steps of a run -->
   <string name="step_done">Done</string>

@@ -217,7 +217,12 @@ class HostPageModel(
 
         /** Renamed: SSH config still has the Host line of [oldAlias]. */
         fun renamedFeedback(oldAlias: String): Feedback =
-            Feedback(FeedbackTone.Info, body = words(R.string.host_renamed_band, oldAlias), closable = true)
+            Feedback(
+                FeedbackTone.Info,
+                body = words(R.string.host_renamed_band, oldAlias),
+                actions = listOf(FeedbackAction.EditConfig),
+                closable = true,
+            )
 
         /** The band of a save's [result]; [done] when it was saved. */
         fun saveFeedback(

@@ -21,6 +21,9 @@ sealed interface RemoteRoute {
         val profileId: String,
     ) : RemoteRoute
 
+    /** The app's SSH config ([ConfigPage]). */
+    data object Config : RemoteRoute
+
     /** The keys the app keeps ([KeysPage]). */
     data object Keys : RemoteRoute
 
@@ -36,6 +39,7 @@ sealed interface RemoteRoute {
         private const val HOST = "host"
         private const val DESTINATION = "destination"
         private const val KEYS = "keys"
+        private const val CONFIG = "config"
 
         /** [route] as one line of text, to keep across a recreation of the activity. */
         fun encode(route: RemoteRoute): String =
@@ -50,6 +54,10 @@ sealed interface RemoteRoute {
 
                 is Keys -> {
                     KEYS
+                }
+
+                is Config -> {
+                    CONFIG
                 }
 
                 is Destination -> {
@@ -73,6 +81,10 @@ sealed interface RemoteRoute {
 
                 parts == listOf(KEYS) -> {
                     Keys
+                }
+
+                parts == listOf(CONFIG) -> {
+                    Config
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -141,6 +153,7 @@ fun RemoteScreen(onClose: () -> Unit) {
                     band = hostsBand,
                     onCloseBand = { hostsBand = null },
                     onKeys = { open(RemoteRoute.Keys) },
+                    onEditConfig = { open(RemoteRoute.Config) },
                 )
             }
 
@@ -154,11 +167,16 @@ fun RemoteScreen(onClose: () -> Unit) {
                         stack = listOf(RemoteRoute.Hosts)
                     },
                     onKeys = { open(RemoteRoute.Keys) },
+                    onEditConfig = { open(RemoteRoute.Config) },
                 )
             }
 
             is RemoteRoute.Keys -> {
                 KeysPage(onBack = goBack)
+            }
+
+            is RemoteRoute.Config -> {
+                ConfigPage(onBack = goBack, onGoRemote = { stack = listOf(RemoteRoute.Hosts) })
             }
 
             is RemoteRoute.Destination -> {

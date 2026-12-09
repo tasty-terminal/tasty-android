@@ -48,7 +48,8 @@ import dev.tasty.android.ui.TastyTokens as T
 /**
  * The Remote page: the hosts of the app, then the SSH sessions the app opened. A host row opens
  * its host page ([onOpenHost]; null while there is none). [band] is what a page before it ended with, such as a deleted
- * host; [onCloseBand] closes it. More opens the other ways in: the Keys page ([onKeys]).
+ * host; [onCloseBand] closes it. More opens the other ways in: the SSH config page ([onEditConfig]) and
+ * the Keys page ([onKeys]).
  *
  * The page reads the hosts file each time it is shown. After the app set an unusable hosts file
  * aside, the first page shown says so once, in a band over the empty list; closing it or leaving
@@ -62,6 +63,7 @@ fun RemotePage(
     band: Feedback?,
     onCloseBand: () -> Unit,
     onKeys: () -> Unit,
+    onEditConfig: () -> Unit,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -138,7 +140,11 @@ fun RemotePage(
         if (more) {
             ListPopup(
                 title = stringResource(R.string.remote_title),
-                items = listOf(PopupItem.Action(stringResource(R.string.remote_keys), onClick = onKeys)),
+                items =
+                    listOf(
+                        PopupItem.Action(stringResource(R.string.remote_edit_config), onClick = onEditConfig),
+                        PopupItem.Action(stringResource(R.string.remote_keys), onClick = onKeys),
+                    ),
                 onDismiss = { more = false },
             )
         }

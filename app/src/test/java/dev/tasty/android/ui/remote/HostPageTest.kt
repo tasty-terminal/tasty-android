@@ -21,7 +21,12 @@ class HostPageTest {
     @Test
     fun eachProblemSaysWhatToDo() {
         assertEquals(
-            Feedback(FeedbackTone.Warning, words(R.string.problem_alias_short), words(R.string.problem_alias_long)),
+            Feedback(
+                FeedbackTone.Warning,
+                words(R.string.problem_alias_short),
+                words(R.string.problem_alias_long),
+                actions = listOf(FeedbackAction.EditConfig),
+            ),
             problemFeedback(HostProblem.NotDestination),
         )
         assertEquals(
@@ -66,7 +71,12 @@ class HostPageTest {
     @Test
     fun aRenameSaysTheConfigKeepsTheOldHostLine() {
         assertEquals(
-            Feedback(FeedbackTone.Info, body = words(R.string.host_renamed_band, "old"), closable = true),
+            Feedback(
+                FeedbackTone.Info,
+                body = words(R.string.host_renamed_band, "old"),
+                actions = listOf(FeedbackAction.EditConfig),
+                closable = true,
+            ),
             HostPageModel.saveFeedback(ProfileSave.Published, HostPageModel.renamedFeedback("old")),
         )
     }

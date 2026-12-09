@@ -62,7 +62,7 @@ internal object EditorLines {
  * not scroll. Typing, the caret, selecting and pasting are the system's.
  *
  * [placeholder] is shown while the text is empty. By default the keyboard neither corrects nor
- * capitalizes what is typed.
+ * capitalizes what is typed. While [readOnly], the text can be scrolled and selected but not changed.
  */
 @Composable
 fun Editor(
@@ -72,6 +72,7 @@ fun Editor(
     placeholder: String = "",
     keyboardOptions: KeyboardOptions =
         KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+    readOnly: Boolean = false,
 ) {
     val text = lineStyle(T.fontSizeBody, T.inputFg, family = T.fontMono)
     val number = lineStyle(T.fontSizeCaption, T.textMuted, family = T.fontMono)
@@ -120,6 +121,7 @@ fun Editor(
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
+                    readOnly = readOnly,
                     textStyle = text,
                     cursorBrush = SolidColor(T.textPrimary),
                     keyboardOptions = keyboardOptions,

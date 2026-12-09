@@ -3,9 +3,32 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_edit_config">SSH 設定を編集</string>
   <string name="remote_keys">鍵</string>
   <string name="host_add_key_no_stored">保存済みの鍵なし。「鍵」で作成</string>
   <string name="host_add_key_unreadable">保存済みの鍵を読み込めません</string>
+
+  <!-- Edit SSH config -->
+  <string name="config_title">SSH 設定</string>
+  <string name="config_save">保存</string>
+  <string name="config_loading">SSH 設定を読み込み中</string>
+  <string name="config_empty_hint">SSH 設定を入力または貼り付け</string>
+  <string name="config_saved_band">SSH 設定を保存しました</string>
+  <string name="config_hosts_heading">この設定からホストを追加</string>
+  <string name="config_hosts_none">ここにあるすべての Host ブロックに対応するホストが、すでに Tasty にあります。</string>
+  <string name="config_host_added_already">Tasty に追加済み</string>
+  <string name="config_host_bad_alias">Tasty の別名のルールに適合しません</string>
+  <string name="config_host_not_destination">SSH はこの別名を接続先として使用できません</string>
+  <string name="config_host_same_alias">2 つのブロックで同じ別名を使用しています</string>
+  <plurals name="config_add_selected">
+    <item quantity="other">ホストを %1$d 件追加</item>
+  </plurals>
+  <string name="config_add_done">追加しました</string>
+  <string name="config_add_failed">追加できませんでした</string>
+  <string name="discard_title">変更を破棄</string>
+  <string name="discard_body">SSH 設定への変更が保存されていません。</string>
+  <string name="discard_keep">編集を続ける</string>
+  <string name="discard_ok">破棄</string>
 
   <!-- The steps of a run -->
   <string name="step_done">完了</string>

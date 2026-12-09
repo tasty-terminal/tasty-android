@@ -3,9 +3,32 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_edit_config">SSH 설정 편집</string>
   <string name="remote_keys">키</string>
   <string name="host_add_key_no_stored">저장된 키가 없습니다. ‘키’에서 만드세요</string>
   <string name="host_add_key_unreadable">저장된 키를 읽을 수 없습니다</string>
+
+  <!-- Edit SSH config -->
+  <string name="config_title">SSH 설정</string>
+  <string name="config_save">저장</string>
+  <string name="config_loading">SSH 설정을 읽는 중</string>
+  <string name="config_empty_hint">SSH 설정 입력 또는 붙여넣기</string>
+  <string name="config_saved_band">SSH 설정을 저장했습니다</string>
+  <string name="config_hosts_heading">이 설정에서 호스트 추가</string>
+  <string name="config_hosts_none">여기에 있는 모든 Host 블록에 해당하는 호스트가 이미 Tasty에 있습니다.</string>
+  <string name="config_host_added_already">Tasty에 이미 추가됨</string>
+  <string name="config_host_bad_alias">Tasty의 별칭 규칙에 맞지 않음</string>
+  <string name="config_host_not_destination">SSH에서 이 별칭을 연결 대상으로 사용할 수 없음</string>
+  <string name="config_host_same_alias">두 블록이 이 별칭을 사용함</string>
+  <plurals name="config_add_selected">
+    <item quantity="other">호스트 %1$d개 추가</item>
+  </plurals>
+  <string name="config_add_done">추가했습니다</string>
+  <string name="config_add_failed">추가하지 못했습니다</string>
+  <string name="discard_title">변경 사항 버리기</string>
+  <string name="discard_body">SSH 설정의 변경 사항이 저장되지 않았습니다.</string>
+  <string name="discard_keep">계속 편집</string>
+  <string name="discard_ok">버리기</string>
 
   <!-- The steps of a run -->
   <string name="step_done">완료</string>

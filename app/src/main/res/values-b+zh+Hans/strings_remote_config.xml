@@ -3,9 +3,32 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_edit_config">编辑 SSH 配置</string>
   <string name="remote_keys">密钥</string>
   <string name="host_add_key_no_stored">没有已存储的密钥，请在“密钥”中创建</string>
   <string name="host_add_key_unreadable">无法读取已存储的密钥</string>
+
+  <!-- Edit SSH config -->
+  <string name="config_title">SSH 配置</string>
+  <string name="config_save">保存</string>
+  <string name="config_loading">正在读取 SSH 配置</string>
+  <string name="config_empty_hint">输入或粘贴 SSH 配置</string>
+  <string name="config_saved_band">SSH 配置已保存</string>
+  <string name="config_hosts_heading">从此配置添加主机</string>
+  <string name="config_hosts_none">此处每个 Host 块对应的主机都已在 Tasty 中。</string>
+  <string name="config_host_added_already">已添加到 Tasty</string>
+  <string name="config_host_bad_alias">别名不符合 Tasty 的规则</string>
+  <string name="config_host_not_destination">SSH 无法将此别名用作连接目标</string>
+  <string name="config_host_same_alias">有两个块使用此别名</string>
+  <plurals name="config_add_selected">
+    <item quantity="other">添加 %1$d 台主机</item>
+  </plurals>
+  <string name="config_add_done">已添加</string>
+  <string name="config_add_failed">未添加</string>
+  <string name="discard_title">放弃更改</string>
+  <string name="discard_body">对 SSH 配置的更改尚未保存。</string>
+  <string name="discard_keep">继续编辑</string>
+  <string name="discard_ok">放弃</string>
 
   <!-- The steps of a run -->
   <string name="step_done">已完成</string>
