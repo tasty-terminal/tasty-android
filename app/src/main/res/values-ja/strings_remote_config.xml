@@ -3,8 +3,10 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_add_host">ホストを追加</string>
   <string name="remote_edit_config">SSH 設定を編集</string>
   <string name="remote_keys">鍵</string>
+  <string name="remote_hosts_empty_body">ホストを追加するか、SSH 設定を貼り付けて複数のホストをまとめて追加できます。</string>
   <string name="host_add_key_no_stored">保存済みの鍵なし。「鍵」で作成</string>
   <string name="host_add_key_unreadable">保存済みの鍵を読み込めません</string>
 
@@ -29,6 +31,27 @@
   <string name="discard_body">SSH 設定への変更が保存されていません。</string>
   <string name="discard_keep">編集を続ける</string>
   <string name="discard_ok">破棄</string>
+
+  <!-- Add host -->
+  <string name="add_title">ホストを追加</string>
+  <string name="add_alias">別名</string>
+  <string name="add_ok">追加</string>
+  <string name="add_alias_rules">空白、制御文字、および以下の記号は使用できません：* ? ! , \" \' \\</string>
+  <string name="add_alias_too_long">別名は %1$d バイトまで入力できます</string>
+  <string name="add_alias_hash">別名の先頭に # または = は使えません</string>
+  <string name="add_alias_not_destination">SSH はこの別名を接続先として使用できません</string>
+  <string name="add_alias_exists">%1$s という名前のホストまたは Host ブロックがすでに存在します</string>
+  <string name="add_value_chars" formatted="false">制御文字、および以下の記号は使用できません：\" \' \\ % ${</string>
+  <string name="add_port_range">%1$d から %2$d までの数値を入力してください</string>
+  <string name="add_step_config">SSH 設定に Host ブロックを追加</string>
+  <string name="add_step_profile">ホストを作成</string>
+  <string name="add_step_register">ホストを SSH に登録</string>
+  <string name="add_step_inspect">適用される値を読み込む</string>
+  <string name="add_stopped_band">次の手順で停止しました：%1$s</string>
+  <string name="add_profile_failed_body">Tasty は SSH 設定に Host ブロックを追加しました。ホストは作成できませんでした。</string>
+  <string name="add_differs_band">SSH 設定の前の行ですでに指定されている値があります。先に指定された値が優先されます。</string>
+  <string name="add_entered">入力した値：%1$s</string>
+  <string name="add_open_host">ホストを開く</string>
 
   <!-- The steps of a run -->
   <string name="step_done">完了</string>
@@ -79,4 +102,10 @@
   <string name="delete_step_mark">完了</string>
   <string name="key_delete_stopped_band">%1$s の削除が次の手順で停止しました：%2$s</string>
   <string name="key_delete_unchanged_band">削除しませんでした。変更はありません。</string>
+
+  <!-- Settings check -->
+  <string name="inspect_refused_band">SSH 設定でこの接続先は拒否されています。</string>
+  <string name="inspect_stopped_changed">ホストの設定を読み込んでいる間に、設定が変更されました。</string>
+  <string name="inspect_stopped_passphrase">制限時間内にパスフレーズが入力されませんでした。</string>
+  <string name="inspect_failed_title">設定の確認に失敗しました</string>
 </resources>

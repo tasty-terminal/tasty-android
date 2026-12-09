@@ -9,6 +9,7 @@ import dev.tasty.android.net.KeyVaultException
 import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.SshKeyImportException
 import dev.tasty.android.net.SshTargetException
+import dev.tasty.android.net.StopReason
 import dev.tasty.android.net.sshCause
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SshTargetFailure
@@ -65,6 +66,17 @@ fun openFeedback(
         is OpenFailure.NoSignals -> {
             noSignalsFeedback()
         }
+    }
+
+/** Why a registration stopped before it ended, in words. */
+fun stopReasonWords(reason: StopReason): Words =
+    when (reason) {
+        StopReason.UserCancel, StopReason.OwnerGone -> words(R.string.conn_cancelled)
+        StopReason.Background -> words(R.string.conn_background_title)
+        StopReason.NetworkChanged -> words(R.string.conn_network_changed_title)
+        StopReason.NetworkLost -> words(R.string.conn_no_network_title)
+        StopReason.ProfileChanged, StopReason.RegistrationChanged -> words(R.string.inspect_stopped_changed)
+        StopReason.PassphraseTimedOut -> words(R.string.inspect_stopped_passphrase)
     }
 
 /** A command that failed for a reason of its own; the Git screens show their own. */

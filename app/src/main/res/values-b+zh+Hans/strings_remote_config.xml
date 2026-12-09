@@ -3,8 +3,10 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_add_host">添加主机</string>
   <string name="remote_edit_config">编辑 SSH 配置</string>
   <string name="remote_keys">密钥</string>
+  <string name="remote_hosts_empty_body">可以添加主机，也可以粘贴 SSH 配置一次添加多台主机。</string>
   <string name="host_add_key_no_stored">没有已存储的密钥，请在“密钥”中创建</string>
   <string name="host_add_key_unreadable">无法读取已存储的密钥</string>
 
@@ -29,6 +31,27 @@
   <string name="discard_body">对 SSH 配置的更改尚未保存。</string>
   <string name="discard_keep">继续编辑</string>
   <string name="discard_ok">放弃</string>
+
+  <!-- Add host -->
+  <string name="add_title">添加主机</string>
+  <string name="add_alias">别名</string>
+  <string name="add_ok">添加</string>
+  <string name="add_alias_rules">不能使用空格、控制字符或以下符号：* ? ! , \" \' \\</string>
+  <string name="add_alias_too_long">别名最长为 %1$d 字节。</string>
+  <string name="add_alias_hash">别名不能以 # 或 = 开头</string>
+  <string name="add_alias_not_destination">SSH 无法将此别名用作连接目标</string>
+  <string name="add_alias_exists">名为 %1$s 的主机或 Host 块已存在</string>
+  <string name="add_value_chars" formatted="false">不能使用控制字符或以下符号：\" \' \\ % ${</string>
+  <string name="add_port_range">请输入 %1$d 到 %2$d 之间的数字</string>
+  <string name="add_step_config">将 Host 块添加到 SSH 配置</string>
+  <string name="add_step_profile">创建主机</string>
+  <string name="add_step_register">向 SSH 注册主机</string>
+  <string name="add_step_inspect">读取生效值</string>
+  <string name="add_stopped_band">已停止于以下步骤：%1$s</string>
+  <string name="add_profile_failed_body">Tasty 已将 Host 块添加到 SSH 配置中。未能创建主机。</string>
+  <string name="add_differs_band">SSH 配置中靠前的行已设置了部分值。这些先设置的值优先。</string>
+  <string name="add_entered">输入值：%1$s</string>
+  <string name="add_open_host">打开主机</string>
 
   <!-- The steps of a run -->
   <string name="step_done">已完成</string>
@@ -79,4 +102,10 @@
   <string name="delete_step_mark">完成</string>
   <string name="key_delete_stopped_band">删除 %1$s 时停止于以下步骤：%2$s</string>
   <string name="key_delete_unchanged_band">未删除。未发生任何更改。</string>
+
+  <!-- Settings check -->
+  <string name="inspect_refused_band">SSH 配置拒绝了此连接目标。</string>
+  <string name="inspect_stopped_changed">读取主机配置时，配置发生了变化。</string>
+  <string name="inspect_stopped_passphrase">未在规定时间内输入口令。</string>
+  <string name="inspect_failed_title">配置检查失败</string>
 </resources>

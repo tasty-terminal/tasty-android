@@ -3,8 +3,10 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_add_host">호스트 추가</string>
   <string name="remote_edit_config">SSH 설정 편집</string>
   <string name="remote_keys">키</string>
+  <string name="remote_hosts_empty_body">호스트를 추가하거나 SSH 설정을 붙여넣어 여러 호스트를 한꺼번에 추가할 수 있습니다.</string>
   <string name="host_add_key_no_stored">저장된 키가 없습니다. ‘키’에서 만드세요</string>
   <string name="host_add_key_unreadable">저장된 키를 읽을 수 없습니다</string>
 
@@ -29,6 +31,27 @@
   <string name="discard_body">SSH 설정의 변경 사항이 저장되지 않았습니다.</string>
   <string name="discard_keep">계속 편집</string>
   <string name="discard_ok">버리기</string>
+
+  <!-- Add host -->
+  <string name="add_title">호스트 추가</string>
+  <string name="add_alias">별칭</string>
+  <string name="add_ok">추가</string>
+  <string name="add_alias_rules">공백, 제어 문자, 다음 기호는 사용할 수 없습니다: * ? ! , \" \' \\</string>
+  <string name="add_alias_too_long">별칭의 최대 길이는 %1$d바이트입니다</string>
+  <string name="add_alias_hash">별칭은 # 또는 =로 시작할 수 없습니다</string>
+  <string name="add_alias_not_destination">SSH에서 이 별칭을 연결 대상으로 사용할 수 없습니다</string>
+  <string name="add_alias_exists">%1$s 이름을 쓰는 호스트 또는 Host 블록이 이미 있습니다</string>
+  <string name="add_value_chars" formatted="false">제어 문자, 다음 기호는 사용할 수 없습니다: \" \' \\ % ${</string>
+  <string name="add_port_range">%1$d에서 %2$d 사이의 숫자를 입력하세요</string>
+  <string name="add_step_config">SSH 설정에 Host 블록 추가</string>
+  <string name="add_step_profile">호스트 만들기</string>
+  <string name="add_step_register">SSH에 호스트 등록</string>
+  <string name="add_step_inspect">실제로 적용되는 값 읽기</string>
+  <string name="add_stopped_band">다음 단계에서 중단됐습니다: %1$s</string>
+  <string name="add_profile_failed_body">Tasty가 SSH 설정에 Host 블록을 추가했습니다. 호스트는 생성하지 못했습니다.</string>
+  <string name="add_differs_band">일부 값은 SSH 설정의 앞쪽 줄에서 이미 지정했습니다. 먼저 지정한 값이 적용됩니다.</string>
+  <string name="add_entered">입력한 값: %1$s</string>
+  <string name="add_open_host">호스트 열기</string>
 
   <!-- The steps of a run -->
   <string name="step_done">완료</string>
@@ -79,4 +102,10 @@
   <string name="delete_step_mark">마치기</string>
   <string name="key_delete_stopped_band">키 %1$s 삭제가 다음 단계에서 중단됐습니다: %2$s</string>
   <string name="key_delete_unchanged_band">삭제하지 못했습니다. 바뀐 것은 없습니다.</string>
+
+  <!-- Settings check -->
+  <string name="inspect_refused_band">SSH 설정에서 이 연결 대상을 거부합니다.</string>
+  <string name="inspect_stopped_changed">호스트 설정을 읽는 중에 설정이 변경되었습니다.</string>
+  <string name="inspect_stopped_passphrase">제한 시간 내에 암호 문구를 입력하지 않았습니다.</string>
+  <string name="inspect_failed_title">설정 확인 실패</string>
 </resources>

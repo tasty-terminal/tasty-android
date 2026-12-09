@@ -3,8 +3,10 @@
   <!-- Words of the pages that edit SSH config, add a host, keep keys and check a host's settings. -->
 
   <!-- The Remote page and the host page: the entries of this part -->
+  <string name="remote_add_host">Add host</string>
   <string name="remote_edit_config">Edit SSH config</string>
   <string name="remote_keys">Keys</string>
+  <string name="remote_hosts_empty_body">Add a host, or paste an SSH config to add several at once.</string>
   <string name="host_add_key_no_stored">No saved keys. Create one in Keys</string>
   <string name="host_add_key_unreadable">Can\'t read the saved keys</string>
 
@@ -30,6 +32,34 @@
   <string name="discard_body">Your edits to SSH config are not saved.</string>
   <string name="discard_keep">Keep editing</string>
   <string name="discard_ok">Discard</string>
+
+  <!-- Add host -->
+  <string name="add_title">Add host</string>
+  <string name="add_alias">Alias</string>
+  <string name="add_alias_hint" translatable="false">build-box</string>
+  <string name="add_hostname" translatable="false">HostName</string>
+  <string name="add_hostname_hint" translatable="false">build.example.com</string>
+  <string name="add_user" translatable="false">User</string>
+  <string name="add_user_hint" translatable="false">git</string>
+  <string name="add_port" translatable="false">Port</string>
+  <string name="add_port_hint" translatable="false">22</string>
+  <string name="add_ok">Add</string>
+  <string name="add_alias_rules">No spaces, control characters or * ? ! , \" \' \\</string>
+  <string name="add_alias_too_long" tools:ignore="PluralsCandidate">An alias can be %1$d bytes at most</string>
+  <string name="add_alias_hash">An alias can\'t start with # or =</string>
+  <string name="add_alias_not_destination">SSH can\'t use this alias as a destination</string>
+  <string name="add_alias_exists">A host or Host block named %1$s already exists</string>
+  <string name="add_value_chars" formatted="false">No control characters or \" \' \\ % ${</string>
+  <string name="add_port_range" tools:ignore="PluralsCandidate">Use a number from %1$d to %2$d</string>
+  <string name="add_step_config">Add the Host block to SSH config</string>
+  <string name="add_step_profile">Create the host</string>
+  <string name="add_step_register">Register it with SSH</string>
+  <string name="add_step_inspect">Read the values in effect</string>
+  <string name="add_stopped_band">Stopped at: %1$s</string>
+  <string name="add_profile_failed_body">Tasty added the Host block to SSH config. It could not create the host.</string>
+  <string name="add_differs_band">Earlier lines in SSH config set some values first. Those win.</string>
+  <string name="add_entered">You entered: %1$s</string>
+  <string name="add_open_host">Open host</string>
 
   <!-- The steps of a run -->
   <string name="step_done">Done</string>
@@ -82,4 +112,13 @@
   <string name="delete_step_mark">Finish</string>
   <string name="key_delete_stopped_band">Deleting %1$s stopped at: %2$s</string>
   <string name="key_delete_unchanged_band">Not deleted. Nothing changed.</string>
+
+  <!-- Settings check -->
+  <string name="inspect_refused_band">SSH config refuses this destination.</string>
+  <string name="inspect_stopped_changed">The host changed while it was being read.</string>
+  <string name="inspect_stopped_passphrase">No passphrase was entered in time.</string>
+  <string name="inspect_failed_title">Settings check failed</string>
+
+  <!-- Two texts, one under the other -->
+  <string name="text_lines" translatable="false">%1$s\n%2$s</string>
 </resources>

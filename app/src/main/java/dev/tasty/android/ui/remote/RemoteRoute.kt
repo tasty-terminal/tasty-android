@@ -21,6 +21,9 @@ sealed interface RemoteRoute {
         val profileId: String,
     ) : RemoteRoute
 
+    /** The form that adds a host ([AddHostPage]). */
+    data object AddHost : RemoteRoute
+
     /** The app's SSH config ([ConfigPage]). */
     data object Config : RemoteRoute
 
@@ -40,6 +43,7 @@ sealed interface RemoteRoute {
         private const val DESTINATION = "destination"
         private const val KEYS = "keys"
         private const val CONFIG = "config"
+        private const val ADD_HOST = "add-host"
 
         /** [route] as one line of text, to keep across a recreation of the activity. */
         fun encode(route: RemoteRoute): String =
@@ -58,6 +62,10 @@ sealed interface RemoteRoute {
 
                 is Config -> {
                     CONFIG
+                }
+
+                is AddHost -> {
+                    ADD_HOST
                 }
 
                 is Destination -> {
@@ -85,6 +93,10 @@ sealed interface RemoteRoute {
 
                 parts == listOf(CONFIG) -> {
                     Config
+                }
+
+                parts == listOf(ADD_HOST) -> {
+                    AddHost
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -154,6 +166,7 @@ fun RemoteScreen(onClose: () -> Unit) {
                     onCloseBand = { hostsBand = null },
                     onKeys = { open(RemoteRoute.Keys) },
                     onEditConfig = { open(RemoteRoute.Config) },
+                    onAddHost = { open(RemoteRoute.AddHost) },
                 )
             }
 
@@ -173,6 +186,14 @@ fun RemoteScreen(onClose: () -> Unit) {
 
             is RemoteRoute.Keys -> {
                 KeysPage(onBack = goBack)
+            }
+
+            is RemoteRoute.AddHost -> {
+                // The new host's page takes this page's place, with the Remote page under it.
+                AddHostPage(
+                    onBack = goBack,
+                    onAdded = { id -> stack = listOf(RemoteRoute.Hosts, RemoteRoute.Host(id)) },
+                )
             }
 
             is RemoteRoute.Config -> {

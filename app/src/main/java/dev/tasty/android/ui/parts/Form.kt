@@ -11,9 +11,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,6 +27,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -50,6 +56,9 @@ import dev.tasty.android.ui.TastyTokens as T
  *
  * To a screen reader the field is named by its [label], and a field that is [invalid] is in error
  * with its [reason] as the error, so each is read once, with the field.
+ *
+ * The field with focus keeps itself and its reason in view in a form that scrolls: when it takes
+ * focus, when the on-screen keyboard opens or closes, and when its reason changes.
  */
 @Composable
 fun FormField(
@@ -75,7 +84,13 @@ fun FormField(
         }
     val ring = invalid || focused
     val shape = RoundedCornerShape(T.inputRadius)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(T.spaceXs)) {
+    val inView = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(focused, keyboard, reason) { if (focused) inView.bringIntoView() }
+    Column(
+        modifier.fillMaxWidth().bringIntoViewRequester(inView),
+        verticalArrangement = Arrangement.spacedBy(T.spaceXs),
+    ) {
         // The field itself is named by the label, so the label is not read a second time.
         Text(
             text = label,

@@ -28,6 +28,7 @@ import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
+import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.LineKind
 import dev.tasty.android.ui.parts.ListRow
@@ -38,6 +39,7 @@ import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowList
+import dev.tasty.android.ui.parts.TitleAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -48,8 +50,8 @@ import dev.tasty.android.ui.TastyTokens as T
 /**
  * The Remote page: the hosts of the app, then the SSH sessions the app opened. A host row opens
  * its host page ([onOpenHost]; null while there is none). [band] is what a page before it ended with, such as a deleted
- * host; [onCloseBand] closes it. More opens the other ways in: the SSH config page ([onEditConfig]) and
- * the Keys page ([onKeys]).
+ * host; [onCloseBand] closes it. The title row's + adds a host ([onAddHost]); More opens the other ways
+ * in: the SSH config page ([onEditConfig]) and the Keys page ([onKeys]).
  *
  * The page reads the hosts file each time it is shown. After the app set an unusable hosts file
  * aside, the first page shown says so once, in a band over the empty list; closing it or leaving
@@ -64,6 +66,7 @@ fun RemotePage(
     onCloseBand: () -> Unit,
     onKeys: () -> Unit,
     onEditConfig: () -> Unit,
+    onAddHost: () -> Unit,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -85,10 +88,12 @@ fun RemotePage(
     val profiles = listed.map { it.profile.id }.toSet()
     val sessions = remember(records, endpoints, profiles) { SessionSummary.of(records, endpoints, profiles) }
     var more by rememberSaveable { mutableStateOf(false) }
+    val addHost = TitleAction(TastyIcons.plus, stringResource(R.string.remote_add_host), onClick = onAddHost)
     Box(Modifier.fillMaxSize()) {
         PageFrame(
             stringResource(R.string.remote_title),
             onBack,
+            actions = listOf(addHost),
             busy = load is HostsLoad.Loading,
             onMore = { more = true },
         ) {
@@ -123,7 +128,7 @@ fun RemotePage(
                         // The bands take their own height, and the empty list the rest under them.
                         if (reset.shown) resetBand()
                         if (band != null) pastBand(band)
-                        HostsEmpty()
+                        HostsEmpty(onAddHost, onEditConfig)
                     } else {
                         RowList {
                             bands()
@@ -157,13 +162,21 @@ private val SET_ASIDE_SAVER =
         restore = { SetAsideBand(shown = it[0], told = it[1]) },
     )
 
-/** The page's content when there are no hosts. */
+/** The page's content when there are no hosts: the two ways to add one. */
 @Composable
-private fun HostsEmpty() {
+private fun HostsEmpty(
+    onAddHost: () -> Unit,
+    onEditConfig: () -> Unit,
+) {
     Replace(
         title = stringResource(R.string.remote_hosts_empty_title),
         tone = FeedbackTone.Empty,
         glyph = TastyIcons.remote,
+        body = stringResource(R.string.remote_hosts_empty_body),
+        actions = {
+            FrameButton(stringResource(R.string.remote_add_host), onAddHost, primary = true, block = true)
+            FrameButton(stringResource(R.string.remote_edit_config), onEditConfig, block = true)
+        },
     )
 }
 
