@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -49,8 +50,10 @@ enum class MarkTone(
 
 /**
  * A short word in a thin box, with a glyph before it when the word reports a problem or a result.
- * It is read, not tapped. The word carries the meaning and is never cut; the text beside it gives
- * way. [glyph] false drops the tone's glyph. Inside a pressed list row it takes its pressed ink.
+ * It is read, not tapped. The word carries the meaning, so the text beside it gives way first; the
+ * word is cut at its end only when the row has no other width left, as beside a row's button on a
+ * narrow screen with large text. [glyph] false drops the tone's glyph. Inside a pressed list row it
+ * takes its pressed ink.
  */
 @Composable
 fun Mark(
@@ -84,8 +87,10 @@ fun Mark(
                     if (pressed) tone.inkPressed else tone.ink,
                     family = T.fontLabel(language),
                 ),
+            modifier = Modifier.weight(1f, fill = false),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

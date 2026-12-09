@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -28,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,11 +78,15 @@ fun PathText(
  * The list row of a page: one row unit tall, with a name line and an optional detail line under
  * it, both inside the unit.
  *
- * [lead] is a [RowCheck] before the text and [icon] a leading glyph. [nameEnd] is a mark on the
- * name line, after the name, for a row whose detail line needs the whole width. [end] holds marks
- * or a [RowValue]: a mark is drawn whole, never narrowed, and a value takes at most half the row.
- * [chevron] says the row opens another page; [button] is one [RowButton] that reaches the row's
- * end edge. The name gives way to all of them.
+ * [lead] is a [RowCheck] before the text and [icon] a leading glyph. [checked] makes the row one
+ * that picks: a [RowCheck] leads it and it reads as a check box that [onClick] turns. [nameEnd] is
+ * a mark on the name line, after the name, for a row whose detail line needs the whole width.
+ * [end] holds marks or a [RowValue]: a value takes at most half the row. [chevron] says the row
+ * opens another page; [button] is one [RowButton] that reaches the row's end edge.
+ *
+ * The row's width goes first to the lead, the glyph, the chevron and the button, each whole, then
+ * to [end], then to the name: the name gives way first, and a mark is narrowed (cut at its end)
+ * only when the name has no width left, so a button is never narrowed below one row unit.
  *
  * A row that is not [enabled] stays in place and is not a target; its [reason] takes the detail
  * line. [detailTone] replaces the detail ink, for a result such as a connection that failed.
@@ -101,6 +108,7 @@ fun ListRow(
     end: (@Composable RowScope.() -> Unit)? = null,
     chevron: Boolean = false,
     button: (@Composable () -> Unit)? = null,
+    checked: Boolean? = null,
     enabled: Boolean = true,
     reason: String? = null,
     rule: Boolean = false,
@@ -124,6 +132,15 @@ fun ListRow(
     val target =
         if (onClick == null) {
             Modifier
+        } else if (checked != null) {
+            Modifier.toggleable(
+                value = checked,
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
         } else {
             Modifier.clickable(
                 interactionSource = interaction,
@@ -142,67 +159,115 @@ fun ListRow(
                 .then(if (rule) Modifier.topRule(T.menuSeparator) else Modifier)
                 .then(target),
         ) {
-            // An end value may take half the row at most. A mark is never narrowed: the name gives way.
+            // A value at the end takes half the row at most, and marks beside an end button share that half with the
+            // button, which keeps its whole unit: the name keeps the other half. Marks without a button keep their whole
+            // words.
             val valueMost = (maxWidth - T.androidPopupPaddingX * 2) / 2
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(T.androidPopupRowHeight)
-                    .padding(start = T.androidPopupPaddingX, end = endInset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(T.spaceMd),
-            ) {
-                lead?.invoke()
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = glyphInk, modifier = Modifier.size(T.iconSizeMd))
-                }
-                Column(Modifier.weight(1f)) {
-                    val nameInk = if (enabled) T.textPrimary else T.textDisabled
-                    val nameWeight = if (selected) T.fontWeightSemibold else FontWeight.Normal
-                    if (nameEnd == null) {
-                        LineText(name, T.androidPopupFontSize, nameInk, kind = nameKind, weight = nameWeight)
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(T.spaceSm),
-                        ) {
-                            LineText(
-                                name,
-                                T.androidPopupFontSize,
-                                nameInk,
-                                Modifier.weight(1f, fill = false),
-                                nameKind,
-                                nameWeight,
-                            )
-                            nameEnd()
-                        }
-                    }
-                    if (sub != null) {
-                        LineText(sub, T.fontSizeCaption, subInk, kind = if (enabled) detailKind else LineKind.Plain)
-                    }
-                }
-                if (end != null) {
-                    CompositionLocalProvider(LocalRowValueMost provides valueMost) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(T.spaceXs, Alignment.End),
-                            content = end,
+            val leading = lead ?: checked?.let { on -> { RowCheck(on, enabled = enabled) } }
+            Layout(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(T.androidPopupRowHeight)
+                        .padding(start = T.androidPopupPaddingX, end = endInset),
+                content = {
+                    if (leading != null) Box(Modifier.layoutId(RowSlot.Lead)) { leading() }
+                    if (icon != null) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = glyphInk,
+                            modifier = Modifier.layoutId(RowSlot.Icon).size(T.iconSizeMd),
                         )
                     }
+                    Column(Modifier.layoutId(RowSlot.Text)) {
+                        val nameInk = if (enabled) T.textPrimary else T.textDisabled
+                        val nameWeight = if (selected) T.fontWeightSemibold else FontWeight.Normal
+                        if (nameEnd == null) {
+                            LineText(name, T.androidPopupFontSize, nameInk, kind = nameKind, weight = nameWeight)
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(T.spaceSm),
+                            ) {
+                                LineText(
+                                    name,
+                                    T.androidPopupFontSize,
+                                    nameInk,
+                                    Modifier.weight(1f, fill = false),
+                                    nameKind,
+                                    nameWeight,
+                                )
+                                nameEnd()
+                            }
+                        }
+                        if (sub != null) {
+                            LineText(sub, T.fontSizeCaption, subInk, kind = if (enabled) detailKind else LineKind.Plain)
+                        }
+                    }
+                    if (end != null) {
+                        CompositionLocalProvider(LocalRowValueMost provides valueMost) {
+                            Row(
+                                Modifier.layoutId(RowSlot.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(T.spaceXs, Alignment.End),
+                                content = end,
+                            )
+                        }
+                    }
+                    if (chevron) {
+                        Icon(
+                            TastyIcons.chevronRight,
+                            contentDescription = null,
+                            tint = glyphInk,
+                            modifier = Modifier.layoutId(RowSlot.Chevron).size(T.iconSizeMd),
+                        )
+                    }
+                    if (button != null) Box(Modifier.layoutId(RowSlot.Button)) { button() }
+                },
+            ) { measurables, constraints ->
+                val gap = T.spaceMd.roundToPx()
+                val bySlot = measurables.associateBy { it.layoutId as RowSlot }
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                // The fixed slots first, each whole: a button keeps its unit even when nothing else fits.
+                val fixed =
+                    listOf(RowSlot.Lead, RowSlot.Icon, RowSlot.Chevron, RowSlot.Button)
+                        .mapNotNull { slot -> bySlot[slot]?.let { slot to it.measure(loose) } }
+                        .toMap()
+                val gaps = gap * (bySlot.size - 1).coerceAtLeast(0)
+                val left = (constraints.maxWidth - gaps - fixed.values.sumOf { it.width }).coerceAtLeast(0)
+                val button = fixed[RowSlot.Button]
+                val endMost =
+                    if (button != null) {
+                        (valueMost.roundToPx() - button.width - gap).coerceIn(0, left)
+                    } else {
+                        left
+                    }
+                val endPlaced = bySlot[RowSlot.End]?.measure(loose.copy(maxWidth = endMost))
+                val textWidth = (left - (endPlaced?.width ?: 0)).coerceAtLeast(0)
+                val text = bySlot.getValue(RowSlot.Text).measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
+                val placed =
+                    RowSlot.entries.mapNotNull { slot ->
+                        when (slot) {
+                            RowSlot.Text -> text
+                            RowSlot.End -> endPlaced
+                            else -> fixed[slot]
+                        }
+                    }
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    var x = 0
+                    for (item in placed) {
+                        item.placeRelative(x, (constraints.maxHeight - item.height) / 2)
+                        x += item.width + gap
+                    }
                 }
-                if (chevron) {
-                    Icon(
-                        TastyIcons.chevronRight,
-                        contentDescription = null,
-                        tint = glyphInk,
-                        modifier = Modifier.size(T.iconSizeMd),
-                    )
-                }
-                button?.invoke()
             }
         }
     }
 }
+
+/** The places of a list row, in the order they stand. */
+private enum class RowSlot { Lead, Icon, Text, End, Chevron, Button }
 
 /** The most width a [RowValue] at the end of a list row may take: half the row between its insets. */
 internal val LocalRowValueMost = compositionLocalOf { Dp.Unspecified }
