@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- Words of the remote Git page and its diff page, and the host page's way to destinations. -->
+  <string name="host_open_git">Git</string>
+  <string name="host_open_git_sub">Status, log, diff and worktrees of a remote path</string>
+  <string name="git_path_title">Open Git</string>
+  <string name="git_path_hint">Remote path</string>
+  <string name="git_path_open">Open</string>
+  <string name="cross_path_style_unknown">The host\'s path style is not known</string>
+  <string name="cross_target_differs">SFTP and Git reach different destinations</string>
+  <string name="cross_not_checked">Not checked yet</string>
+  <string name="conn_session_lost_title">The SSH session was lost</string>
+  <string name="git_reload">Run the view again</string>
+  <string name="git_check_command">Check SSH settings for Git</string>
+  <string name="git_shell_detected">Detected</string>
+  <string name="git_version" translatable="false">Git %1$s</string>
+  <string name="git_view_status">Status</string>
+  <string name="git_view_log">Log</string>
+  <string name="git_view_worktrees">Worktrees</string>
+  <string name="git_off_status_bare">Status is off: this repository has no working tree</string>
+  <string name="git_off_worktrees_old">Worktrees is off: this Git can\'t list worktrees</string>
+  <string name="git_off_view_shell">%1$s is off: %2$s can\'t carry its output</string>
+  <string name="git_detecting">Detecting the shell and Git</string>
+  <string name="git_running">Running git</string>
+  <string name="git_detached">Detached at %1$s</string>
+  <string name="git_ahead_behind" tools:ignore="PluralsCandidate">%1$s · %2$d ahead, %3$d behind</string>
+  <string name="git_no_upstream">No upstream</string>
+  <string name="git_st_modified">Modified</string>
+  <string name="git_st_added">Added</string>
+  <string name="git_st_deleted">Deleted</string>
+  <string name="git_st_renamed">Renamed</string>
+  <string name="git_st_copied">Copied</string>
+  <string name="git_st_type">Type changed</string>
+  <string name="git_st_untracked">Untracked</string>
+  <string name="git_st_conflict">Conflict</string>
+  <string name="git_st_staged">Staged</string>
+  <string name="git_st_unstaged">Not staged</string>
+  <string name="git_st_both">Staged, then changed again</string>
+  <string name="git_st_from">From %1$s</string>
+  <string name="git_status_empty">No changes</string>
+  <string name="git_old_band">Git %1$s is older than 2.36. The status may be incomplete.</string>
+  <string name="git_cut_band">Cut short at Tasty\'s display limit. The rest is not shown.</string>
+  <string name="git_log_empty">No commits</string>
+  <string name="git_refs_more" translatable="false">+%1$d</string>
+  <plurals name="git_wt_count">
+    <item quantity="one">%1$d worktree</item>
+    <item quantity="other">%1$d worktrees</item>
+  </plurals>
+  <string name="git_wt_main">Main</string>
+  <string name="git_wt_locked">Locked</string>
+  <string name="git_wt_prunable">Can prune</string>
+  <string name="git_wt_missing">Missing</string>
+  <string name="git_wt_unchecked">Not checked</string>
+  <string name="git_wt_not_folder">Not a folder</string>
+  <string name="git_wt_denied">Permission denied</string>
+  <string name="git_wt_bare">Bare</string>
+  <string name="git_wt_lock_reason">Lock reason: %1$s</string>
+  <string name="git_wt_explorer_off">Open in Explorer is off: %1$s</string>
+  <string name="git_wt_no_z_band">This Git lists worktrees without -z, so a path with a line break in it can\'t be told apart.</string>
+  <string name="git_diff_uncommitted">Uncommitted changes</string>
+  <string name="git_diff_empty">No differences</string>
+  <string name="git_shell_unknown_title">Couldn\'t detect the shell</string>
+  <string name="git_shell_unknown_body">Set the shell for this host. Tasty keeps the one you set.</string>
+  <string name="git_target_differs_title">Couldn\'t detect the shell automatically</string>
+  <string name="git_target_differs_body">Detection and the Git command reached different destinations. Set the shell for this host.</string>
+  <string name="git_missing_title">Git was not found on this host</string>
+  <string name="git_too_old_title">Git %1$s is too old</string>
+  <string name="git_too_old_body">Tasty needs Git 2.15 or later.</string>
+  <string name="git_path_failed_title">Couldn\'t open this path</string>
+  <string name="git_not_repo_title">Not a Git repository</string>
+  <string name="git_safe_dir_title">Git refused this repository</string>
+  <string name="git_safe_dir_body">It belongs to another user, and safe.directory does not list it.</string>
+  <string name="git_path_chars_title">%1$s can\'t take this path</string>
+  <string name="git_path_chars_body">It has characters this shell can\'t pass. Tasty did not run the command.</string>
+  <string name="git_exit_title">git exited with status %1$d</string>
+  <string name="git_signal_title">git was stopped by signal %1$s</string>
+  <string name="git_exit_255_title">Exit status 255</string>
+  <string name="git_exit_255_body">Either git or SSH itself failed. This backend can\'t tell which.</string>
+  <string name="git_no_exit_title">No exit status came back</string>
+  <string name="git_exec_empty">Tasty sent an empty command</string>
+  <string name="git_exec_overflow_title">Too much of the command\'s %1$s waited unread</string>
+  <string name="git_exec_overflow_body">Tasty had not read it yet, and more came than the buffer holds.</string>
+  <string name="git_exec_idle">The channel was idle for too long</string>
+  <string name="git_exec_other">Couldn\'t run the command</string>
+  <string name="git_then_stopped">Then Tasty stopped. %1$s</string>
+</resources>

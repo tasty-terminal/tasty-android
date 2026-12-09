@@ -4,11 +4,13 @@ import androidx.annotation.WorkerThread
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.OpenResult
+import dev.tasty.android.net.Registered
 import dev.tasty.android.net.SshConnections
 import dev.tasty.android.net.SshDiagnosis
 import dev.tasty.android.net.SshFolder
 import dev.tasty.android.net.SshOwner
 import dev.tasty.android.net.SshProfiles
+import dev.tasty.android.net.StopReason
 import uniffi.tasty_net.SshPurposeInput
 import java.time.Duration
 
@@ -24,6 +26,9 @@ sealed interface Inspected {
 
     /** A later reading began, or the registration changed, before this one came back: dropped. */
     data object Late : Inspected
+
+    /** The user cancelled the registration the reading waited on: as an open the user cancelled. */
+    data object Cancelled : Inspected
 }
 
 /** What [RemoteGit] needs of the app; [GitBackend.of] is the real one. */
@@ -60,12 +65,13 @@ interface GitBackend {
          * The app's: shells from [profiles], generations from [folder], readings and commands
          * through [connections]. The probe and the Git commands have a diagnosis each, as a
          * diagnosis keeps only its last reading: within each, a later reading makes an earlier
-         * one late.
+         * one late. [started] is given each reading's registration attempt with its owner.
          */
         fun of(
             connections: SshConnections,
             profiles: SshProfiles,
             folder: SshFolder,
+            started: (SshOwner, SshConnections.Attempt<Registered>) -> Unit = { _, _ -> },
         ): GitBackend =
             object : GitBackend {
                 private val probes = SshDiagnosis.of(connections)
@@ -83,7 +89,8 @@ interface GitBackend {
                     generation: ULong,
                 ): Inspected {
                     val diagnosis = if (use == InspectUse.Probe) probes else commands
-                    return when (val result = diagnosis.run(owner, profileId, SshPurposeInput.Exec(command))) {
+                    val purpose = SshPurposeInput.Exec(command)
+                    return when (val result = diagnosis.run(owner, profileId, purpose) { started(owner, it) }) {
                         null -> {
                             Inspected.Late
                         }
@@ -93,7 +100,7 @@ interface GitBackend {
                         }
 
                         is SshDiagnosis.Result.WithoutTarget -> {
-                            Inspected.Value(null)
+                            if (result.stopped == StopReason.UserCancel) Inspected.Cancelled else Inspected.Value(null)
                         }
                     }
                 }
@@ -180,6 +187,10 @@ class RemoteGit(
 
                 is Inspected.Value -> {
                     read.value ?: return ProbeOutcome.Failed(GitFault.Unavailable(UnavailableReason.TargetDiffers))
+                }
+
+                Inspected.Cancelled -> {
+                    return ProbeOutcome.Failed(gitFault(StopReason.UserCancel))
                 }
             }
         val output =
@@ -433,6 +444,7 @@ class RemoteGit(
             val value =
                 when (val read = backend.inspect(owner, profileId, command.text, InspectUse.Command, generation)) {
                     Inspected.Late -> return Executed.Late
+                    Inspected.Cancelled -> return Executed.Failed(gitFault(StopReason.UserCancel), null)
                     is Inspected.Value -> read.value
                 }
             val use = GitUse.views(probe, value)

@@ -46,17 +46,21 @@ class SshDiagnosis<R>(
     /**
      * Reads the configuration of [profileId] for [purpose], for [owner]. Null when a later [run]
      * began meanwhile, or the registration changed before the reading came back: the result is
-     * dropped.
+     * dropped. [started] is given the registration's attempt before it waits its turn, so the
+     * caller can show it and cancel it.
      */
     @WorkerThread
     fun run(
         owner: SshOwner,
         profileId: String,
         purpose: SshPurposeInput,
+        started: (SshConnections.Attempt<Registered>) -> Unit = {},
     ): Result<R>? {
         val number = latest.incrementAndGet()
+        val prepare = connections.prepareTarget(owner, profileId)
+        started(prepare)
         val result: Result<R>? =
-            when (val prepared = connections.prepareTarget(owner, profileId).await()) {
+            when (val prepared = prepare.await()) {
                 is OpenResult.Opened -> {
                     val registered = prepared.value
                     val record = read(registered.alias, purpose)
