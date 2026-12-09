@@ -43,7 +43,7 @@ const VERSION: u32 = 1;
 /// The largest profile file, in bytes.
 const MAX_FILE_LEN: usize = 1024 * 1024;
 /// The longest Host alias, in bytes.
-const MAX_ALIAS_LEN: usize = 255;
+pub(crate) const MAX_ALIAS_LEN: usize = 255;
 /// The first lines of the file.
 const HEADER: &str = "# The Tasty values of the app's SSH profiles. Written by the app.\n\n";
 /// The most names [`ssh_profiles_set_aside`] tries, the stamped name and its numbered ones.

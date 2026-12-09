@@ -437,6 +437,67 @@ pub fn ssh_config_hosts(text: Vec<u8>) -> Vec<String> {
     ssh_config_text::host_aliases(&String::from_utf8_lossy(&text))
 }
 
+/// Why an alias cannot be the alias of a new `Host` block, as [`ssh_alias_problem`] tells the
+/// first that applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SshAliasProblem {
+    /// The alias is empty.
+    Empty,
+    /// It is longer than 255 bytes.
+    TooLong,
+    /// It has white space, a control character, or one of `*`, `?`, `!`, `,`, `"`, `'` and `\`.
+    Characters,
+    /// It starts with `#` or `=`, which a `Host` line reads otherwise.
+    ReadsOtherwise,
+    /// The SSH library would read it as another destination.
+    NotDestination,
+}
+
+impl From<ssh_config_text::AliasProblem> for SshAliasProblem {
+    fn from(problem: ssh_config_text::AliasProblem) -> Self {
+        match problem {
+            ssh_config_text::AliasProblem::Empty => Self::Empty,
+            ssh_config_text::AliasProblem::TooLong => Self::TooLong,
+            ssh_config_text::AliasProblem::Characters => Self::Characters,
+            ssh_config_text::AliasProblem::ReadsOtherwise => Self::ReadsOtherwise,
+            ssh_config_text::AliasProblem::NotDestination => Self::NotDestination,
+        }
+    }
+}
+
+/// The first reason [`ssh_config_add_host`] would refuse `alias`, or `None` when it takes it: the
+/// same rule, so a screen can say why before it saves.
+#[uniffi::export]
+pub fn ssh_alias_problem(alias: String) -> Option<SshAliasProblem> {
+    ssh_config_text::alias_problem(&alias).map(SshAliasProblem::from)
+}
+
+/// A `Host` line of a config whose one pattern is a single name.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SshConfigHostBlock {
+    /// The name.
+    pub alias: String,
+    /// How many such lines name it; more than one means the name has more than one block.
+    pub count: u32,
+    /// Why the name cannot be a host's alias, or `None` when it can.
+    pub problem: Option<SshAliasProblem>,
+}
+
+/// The `Host` lines of `text` whose one pattern is a single name (no wildcard, negation or list),
+/// each name once in text order, with how many lines name it and why it cannot be an alias, if it
+/// cannot. Bytes that are not UTF-8 are read as U+FFFD.
+#[uniffi::export]
+pub fn ssh_config_host_blocks(text: Vec<u8>) -> Vec<SshConfigHostBlock> {
+    ssh_config_text::host_blocks(&String::from_utf8_lossy(&text))
+        .into_iter()
+        .map(|block| SshConfigHostBlock {
+            alias: block.alias,
+            count: block.count,
+            problem: block.problem.map(SshAliasProblem::from),
+        })
+        .collect()
+}
+
 /// The `Host` block of an alias in a config, as [`ssh_config_set_user`] sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SshUserBlock {
@@ -821,6 +882,45 @@ mod tests {
         };
         assert!(matches!(error, SshFileError::Io { .. }), "{error:?}");
         assert_eq!(read(&dir).generation, written.generation + 1);
+    }
+
+    #[test]
+    fn host_blocks_tell_the_count_and_the_problem() {
+        let text = b"Host a\nHost #x\nHost -b\nHost a\nHost c\xff\n".to_vec();
+        let block = |alias: &str, count, problem| SshConfigHostBlock {
+            alias: alias.to_owned(),
+            count,
+            problem,
+        };
+        assert_eq!(
+            ssh_config_host_blocks(text),
+            [
+                block("a", 2, None),
+                block("-b", 1, Some(SshAliasProblem::NotDestination)),
+                block("c\u{fffd}", 1, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alias_the_add_refuses_has_a_problem() {
+        let dir = TempDir::new("alias-problem");
+        ssh_folder_prepare(dir.ssh_string()).expect("prepare");
+        for alias in ["=office", "a b", "-o", "a'b", ""] {
+            assert!(ssh_alias_problem(alias.to_owned()).is_some(), "{alias:?}");
+            let block = SshHostBlock {
+                alias: alias.to_owned(),
+                host_name: None,
+                user: None,
+                port: None,
+            };
+            let error = ssh_config_add_host(dir.ssh_string(), Vec::new(), block).expect_err(alias);
+            assert!(
+                matches!(error, SshFileError::InvalidContent { .. }),
+                "{error:?}"
+            );
+        }
+        assert_eq!(ssh_alias_problem("build-box".to_owned()), None);
     }
 
     #[test]

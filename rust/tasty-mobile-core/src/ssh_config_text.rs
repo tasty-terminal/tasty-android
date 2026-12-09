@@ -14,7 +14,7 @@
 //! space, and refuses the characters that OpenSSH would read in another way in the values it
 //! writes (`%` tokens, `${` variables, quotes and backslashes).
 
-use crate::profiles::{is_valid_alias, ssh_alias_destination_problem};
+use crate::profiles::{MAX_ALIAS_LEN, is_valid_alias, ssh_alias_destination_problem};
 
 /// One line of the text.
 struct Line<'a> {
@@ -162,27 +162,100 @@ pub(crate) fn has_host_block(text: &str, alias: &str) -> bool {
     lines(text).iter().any(|line| line.is_host_of(alias))
 }
 
-/// Checks an alias for a new `Host` line: the saved alias rules, no meaning of another
-/// destination, and nothing that a `Host` line reads in another way (`#` or `=` at the start,
-/// `'`, `\`). A `=` right after the keyword is read as the separator, not as part of the alias.
+/// Why an alias cannot be put on a new `Host` line. The screens check in this order and say the
+/// first that applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AliasProblem {
+    /// The alias is empty.
+    Empty,
+    /// It is longer than 255 bytes.
+    TooLong,
+    /// It has white space, a control character, or one of `*`, `?`, `!`, `,`, `"`, `'` and `\`.
+    Characters,
+    /// It starts with `#` or `=`, which a `Host` line reads otherwise.
+    ReadsOtherwise,
+    /// It reads as another destination ([`ssh_alias_destination_problem`]).
+    NotDestination,
+}
+
+/// The first problem of `alias` for a new `Host` line, or `None` when it can be written. The
+/// saved alias rules ([`is_valid_alias`]) come first, then what a `Host` line reads in another way
+/// (`'`, `\`, `#` or `=` at the start; a `=` right after the keyword is read as the separator),
+/// then the destination rules.
+pub(crate) fn alias_problem(alias: &str) -> Option<AliasProblem> {
+    if alias.is_empty() {
+        return Some(AliasProblem::Empty);
+    }
+    if alias.len() > MAX_ALIAS_LEN {
+        return Some(AliasProblem::TooLong);
+    }
+    if !is_valid_alias(alias) || alias.contains(['\'', '\\']) {
+        return Some(AliasProblem::Characters);
+    }
+    if alias.starts_with(['#', '=']) {
+        return Some(AliasProblem::ReadsOtherwise);
+    }
+    if ssh_alias_destination_problem(alias.to_owned()).is_some() {
+        return Some(AliasProblem::NotDestination);
+    }
+    None
+}
+
+/// Checks an alias for a new `Host` line ([`alias_problem`]).
 pub(crate) fn check_alias(alias: &str) -> Result<(), String> {
-    if !is_valid_alias(alias) {
-        return Err(format!(
+    let Some(problem) = alias_problem(alias) else {
+        return Ok(());
+    };
+    Err(match problem {
+        AliasProblem::Empty | AliasProblem::TooLong | AliasProblem::Characters => format!(
             "the alias {alias:?} is not 1 to 255 bytes without white space, control characters, \
-             *, ?, !, , and \""
-        ));
+             *, ?, !, ,, \", ' and \\"
+        ),
+        AliasProblem::ReadsOtherwise => {
+            format!("the alias {alias:?} reads otherwise on a Host line (# or = at the start)")
+        }
+        AliasProblem::NotDestination => format!(
+            "the alias {alias:?} reads as another destination ({:?})",
+            ssh_alias_destination_problem(alias.to_owned())
+        ),
+    })
+}
+
+/// A `Host` line whose one pattern is a single name, as the screens list it to make a host of:
+/// the name, how many such lines name it, and why it cannot be a host's alias, if it cannot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HostBlock {
+    pub(crate) alias: String,
+    pub(crate) count: u32,
+    pub(crate) problem: Option<AliasProblem>,
+}
+
+/// The `Host` lines with one pattern that is a single name (no wildcard `*` or `?`, no negation
+/// `!`, no `,` list), each name once in text order, with the number of lines that name it and
+/// its [`alias_problem`]. Unlike [`host_aliases`], a name the alias rules refuse is listed too,
+/// so a screen can say why it is not offered.
+pub(crate) fn host_blocks(text: &str) -> Vec<HostBlock> {
+    let mut out: Vec<HostBlock> = Vec::new();
+    for line in lines(text) {
+        if !line.is("host") {
+            continue;
+        }
+        let Some([name]) = line.args.as_deref() else {
+            continue;
+        };
+        if name.is_empty() || name.contains(['*', '?', '!', ',']) {
+            continue;
+        }
+        match out.iter_mut().find(|block| &block.alias == name) {
+            Some(block) => block.count += 1,
+            None => out.push(HostBlock {
+                alias: name.clone(),
+                count: 1,
+                problem: alias_problem(name),
+            }),
+        }
     }
-    if alias.starts_with(['#', '=']) || alias.contains(['\'', '\\']) {
-        return Err(format!(
-            "the alias {alias:?} reads otherwise on a Host line (# or = at the start, ' or \\)"
-        ));
-    }
-    if let Some(problem) = ssh_alias_destination_problem(alias.to_owned()) {
-        return Err(format!(
-            "the alias {alias:?} reads as another destination ({problem:?})"
-        ));
-    }
-    Ok(())
+    out
 }
 
 /// `value` as one config word: refused when it is empty or has a control character, a quote,
@@ -394,6 +467,52 @@ mod tests {
         ] {
             assert!(check_alias(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_first_alias_problem_is_told() {
+        let long = "a".repeat(256);
+        for (alias, problem) in [
+            ("box", None),
+            ("", Some(AliasProblem::Empty)),
+            (long.as_str(), Some(AliasProblem::TooLong)),
+            ("a b", Some(AliasProblem::Characters)),
+            ("a'b", Some(AliasProblem::Characters)),
+            ("a\\b", Some(AliasProblem::Characters)),
+            ("a*", Some(AliasProblem::Characters)),
+            ("#box", Some(AliasProblem::ReadsOtherwise)),
+            ("=office", Some(AliasProblem::ReadsOtherwise)),
+            ("#a b", Some(AliasProblem::Characters)),
+            ("-box", Some(AliasProblem::NotDestination)),
+            ("user@box", Some(AliasProblem::NotDestination)),
+            ("ssh://box", Some(AliasProblem::NotDestination)),
+            ("a$b", Some(AliasProblem::NotDestination)),
+        ] {
+            assert_eq!(alias_problem(alias), problem, "{alias:?}");
+            assert_eq!(check_alias(alias).is_ok(), problem.is_none(), "{alias:?}");
+        }
+        assert_eq!(alias_problem(&"a".repeat(255)), None);
+    }
+
+    #[test]
+    fn host_blocks_list_single_names_with_their_count_and_problem() {
+        let text = "Host *\nHost nas\nHost b c\nHost \"staging db\"\nHost lab\nHost !e\n\
+                    Host -oProxyCommand\nHost g?\nHost h,i\nhost lab\nMatch host lab\nHost nas2\n";
+        let block = |alias: &str, count, problem| HostBlock {
+            alias: alias.to_owned(),
+            count,
+            problem,
+        };
+        assert_eq!(
+            host_blocks(text),
+            [
+                block("nas", 1, None),
+                block("staging db", 1, Some(AliasProblem::Characters)),
+                block("lab", 2, None),
+                block("-oProxyCommand", 1, Some(AliasProblem::NotDestination)),
+                block("nas2", 1, None),
+            ]
+        );
     }
 
     #[test]
