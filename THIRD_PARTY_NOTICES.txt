@@ -10608,6 +10608,8 @@ Adapted from a Lucide icon:
   refresh (Lucide "rotate-cw")
   info (Lucide "info")
   alertCircle (Lucide "circle-alert")
+  link (Lucide "link")
+  image (Lucide "image")
 
 --------------------------------------------------------------------------------
 Lucide

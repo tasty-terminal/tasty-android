@@ -52,6 +52,23 @@ object TastyIcons {
             "M12 9v4M12 17h.01",
         )
     val alertCircle = stroke("alertCircle", circle(12f, 12f, 9f), "M12 8v4m0 4h.01")
+    val link =
+        stroke(
+            "link",
+            "M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5",
+            "M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5",
+        )
+    val image = stroke("image", roundRect(3f, 3f, 18f, 18f, 2f), circle(9f, 9f, 2f), "m21 15-5-5L5 21")
+    val markdown = stroke("markdown", roundRect(3f, 5f, 18f, 14f, 2f), "M7 15V9l2.5 3L12 9v6M16 9v4m0 0 2-2m-2 2-2-2")
+    val html =
+        stroke(
+            "html",
+            circle(12f, 12f, 9f),
+            "M3 12h18",
+            "M12 3a13.8 13.8 0 0 1 3.6 9 13.8 13.8 0 0 1-3.6 9 13.8 13.8 0 0 1-3.6-9 13.8 13.8 0 0 1 3.6-9z",
+        )
+    val fit =
+        stroke("fit", "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4")
 
     /** The path of an SVG `circle`: two half turns from its leftmost point. */
     private fun circle(
