@@ -21,6 +21,11 @@ sealed interface RemoteRoute {
         val profileId: String,
     ) : RemoteRoute
 
+    /** The settings check of the host [profileId] ([InspectPage]). */
+    data class Inspect(
+        val profileId: String,
+    ) : RemoteRoute
+
     /** The form that adds a host ([AddHostPage]). */
     data object AddHost : RemoteRoute
 
@@ -44,6 +49,7 @@ sealed interface RemoteRoute {
         private const val KEYS = "keys"
         private const val CONFIG = "config"
         private const val ADD_HOST = "add-host"
+        private const val INSPECT = "inspect"
 
         /** [route] as one line of text, to keep across a recreation of the activity. */
         fun encode(route: RemoteRoute): String =
@@ -66,6 +72,10 @@ sealed interface RemoteRoute {
 
                 is AddHost -> {
                     ADD_HOST
+                }
+
+                is Inspect -> {
+                    listOf(INSPECT, route.profileId).joinToString(SEPARATOR.toString())
                 }
 
                 is Destination -> {
@@ -97,6 +107,10 @@ sealed interface RemoteRoute {
 
                 parts == listOf(ADD_HOST) -> {
                     AddHost
+                }
+
+                parts.size == 2 && parts[0] == INSPECT -> {
+                    Inspect(parts[1])
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -181,7 +195,12 @@ fun RemoteScreen(onClose: () -> Unit) {
                     },
                     onKeys = { open(RemoteRoute.Keys) },
                     onEditConfig = { open(RemoteRoute.Config) },
+                    onInspect = { open(RemoteRoute.Inspect(top.profileId)) },
                 )
+            }
+
+            is RemoteRoute.Inspect -> {
+                InspectPage(top.profileId, onBack = goBack)
             }
 
             is RemoteRoute.Keys -> {

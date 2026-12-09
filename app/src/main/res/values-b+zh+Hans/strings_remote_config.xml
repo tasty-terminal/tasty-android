@@ -7,6 +7,9 @@
   <string name="remote_edit_config">编辑 SSH 配置</string>
   <string name="remote_keys">密钥</string>
   <string name="remote_hosts_empty_body">可以添加主机，也可以粘贴 SSH 配置一次添加多台主机。</string>
+  <string name="host_open_heading">打开</string>
+  <string name="host_check_settings">配置检查</string>
+  <string name="host_check_settings_sub">从 SSH 配置解析出的此主机设置</string>
   <string name="host_add_key_no_stored">没有已存储的密钥，请在“密钥”中创建</string>
   <string name="host_add_key_unreadable">无法读取已存储的密钥</string>
 
@@ -104,8 +107,42 @@
   <string name="key_delete_unchanged_band">未删除。未发生任何更改。</string>
 
   <!-- Settings check -->
+  <string name="inspect_title">配置检查</string>
+  <string name="inspect_reading">正在读取 SSH 配置</string>
+  <string name="inspect_target_heading">连接目标</string>
+  <string name="inspect_hop_heading">经由 ProxyJump，第 %1$d 跳</string>
+  <string name="inspect_notes_heading">备注</string>
+  <string name="inspect_value_unset">未设置</string>
   <string name="inspect_refused_band">SSH 配置拒绝了此连接目标。</string>
+  <string name="inspect_undecided_band">尚未确定，因为未设置用户名。</string>
+  <string name="inspect_undecided_generic">尚未确定。</string>
+  <string name="inspect_untargeted_band">没有针对连接目标的设置值。主机未注册。</string>
+  <string name="inspect_stopped_band">没有针对连接目标的设置值。主机注册已中断。</string>
   <string name="inspect_stopped_changed">读取主机配置时，配置发生了变化。</string>
   <string name="inspect_stopped_passphrase">未在规定时间内输入口令。</string>
+  <string name="inspect_settings_heading">SSH 设置</string>
+  <string name="inspect_source_default">默认</string>
+  <string name="inspect_source_configured">已在 Tasty 中设置</string>
+  <string name="inspect_source_os">系统默认</string>
+  <string name="inspect_backend_heading">后端</string>
+  <string name="inspect_backend_chosen">已选用</string>
+  <string name="inspect_backend_shown">按设置将选用的后端</string>
+  <string name="inspect_backend_reason">原因</string>
+  <string name="inspect_reason_configured">ssh.backend 已指定内置后端。</string>
+  <string name="inspect_resolver">配置解析器</string>
+  <string name="inspect_resolver_builtin">内置诊断</string>
+  <string name="inspect_resolver_reference">仅供参考</string>
+  <string name="inspect_files_heading">已读取的文件</string>
+  <string name="inspect_file_read">已读取</string>
+  <string name="inspect_file_missing">缺失</string>
+  <string name="inspect_file_refused">拒绝读取</string>
+  <string name="inspect_file_refused_line">第 %1$d 行：%2$s</string>
+  <string name="inspect_exec">检查命令</string>
+  <string name="inspect_exec_sub">用于检查 Match exec 和命令规则</string>
+  <string name="inspect_exec_hint">命令</string>
+  <string name="inspect_exec_ok">检查</string>
+  <string name="inspect_refused_keys_title">未读取：密钥超过 100 个</string>
+  <string name="inspect_refused_keys_body">如果主机使用的密钥超过 100 个，Tasty 会在读取任何文件之前拒绝该主机。</string>
+  <string name="inspect_unknown_title">此主机未注册</string>
   <string name="inspect_failed_title">配置检查失败</string>
 </resources>

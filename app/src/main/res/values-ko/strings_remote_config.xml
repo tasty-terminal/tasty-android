@@ -7,6 +7,9 @@
   <string name="remote_edit_config">SSH 설정 편집</string>
   <string name="remote_keys">키</string>
   <string name="remote_hosts_empty_body">호스트를 추가하거나 SSH 설정을 붙여넣어 여러 호스트를 한꺼번에 추가할 수 있습니다.</string>
+  <string name="host_open_heading">열기</string>
+  <string name="host_check_settings">설정 확인</string>
+  <string name="host_check_settings_sub">SSH 설정을 해석해 이 호스트에 적용되는 값</string>
   <string name="host_add_key_no_stored">저장된 키가 없습니다. ‘키’에서 만드세요</string>
   <string name="host_add_key_unreadable">저장된 키를 읽을 수 없습니다</string>
 
@@ -104,8 +107,42 @@
   <string name="key_delete_unchanged_band">삭제하지 못했습니다. 바뀐 것은 없습니다.</string>
 
   <!-- Settings check -->
+  <string name="inspect_title">설정 확인</string>
+  <string name="inspect_reading">SSH 설정을 읽는 중</string>
+  <string name="inspect_target_heading">연결 대상</string>
+  <string name="inspect_hop_heading">ProxyJump 경유, %1$d번째 홉</string>
+  <string name="inspect_notes_heading">참고</string>
+  <string name="inspect_value_unset">설정 안 됨</string>
   <string name="inspect_refused_band">SSH 설정에서 이 연결 대상을 거부합니다.</string>
+  <string name="inspect_undecided_band">사용자 이름을 설정하지 않아 아직 결정되지 않았습니다.</string>
+  <string name="inspect_undecided_generic">아직 결정되지 않았습니다.</string>
+  <string name="inspect_untargeted_band">연결 대상별 설정값이 없습니다. 호스트가 등록되지 않았습니다.</string>
+  <string name="inspect_stopped_band">연결 대상별 설정값이 없습니다. 호스트 등록이 중단되었습니다.</string>
   <string name="inspect_stopped_changed">호스트 설정을 읽는 중에 설정이 변경되었습니다.</string>
   <string name="inspect_stopped_passphrase">제한 시간 내에 암호 문구를 입력하지 않았습니다.</string>
+  <string name="inspect_settings_heading">SSH 설정</string>
+  <string name="inspect_source_default">기본값</string>
+  <string name="inspect_source_configured">Tasty에서 설정</string>
+  <string name="inspect_source_os">시스템 기본값</string>
+  <string name="inspect_backend_heading">백엔드</string>
+  <string name="inspect_backend_chosen">선택됨</string>
+  <string name="inspect_backend_shown">설정을 따를 경우 사용할 백엔드</string>
+  <string name="inspect_backend_reason">이유</string>
+  <string name="inspect_reason_configured">ssh.backend에 내장 백엔드가 지정되어 있습니다.</string>
+  <string name="inspect_resolver">설정 해석 방식</string>
+  <string name="inspect_resolver_builtin">내장 진단</string>
+  <string name="inspect_resolver_reference">참고용으로만 제공</string>
+  <string name="inspect_files_heading">읽은 파일</string>
+  <string name="inspect_file_read">읽음</string>
+  <string name="inspect_file_missing">파일 없음</string>
+  <string name="inspect_file_refused">읽기 거부됨</string>
+  <string name="inspect_file_refused_line">%1$d번째 줄: %2$s</string>
+  <string name="inspect_exec">명령 확인</string>
+  <string name="inspect_exec_sub">Match exec 및 명령 규칙 확인용</string>
+  <string name="inspect_exec_hint">명령</string>
+  <string name="inspect_exec_ok">확인</string>
+  <string name="inspect_refused_keys_title">읽지 않음: 키 100개 초과</string>
+  <string name="inspect_refused_keys_body">Tasty는 키를 100개 넘게 사용하는 호스트를 파일을 읽기 전에 거부합니다.</string>
+  <string name="inspect_unknown_title">등록되지 않은 호스트</string>
   <string name="inspect_failed_title">설정 확인 실패</string>
 </resources>

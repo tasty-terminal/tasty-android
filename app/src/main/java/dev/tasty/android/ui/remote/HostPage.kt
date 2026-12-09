@@ -67,6 +67,7 @@ fun HostPage(
     onEnded: (Feedback?) -> Unit,
     onKeys: () -> Unit,
     onEditConfig: () -> Unit,
+    onInspect: () -> Unit,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -101,7 +102,17 @@ fun HostPage(
         }
 
         is HostLoad.Loaded -> {
-            HostContent(state.host, model, net, activity as? MainActivity, onBack, onOpen, onKeys, onEditConfig)
+            HostContent(
+                state.host,
+                model,
+                net,
+                activity as? MainActivity,
+                onBack,
+                onOpen,
+                onKeys,
+                onEditConfig,
+                onInspect,
+            )
         }
     }
 }
@@ -136,6 +147,7 @@ private fun HostContent(
     onOpen: (id: String, path: String?) -> Unit,
     onKeys: () -> Unit,
     onEditConfig: () -> Unit,
+    onInspect: () -> Unit,
 ) {
     val profile = host.profile
     val check by model.check.state.collectAsState()
@@ -181,6 +193,7 @@ private fun HostContent(
                 item(key = "check") {
                     CheckRowView(check.row, profile.alias, busy, model.check::check, model.check::cancel)
                 }
+                item(key = "open") { GroupHeading(stringResource(R.string.host_open_heading), rule = true) }
                 item(key = "open-explorer") {
                     ListRow(
                         name = stringResource(R.string.host_open_explorer),
@@ -190,6 +203,15 @@ private fun HostContent(
                         enabled = !busy,
                         reason = stringResource(R.string.host_busy).takeIf { busy },
                         onClick = { onOpen(ExplorerDestination.id, null) },
+                    )
+                }
+                item(key = "settings-check") {
+                    ListRow(
+                        name = stringResource(R.string.host_check_settings),
+                        icon = TastyIcons.settings,
+                        detail = stringResource(R.string.host_check_settings_sub),
+                        chevron = true,
+                        onClick = onInspect,
                     )
                 }
                 item(key = "profile") { GroupHeading(stringResource(R.string.host_profile_heading), rule = true) }

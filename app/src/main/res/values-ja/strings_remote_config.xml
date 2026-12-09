@@ -7,6 +7,9 @@
   <string name="remote_edit_config">SSH 設定を編集</string>
   <string name="remote_keys">鍵</string>
   <string name="remote_hosts_empty_body">ホストを追加するか、SSH 設定を貼り付けて複数のホストをまとめて追加できます。</string>
+  <string name="host_open_heading">開く</string>
+  <string name="host_check_settings">設定の確認</string>
+  <string name="host_check_settings_sub">SSH 設定から決まるこのホストの設定値</string>
   <string name="host_add_key_no_stored">保存済みの鍵なし。「鍵」で作成</string>
   <string name="host_add_key_unreadable">保存済みの鍵を読み込めません</string>
 
@@ -104,8 +107,42 @@
   <string name="key_delete_unchanged_band">削除しませんでした。変更はありません。</string>
 
   <!-- Settings check -->
+  <string name="inspect_title">設定の確認</string>
+  <string name="inspect_reading">SSH 設定を読み込み中</string>
+  <string name="inspect_target_heading">接続先</string>
+  <string name="inspect_hop_heading">ProxyJump 経由、第 %1$d ホップ</string>
+  <string name="inspect_notes_heading">補足</string>
+  <string name="inspect_value_unset">未設定</string>
   <string name="inspect_refused_band">SSH 設定でこの接続先は拒否されています。</string>
+  <string name="inspect_undecided_band">ユーザー名が設定されていないため、まだ確定していません。</string>
+  <string name="inspect_undecided_generic">まだ確定していません。</string>
+  <string name="inspect_untargeted_band">接続先ごとの設定値はありません。ホストが登録されませんでした。</string>
+  <string name="inspect_stopped_band">接続先ごとの設定値はありません。ホストの登録が中断されました。</string>
   <string name="inspect_stopped_changed">ホストの設定を読み込んでいる間に、設定が変更されました。</string>
   <string name="inspect_stopped_passphrase">制限時間内にパスフレーズが入力されませんでした。</string>
+  <string name="inspect_settings_heading">SSH 設定</string>
+  <string name="inspect_source_default">デフォルト</string>
+  <string name="inspect_source_configured">Tasty で設定済み</string>
+  <string name="inspect_source_os">システムの既定値</string>
+  <string name="inspect_backend_heading">バックエンド</string>
+  <string name="inspect_backend_chosen">選択済み</string>
+  <string name="inspect_backend_shown">設定に従う場合のバックエンド</string>
+  <string name="inspect_backend_reason">理由</string>
+  <string name="inspect_reason_configured">ssh.backend で組み込みバックエンドが指定されています。</string>
+  <string name="inspect_resolver">設定の解析方法</string>
+  <string name="inspect_resolver_builtin">組み込みの診断機能</string>
+  <string name="inspect_resolver_reference">参考用</string>
+  <string name="inspect_files_heading">読み込んだファイル</string>
+  <string name="inspect_file_read">読み込み済み</string>
+  <string name="inspect_file_missing">見つかりません</string>
+  <string name="inspect_file_refused">読み込み拒否</string>
+  <string name="inspect_file_refused_line">%1$d 行目：%2$s</string>
+  <string name="inspect_exec">コマンドを確認</string>
+  <string name="inspect_exec_sub">Match exec とコマンドルールの確認用</string>
+  <string name="inspect_exec_hint">コマンド</string>
+  <string name="inspect_exec_ok">確認</string>
+  <string name="inspect_refused_keys_title">鍵が 100 個を超えているため未読み込み</string>
+  <string name="inspect_refused_keys_body">ホストが 100 個を超える鍵を使用している場合、Tasty はファイルを一切読み込まずにそのホストを拒否します。</string>
+  <string name="inspect_unknown_title">このホストは登録されていません</string>
   <string name="inspect_failed_title">設定の確認に失敗しました</string>
 </resources>

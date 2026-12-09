@@ -58,7 +58,8 @@ import dev.tasty.android.ui.TastyTokens as T
  * The Android input popup, for a short text entry such as a new tab name. It shares the list
  * popup's frame. The field takes focus with [initial] fully selected, so typing replaces it.
  * Rename, Enter or the keyboard's action key confirm; Cancel, Esc, back or the scrim cancel.
- * A blank entry leaves Rename disabled. The confirmed text is trimmed.
+ * A blank entry leaves Rename disabled. The confirmed text is trimmed unless [trim] is false, for
+ * an entry whose spaces at either end count, such as a command.
  *
  * [refusal] gives why an entry is not taken, shown under the field while Rename stays disabled;
  * a blank entry gets no reason. [literal] is for a name typed as it must be stored, such as a key
@@ -76,6 +77,7 @@ fun InputPopup(
     modifier: Modifier = Modifier,
     refusal: (String) -> String? = { null },
     literal: Boolean = false,
+    trim: Boolean = true,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val blank = value.text.isBlank()
@@ -83,7 +85,7 @@ fun InputPopup(
     val confirm = {
         if (!blank && reason == null) {
             onDismiss()
-            onConfirm(value.text.trim())
+            onConfirm(if (trim) value.text.trim() else value.text)
         }
     }
     val focus = remember { FocusRequester() }

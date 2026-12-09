@@ -7,6 +7,9 @@
   <string name="remote_edit_config">Edit SSH config</string>
   <string name="remote_keys">Keys</string>
   <string name="remote_hosts_empty_body">Add a host, or paste an SSH config to add several at once.</string>
+  <string name="host_open_heading">Open</string>
+  <string name="host_check_settings">Settings check</string>
+  <string name="host_check_settings_sub">What SSH config resolves for this host</string>
   <string name="host_add_key_no_stored">No saved keys. Create one in Keys</string>
   <string name="host_add_key_unreadable">Can\'t read the saved keys</string>
 
@@ -114,9 +117,43 @@
   <string name="key_delete_unchanged_band">Not deleted. Nothing changed.</string>
 
   <!-- Settings check -->
+  <string name="inspect_title">Settings check</string>
+  <string name="inspect_reading">Reading SSH config</string>
+  <string name="inspect_target_heading">Destination</string>
+  <string name="inspect_hop_heading">Via ProxyJump, hop %1$d</string>
+  <string name="inspect_notes_heading">Notes</string>
+  <string name="inspect_value_unset">Not set</string>
   <string name="inspect_refused_band">SSH config refuses this destination.</string>
+  <string name="inspect_undecided_band">Not decided yet: no user name is set.</string>
+  <string name="inspect_undecided_generic">Not decided yet.</string>
+  <string name="inspect_untargeted_band">No per-destination values. The host did not register.</string>
+  <string name="inspect_stopped_band">No per-destination values. Registering the host stopped.</string>
   <string name="inspect_stopped_changed">The host changed while it was being read.</string>
   <string name="inspect_stopped_passphrase">No passphrase was entered in time.</string>
+  <string name="inspect_settings_heading">SSH settings</string>
+  <string name="inspect_source_default">Default</string>
+  <string name="inspect_source_configured">Set in Tasty</string>
+  <string name="inspect_source_os">System default</string>
+  <string name="inspect_backend_heading">Backend</string>
+  <string name="inspect_backend_chosen">Chosen</string>
+  <string name="inspect_backend_shown">Settings would choose</string>
+  <string name="inspect_backend_reason">Why</string>
+  <string name="inspect_reason_configured">ssh.backend names it</string>
+  <string name="inspect_resolver">Resolver</string>
+  <string name="inspect_resolver_builtin">Built-in diagnostics</string>
+  <string name="inspect_resolver_reference">For reference only</string>
+  <string name="inspect_files_heading">Files read</string>
+  <string name="inspect_file_read">Read</string>
+  <string name="inspect_file_missing">Missing</string>
+  <string name="inspect_file_refused">Refused</string>
+  <string name="inspect_file_refused_line">Line %1$d: %2$s</string>
+  <string name="inspect_exec">Check a command</string>
+  <string name="inspect_exec_sub">For Match exec and command rules</string>
+  <string name="inspect_exec_hint">Command</string>
+  <string name="inspect_exec_ok">Check</string>
+  <string name="inspect_refused_keys_title">Not read: over 100 keys</string>
+  <string name="inspect_refused_keys_body">Tasty refuses a host that uses more than 100 keys before it reads any file.</string>
+  <string name="inspect_unknown_title">This host is not registered</string>
   <string name="inspect_failed_title">Settings check failed</string>
 
   <!-- Two texts, one under the other -->
