@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -368,6 +369,36 @@ class RemoteConfigDeviceTest {
     }
 
     @Test
+    fun aKeyMadeFromTheHostPageCanBeAddedOnceBackOnIt() {
+        keepFiles()
+        // The host page leads to Keys only while no key is stored at all.
+        assumeTrue("keys are stored on the device", net.keys.names().isEmpty())
+        val folder = net.sshFolder
+        folder.addHost(folder.readConfig().text, SshHostBlock(KEYS_HOST, "box.example", "me", 22u))
+        net.profiles.add(KEYS_HOST)
+        LanguageDevice.launch()
+        openRemote()
+        waitForText(KEYS_HOST)
+        rule.onNodeWithText(KEYS_HOST).performClick()
+        waitForText(text(R.string.host_add_key_no_stored))
+        rule.onNodeWithText(text(R.string.host_add_key_no_stored)).performScrollTo().performClick()
+        waitForText(text(R.string.keys_title))
+        rule.waitUntil(WAIT_MS) { gone(text(R.string.keys_loading)) }
+        openCreate()
+        type(KEY)
+        rule.onNodeWithText(text(R.string.create_key_ok)).performClick()
+        waitForText(text(R.string.key_created_band, KEY), CONNECT_MS)
+        rule.onNodeWithContentDescription(text(R.string.page_back)).performClick()
+        // Back on the host page, which read the stored keys again: Add key offers the new key.
+        waitForText(text(R.string.host_add_key))
+        rule.waitUntil(WAIT_MS) { gone(text(R.string.host_add_key_no_stored)) }
+        rule.onNodeWithText(text(R.string.host_add_key)).performScrollTo().performClick()
+        waitForText(text(R.string.host_add_key_popup_title))
+        waitForText(KEY)
+        shot("config-host-key-made-in-keys")
+    }
+
+    @Test
     fun reloadAfterAConflictAsksBeforeTheEditsAreDropped() {
         keepFiles()
         val read = net.sshFolder.readConfig()
@@ -520,6 +551,7 @@ class RemoteConfigDeviceTest {
         const val PASSWORD_HOST = "tasty-cfg-password"
         const val KI_HOST = "tasty-cfg-ki"
         const val KEY = "tasty-cfg-key"
+        const val KEYS_HOST = "tasty-cfg-keys"
         const val BLOCK_A = "tasty-cfg-a"
         const val BLOCK_B = "tasty-cfg-b"
         const val DIFFERS_HOST = "tasty-cfg-differs"
