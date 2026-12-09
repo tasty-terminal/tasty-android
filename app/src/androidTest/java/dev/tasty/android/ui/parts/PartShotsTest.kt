@@ -227,6 +227,75 @@ class PartShotsTest {
     }
 
     @Test
+    fun viewSwitchAndDiffLines() {
+        stage()
+        val views =
+            listOf(
+                SwitchView("status", "Status"),
+                SwitchView("log", "Log"),
+                SwitchView("worktrees", "Worktrees"),
+            )
+        shot("view-switch") {
+            Column {
+                ViewSwitch(views, "status", onSelect = {})
+                ViewSwitch(
+                    views.map { if (it.key == "log") it else it.copy(enabled = false) },
+                    "log",
+                    onSelect = {},
+                    reasons =
+                        listOf(
+                            "Status is off: this repository has no working tree",
+                            "Worktrees is off: this Git can't list worktrees",
+                        ),
+                )
+            }
+        }
+        shot("view-switch-pressed", act = { pressText("Log") }) {
+            ViewSwitch(views, "status", onSelect = {})
+        }
+        releaseText("Log")
+        val rows =
+            listOf(
+                DiffRow(DiffRowKind.Hunk, "@@ -88,5 +88,7 @@ impl SftpReader {"),
+                DiffRow(
+                    DiffRowKind.Context,
+                    "    pub fn read_dir(&mut self, path: &str) -> Result<Vec<Entry>> {",
+                    88,
+                    88,
+                ),
+                DiffRow(DiffRowKind.Removed, "        let entries = handle.read_all()?;", 90, null),
+                DiffRow(DiffRowKind.Added, "        let mut entries = handle.read_all()?;", null, 90),
+                DiffRow(
+                    DiffRowKind.Added,
+                    "        entries.sort_by(|a, b| b.is_dir().cmp(&a.is_dir()).then_with(|| a.name.cmp(&b.name)));",
+                    null,
+                    91,
+                ),
+                DiffRow(DiffRowKind.Context, "", 91, 92),
+                DiffRow(DiffRowKind.Hunk, "@@ -9998,2 +9999,2 @@"),
+                DiffRow(DiffRowKind.Context, "Host backup", 9998, 9999),
+                DiffRow(DiffRowKind.Added, "    User backup", null, 10000),
+            )
+        shot("diff-lines") {
+            Column {
+                val digits = diffDigits(rows)
+                rows.forEach { DiffLineRow(it, digits) }
+            }
+        }
+        shot("list-row-path-with-marks") {
+            ListRow(
+                "/home/dev/work/tasty-old-ui",
+                nameKind = LineKind.Path,
+                nameEnd = {
+                    Mark("Locked", tone = MarkTone.Warning, glyph = false)
+                    Mark("Missing", tone = MarkTone.Warning)
+                },
+                detail = "feature/old-ui · Lock reason: on a USB drive",
+            )
+        }
+    }
+
+    @Test
     fun aLongListShowsTheLane() {
         stage()
         shot("list-scrolling", height = 300.dp) {

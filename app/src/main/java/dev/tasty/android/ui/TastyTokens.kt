@@ -42,6 +42,9 @@ object TastyTokens {
     val textMuted = Color(0xFFA6ADC8)
     val textDisabled = Color(0xFF7F849C)
     val accentPrimary = Color(0xFF89B4FA)
+
+    /** `accent-primary-raised`: in Mocha the same as accent-primary. */
+    val accentPrimaryRaised = Color(0xFF89B4FA)
     val inputBg = Color(0xFF313244)
     val inputFg = Color(0xFFCDD6F4)
     val inputBorder = Color(0xFF6C7086)
@@ -72,6 +75,15 @@ object TastyTokens {
     val accentWarningGlyph = Color(0xFFF9E2AF)
     val accentWarningRaised = Color(0xFFF9E2AF)
     val progressFillBg = Color(0xFF89B4FA)
+
+    /** `git-diff-hunk-bg`: tint-info-bg, accent-info at the tint fill alpha (0.12). */
+    val gitDiffHunkBg = Color(0x1F89DCEB)
+
+    /** `git-diff-add-bg`: tint-success-bg, accent-success at the tint fill alpha (0.12). */
+    val gitDiffAddBg = Color(0x1FA6E3A1)
+
+    /** `git-diff-del-bg`: tint-danger-bg, accent-danger at the tint fill alpha (0.12). */
+    val gitDiffDelBg = Color(0x1FF38BA8)
 
     // Shape and type.
     val borderWidth = 1.dp
