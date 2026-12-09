@@ -12,8 +12,10 @@
 //! The limits are judged on the size the image names, not on the scaled one.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 use std::io::Cursor;
+use std::ops::Range;
 use std::panic;
 use std::sync::Arc;
 
@@ -154,7 +156,7 @@ pub fn image_decode(
     format: AppImageFormat,
     limits: ImageLimits,
 ) -> Result<Arc<DecodedImage>, ImageDecodeError> {
-    decode(&bytes, format, limits).map(Arc::new)
+    decode(bytes, format, limits).map(Arc::new)
 }
 
 /// The size of an image of `width` × `height` scaled down, keeping its shape, to at most
@@ -179,15 +181,22 @@ pub fn output_size(width: u32, height: u32, max_pixels: u64) -> (u32, u32) {
     (out_width, out_height)
 }
 
-/// Decodes `bytes` within `limits` ([`decode_checked`]). A decoder that panics on bytes it does
-/// not expect (an index past its components, an assertion) gives unreadable bytes: the decoders
-/// and their buffers are dropped as the panic unwinds, and nothing of them is used again.
+/// Decodes `bytes` within `limits` ([`decode_checked`]), after its JPEG chunks are mended in
+/// place ([`mend_jpeg_chunks`]): every reader after that, the ones that judge the image and the
+/// one that decodes it, reads the mended bytes. A decoder that panics on bytes it does not expect
+/// (an index past its components, an assertion) gives unreadable bytes: the decoders and their
+/// buffers are dropped as the panic unwinds, and nothing of them is used again. A panic while
+/// mending gives unreadable bytes too, with the same checks before it as any other: the reader
+/// that counts the memory would read the same headers. Nothing is changed before such a panic:
+/// the changes are made after all of them are found.
 fn decode(
-    bytes: &[u8],
+    mut bytes: Vec<u8>,
     format: AppImageFormat,
     limits: ImageLimits,
 ) -> Result<DecodedImage, ImageDecodeError> {
-    unwound(|| decode_checked(bytes, format, limits))
+    let mending = panic::AssertUnwindSafe(|| mend_jpeg_chunks(&mut bytes, limits.max_bytes));
+    let readable = panic::catch_unwind(mending).is_ok_and(|mending| mending.readable);
+    unwound(move || decode_checked(&bytes, readable, format, limits))
 }
 
 /// What `work` gives, or unreadable bytes when it panics.
@@ -197,8 +206,11 @@ fn unwound<T>(
     panic::catch_unwind(work).unwrap_or(Err(ImageDecodeError::Unreadable))
 }
 
+/// Decodes `bytes` within `limits`; when not `readable` ([`mend_jpeg_chunks`]), the bytes are
+/// unreadable once the image's size is within the limits, in place of its memory count.
 fn decode_checked(
     bytes: &[u8],
+    readable: bool,
     format: AppImageFormat,
     limits: ImageLimits,
 ) -> Result<DecodedImage, ImageDecodeError> {
@@ -229,7 +241,16 @@ fn decode_checked(
     }
     let (out_width, out_height) = output_size(width, height, limits.max_output_pixels);
     let scaled = (out_width, out_height) != (width, height);
-    let needed = needed_bytes(&decoder, bytes, &limits).ok_or(ImageDecodeError::Unreadable)?;
+    // Bytes the mending refuses are not counted: a chunk refused for a change not made is not
+    // read as the decode should read it. So they are unreadable even where the whole count would
+    // have been past the memory limit; the checks before the count (the side, the pixels, and a
+    // stream alone past the limit before the refused chunk) still come first.
+    let needed = if readable {
+        needed_bytes(&decoder, bytes, &limits)
+    } else {
+        None
+    };
+    let needed = needed.ok_or(ImageDecodeError::Unreadable)?;
     if needed > limits.max_bytes {
         return Err(too_large(ImageExcess::Memory));
     }
@@ -397,7 +418,8 @@ struct TiffLayout {
 /// each chunk are read here first, by the same decoder from the same bytes ([`jpeg_stream`],
 /// [`jpeg_header`]), and held to the chunk's size and samples ([`jpeg_chunk_bytes`]). This
 /// depends on the order of the work inside tiff and on the buffers zune-jpeg makes, to be looked
-/// at again when either changes.
+/// at again when either changes. The bytes are the ones the decode reads: they are mended before
+/// ([`mend_jpeg_chunks`]), and nothing is changed here.
 ///
 /// The decoder copies a stream's metadata while it reads the headers. So a stream that with the
 /// file is alone past `max_bytes` is counted as that much and its headers are not read: the count
@@ -519,13 +541,416 @@ fn tiff_chunks(tiff: &mut TiffReader<Cursor<&[u8]>>) -> Option<TiffChunks> {
     })
 }
 
-/// The bytes of one chunk, as the reader reads them: from `offset`, `length` bytes or to the end.
-fn chunk_bytes(bytes: &[u8], offset: u64, length: u64) -> Option<&[u8]> {
+/// Where one chunk is in a file of `len` bytes, as the reader reads it: from `offset`, `length`
+/// bytes or to the end.
+fn chunk_range(len: usize, offset: u64, length: u64) -> Option<Range<usize>> {
     let start = usize::try_from(offset).ok()?;
     let end = usize::try_from(offset.saturating_add(length))
         .unwrap_or(usize::MAX)
-        .min(bytes.len());
-    bytes.get(start..end)
+        .min(len);
+    (start <= end).then_some(start..end)
+}
+
+/// The bytes of one chunk ([`chunk_range`]).
+fn chunk_bytes(bytes: &[u8], offset: u64, length: u64) -> Option<&[u8]> {
+    bytes.get(chunk_range(bytes.len(), offset, length)?)
+}
+
+/// Mends, in place and before any reader is made of them, the JPEG chunks of the first image of
+/// `bytes` that the TIFF reader would not decode correctly as they are. The lengths stay, so the
+/// offsets of the file do; the app's own copy of the file is the only one changed. Each range of
+/// bytes the chunks name is gone through once, in the order the reader first reads it, however
+/// many chunks name it:
+///
+/// 1. A stream that with the file is alone past `max_bytes` ends the mending: its headers are not
+///    read, here or in the count ([`tiff_layout`]), which is then past the limit.
+/// 2. Adobe transform 0. A chunk of three components whose Adobe segment names transform 0 is
+///    read as CMYK by the decoder's headers, unless its components are named `R`, `G`, `B`
+///    (`headers.rs` 498–502, `decoder.rs` 508–516). The reader asks for the output in the colour
+///    space the headers gave (tiff 0.11.3 `decoder/image.rs` 594–599), the decode then takes the
+///    three components as RGB (`misc.rs` 209–211), and no RGB to CMYK mapping exists (`worker.rs`
+///    125–130): a baseline chunk is not decoded, and a progressive one gives no colour. In such a
+///    chunk, and in no other, the transform of each Adobe segment naming 0 is set to 1
+///    ([`next_adobe_cmyk`]): the headers then give YCbCr, input and output are the same, and the
+///    three components are copied as they are (`worker.rs` 36–40), as they are for components
+///    named `R`, `G`, `B`. They are the RGB samples the TIFF names. A chunk whose headers still
+///    give CMYK afterwards (the segment is in the JPEG tables) is left to fail in the decode, as
+///    before.
+///
+/// The segments are found by their bytes, not by walking the markers: every place the decoder
+/// can read as such a segment is found, and a place that only looks like one (inside another
+/// segment's body) is changed with them.
+///
+/// The JPEG tables, which the reader puts before every chunk, are gone through once; for each
+/// range only its own bytes are, with the few bytes across the tables and the range. A stream is
+/// put together only to read its headers, for a range that holds an Adobe segment naming
+/// transform 0 and whose stream can hold a frame of three components ([`three_framed`]).
+///
+/// Nothing is changed until every range is gone through. The changes are then made only when each
+/// is in the range of its own chunks alone ([`changes_are_own`]): not in the bytes the reader
+/// reads for the directory (the header, the first directory and the values it points at, the JPEG
+/// tables among them) and not in the range of another chunk. Otherwise the bytes are refused and
+/// left as they are, since a change there would change what the reader reads beside the stream
+/// that was looked at. After the changes the chunks are read again from the mended bytes, and the
+/// bytes are refused unless they are the same.
+///
+/// The bytes gone through and put together are counted, and so are the changes; past
+/// [`mending_bytes`] for the file, or past [`MENDING_CHANGES`], the mending stops and the bytes are
+/// refused.
+fn mend_jpeg_chunks(bytes: &mut [u8], max_bytes: u64) -> Mending {
+    let most = Most {
+        read: mending_bytes(bytes.len()),
+        changes: MENDING_CHANGES,
+    };
+    mend_within(bytes, max_bytes, most)
+}
+
+/// What the mending of a file did ([`mend_jpeg_chunks`]).
+#[derive(Debug, PartialEq, Eq)]
+struct Mending {
+    /// Whether the bytes are judged as they are now; `false` makes them unreadable.
+    readable: bool,
+    /// The bytes gone through and put together.
+    read: u64,
+}
+
+/// The most the mending of a file does ([`mend_within`]).
+#[derive(Clone, Copy)]
+struct Most {
+    /// Bytes gone through and put together.
+    read: u64,
+    /// Changes kept to be made.
+    changes: usize,
+}
+
+/// The most bytes the mending of a file of `len` bytes goes through and puts together: four times
+/// the file and 256 MiB.
+///
+/// The JPEG tables are gone through once, and each range of the file once for its searches:
+/// when the chunks do not overlap, the tables and the ranges are in the file apart, so that is the
+/// file at most. A stream, the tables with the range, is put together only to read its headers,
+/// for a range with an Adobe segment naming transform 0 and a place that can be a frame of three
+/// components, unless every such place in the range names its components `R`, `G`, `B`
+/// ([`frames_named_rgb`]): the ranges once more, and the tables once for each such range, which
+/// is within the rest while those tables are 256 MiB in all (65,536 tiles with tables of 4 KiB).
+/// The headers are so read only for ranges that are not decoded correctly unless they are mended,
+/// and for those whose frame may be in the tables. Past it are files whose chunks overlap in
+/// ranges of other lengths and files of more such ranges than that; the mending then stops. The
+/// time is that of going through that many bytes once.
+fn mending_bytes(len: usize) -> u64 {
+    (len as u64)
+        .saturating_mul(4)
+        .saturating_add(256 * 1024 * 1024)
+}
+
+/// The most changes the mending of a file keeps to make: 2^20, a list of 16 MiB (16 bytes each on
+/// a 64-bit device), and of 24 MiB while it last grows, beside the file.
+///
+/// A file has at most 524,288 chunks (the offsets the reader reads, 1 MiB of them at most, two
+/// bytes each at least; tiff 0.11.3 `decoder/mod.rs` 500–502), and within the limits of the
+/// pixels at most 156,250 tiles of 16 × 16 pixels in each plane, 468,750 in three. A file whose
+/// chunks each hold an Adobe segment or two is within it. Past it the mending stops before the
+/// list grows.
+const MENDING_CHANGES: usize = 1 << 20;
+
+/// [`mend_jpeg_chunks`], within `most`.
+fn mend_within(bytes: &mut [u8], max_bytes: u64, most: Most) -> Mending {
+    let mut read = 0u64;
+    let refused = |read| Mending {
+        readable: false,
+        read,
+    };
+    let Some(chunks) = jpeg_chunks(bytes) else {
+        return Mending {
+            readable: true,
+            read,
+        };
+    };
+    // With tables the reader drops the last two bytes of the tables and the first two of each
+    // chunk ([`jpeg_stream`]); a stream is then the tables before what is left of the chunk.
+    let tables = match chunks.jpeg_tables.as_deref() {
+        Some(tables) => match tables.len().checked_sub(2) {
+            Some(end) => Some(&tables[..end]),
+            // No stream is made of such tables.
+            None => {
+                return Mending {
+                    readable: true,
+                    read,
+                };
+            }
+        },
+        None => None,
+    };
+    let dropped = if tables.is_some() { 2 } else { 0 };
+    let before = tables.unwrap_or_default();
+    // What the tables hold, gone through once.
+    read = read.saturating_add(before.len() as u64);
+    let tables_three = before.windows(THREE_FRAMED).any(three_framed);
+    // The ranges, each once, in the order the reader first reads them, to the first chunk the
+    // reader does not read.
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut named: HashSet<(usize, usize)> = HashSet::new();
+    for (&offset, &length) in chunks.offsets.iter().zip(&chunks.lengths) {
+        let Some(range) = chunk_range(bytes.len(), offset, length) else {
+            break;
+        };
+        if named.insert((range.start, range.end)) {
+            ranges.push(range);
+        }
+    }
+    drop(named);
+    // The changes to make: where in the file, and the byte.
+    let mut changes: Vec<(usize, u8)> = Vec::new();
+    let change = |changes: &mut Vec<(usize, u8)>, at: usize, byte: u8| {
+        let room = changes.len() < most.changes;
+        if room {
+            changes.push((at, byte));
+        }
+        room
+    };
+    for range in &ranges {
+        let chunk = &bytes[range.clone()];
+        let Some(after) = chunk.get(dropped..) else {
+            break;
+        };
+        let stream_len = (before.len() + after.len()) as u64;
+        let held = stream_len.saturating_mul(1 + JPEG_METADATA_COPIES);
+        if (bytes.len() as u64).saturating_add(held) > max_bytes {
+            break;
+        }
+        read = read.saturating_add(chunk.len() as u64);
+        if read > most.read {
+            return refused(read);
+        }
+        // The headers are read only for a range that holds such a segment, in a stream that can
+        // hold a frame of three components whose names are not all `R`, `G`, `B`.
+        let three = || {
+            tables_three
+                || after.windows(THREE_FRAMED).any(three_framed)
+                || across(before, after, THREE_FRAMED, three_framed) > 0
+        };
+        let named = || !tables_three && frames_named_rgb(before, after);
+        if next_adobe_cmyk(chunk, dropped).is_some() && three() && !named() {
+            read = read.saturating_add(stream_len);
+            if read > most.read {
+                return refused(read);
+            }
+            let stream = [before, after].concat();
+            let cmyk = three_read_as_cmyk(&stream);
+            drop(stream);
+            let mut from = dropped;
+            while cmyk && let Some(at) = next_adobe_cmyk(chunk, from) {
+                if !change(&mut changes, range.start + at + ADOBE_TRANSFORM, 1) {
+                    return refused(read);
+                }
+                from = at + 1;
+            }
+        }
+    }
+    if changes.is_empty() {
+        return Mending {
+            readable: true,
+            read,
+        };
+    }
+    if !changes_are_own(bytes, ranges.iter(), &changes) {
+        return refused(read);
+    }
+    for &(at, byte) in &changes {
+        bytes[at] = byte;
+    }
+    let same = jpeg_chunks(bytes).is_some_and(|after| {
+        after.offsets == chunks.offsets
+            && after.lengths == chunks.lengths
+            && after.jpeg_tables == chunks.jpeg_tables
+    });
+    Mending {
+        readable: same,
+        read,
+    }
+}
+
+/// How many places of `size` bytes across the end of `before` and the start of `after`, put one
+/// after the other, `matches`: the places a stream of the two holds that neither holds alone.
+fn across(before: &[u8], after: &[u8], size: usize, matches: impl Fn(&[u8]) -> bool) -> u64 {
+    let reach = size - 1;
+    let end = &before[before.len().saturating_sub(reach)..];
+    let start = &after[..after.len().min(reach)];
+    let joined = [end, start].concat();
+    (0..end.len())
+        .filter(|&at| joined.get(at..at + size).is_some_and(&matches))
+        .count() as u64
+}
+
+/// The bytes of a frame header the decoder reads to its count of components (zune-jpeg 0.5.15
+/// `decoder.rs` 543–558, `headers.rs` 190–230): the marker, the length, the precision, the
+/// height, the width and the count.
+const THREE_FRAMED: usize = 10;
+
+/// Whether `bytes` can be read by the decoder as the start of a frame of three components: a
+/// marker it reads a frame from (`0xFFC0` to `0xFFC2`; `marker.rs` 64–66), and a count of 3. A
+/// marker is read only after `0xFF` (`decoder.rs` 455–462), so every frame the decoder reads is at
+/// such a place of its stream.
+fn three_framed(bytes: &[u8]) -> bool {
+    bytes[0] == 0xFF && matches!(bytes[1], 0xC0..=0xC2) && bytes[9] == 3
+}
+
+/// The bytes of a frame header of three components to the name of the third: after the count,
+/// three bytes for each component, its name first (zune-jpeg 0.5.15 `headers.rs` 267–272,
+/// `components.rs` 85, 166).
+const RGB_FRAMED: usize = THREE_FRAMED + 7;
+
+/// Whether every place of a stream of `before` then `after` that can be a frame of three
+/// components ([`three_framed`]) and starts after `before`'s last [`THREE_FRAMED`] − 1 bytes (in
+/// `after`, or across the two) names its components `R`, `G`, `B`. The decoder then reads them
+/// as RGB whatever an Adobe segment names (`decoder.rs` 506–516), so such a stream is decoded as
+/// it is, and its headers need not be read. A place whose names the stream does not hold whole
+/// is taken as not so named.
+fn frames_named_rgb(before: &[u8], after: &[u8]) -> bool {
+    let named = |bytes: &[u8], at: usize| {
+        let frame = &bytes[at..];
+        !three_framed(&frame[..THREE_FRAMED])
+            || (frame.len() >= RGB_FRAMED
+                && frame[10] == b'R'
+                && frame[13] == b'G'
+                && frame[16] == b'B')
+    };
+    let end = &before[before.len().saturating_sub(THREE_FRAMED - 1)..];
+    let start = &after[..after.len().min(RGB_FRAMED - 1)];
+    let joined = [end, start].concat();
+    let mut across = (0..end.len()).filter(|&at| at + THREE_FRAMED <= joined.len());
+    let mut within = (0..after.len()).filter(|&at| at + THREE_FRAMED <= after.len());
+    across.all(|at| named(&joined, at)) && within.all(|at| named(after, at))
+}
+
+/// Whether each of `changes` is in one of `ranges` alone and in none of the bytes the TIFF reader
+/// reads for the directory ([`directory_ranges`]).
+fn changes_are_own<'a>(
+    bytes: &[u8],
+    ranges: impl Iterator<Item = &'a Range<usize>>,
+    changes: &[(usize, u8)],
+) -> bool {
+    let Some(kept) = directory_ranges(bytes) else {
+        return false;
+    };
+    let (mut starts, mut ends): (Vec<usize>, Vec<usize>) =
+        ranges.map(|range| (range.start, range.end)).unzip();
+    starts.sort_unstable();
+    ends.sort_unstable();
+    // The ranges a place is in: those that start at or before it, less those that end at or
+    // before it.
+    let ranges_at = |at: usize| {
+        starts.partition_point(|&start| start <= at) - ends.partition_point(|&end| end <= at)
+    };
+    // `kept` is sorted and its ranges do not overlap.
+    let is_kept = |at: usize| {
+        let after = kept.partition_point(|range| range.start <= at);
+        after > 0 && kept[after - 1].contains(&at)
+    };
+    changes
+        .iter()
+        .all(|&(at, _)| ranges_at(at) == 1 && !is_kept(at))
+}
+
+/// The bytes the TIFF reader (tiff 0.11.3 `decoder/mod.rs` 786–845, 1684–1748) reads for the
+/// first directory of `bytes`: the header, the directory with its count and the offset of the next,
+/// and the value of each entry of a type it knows that is not held in the entry itself, as far as
+/// the file goes; sorted, and those that overlap put together. `None` when the header or the
+/// directory is not in the file.
+fn directory_ranges(bytes: &[u8]) -> Option<Vec<Range<usize>>> {
+    let little = match bytes.get(..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let read = |at: usize, size: usize| -> Option<u64> {
+        let field = bytes.get(at..at.checked_add(size)?)?;
+        let add = |value: u64, byte: &u8| (value << 8) | u64::from(*byte);
+        Some(if little {
+            field.iter().rev().fold(0, add)
+        } else {
+            field.iter().fold(0, add)
+        })
+    };
+    // The size of an offset, of a count of entries, and of an entry.
+    let (big, offset, count, entry) = match read(2, 2)? {
+        42 => (false, 4, 2, 12),
+        43 => (true, 8, 8, 20),
+        _ => return None,
+    };
+    let header = if big { 16 } else { 8 };
+    let at = usize::try_from(read(header - offset, offset)?).ok()?;
+    let entries = usize::try_from(read(at, count)?).ok()?;
+    let first = at.checked_add(count)?;
+    let end = entries
+        .checked_mul(entry)
+        .and_then(|size| first.checked_add(size))
+        .and_then(|end| end.checked_add(offset))?;
+    let mut out = vec![0..header, at..end.min(bytes.len())];
+    for index in 0..entries {
+        let place = first + index * entry;
+        let size: u64 = match read(place + 2, 2)? {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 | 13 => 4,
+            5 | 10 | 12 | 16 | 17 | 18 => 8,
+            // An entry of a type the reader does not know is skipped (`decoder/mod.rs` 1689–1696).
+            _ => continue,
+        };
+        let values = read(place + 4, offset)?.saturating_mul(size);
+        if values > offset as u64 {
+            let from = read(place + 4 + offset, offset)?;
+            let to = from.saturating_add(values).min(bytes.len() as u64);
+            if from < to {
+                out.push(from as usize..to as usize);
+            }
+        }
+    }
+    out.sort_unstable_by_key(|range| range.start);
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(out.len());
+    for range in out {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    Some(merged)
+}
+
+/// The chunks of the first image of `bytes` when they are JPEG streams ([`tiff_chunks`]).
+fn jpeg_chunks(bytes: &[u8]) -> Option<TiffChunks> {
+    let mut tiff = TiffReader::new(Cursor::new(bytes)).ok()?;
+    tiff_chunks(&mut tiff).filter(|chunks| chunks.jpeg)
+}
+
+/// Where the colour transform of an Adobe segment is, from the segment's marker: after the
+/// marker, the length, `Adobe` and six bytes of version and flags (zune-jpeg 0.5.15 `headers.rs`
+/// 485–496).
+const ADOBE_TRANSFORM: usize = 15;
+
+/// The first place at or after `from` in `chunk` whose bytes are an Adobe segment naming
+/// transform 0, as the decoder reads one (zune-jpeg 0.5.15 `headers.rs` 475–502): the marker, a
+/// length of at least 14, `Adobe`, and a transform of 0.
+fn next_adobe_cmyk(chunk: &[u8], from: usize) -> Option<usize> {
+    let found = chunk
+        .get(from..)?
+        .windows(ADOBE_TRANSFORM + 1)
+        .position(|bytes| {
+            bytes[..2] == [0xFF, 0xEE]
+                && u16::from_be_bytes([bytes[2], bytes[3]]) >= 14
+                && bytes[4..9] == *b"Adobe"
+                && bytes[ADOBE_TRANSFORM] == 0
+        })?;
+    Some(from + found)
+}
+
+/// Whether the decoder's headers give CMYK for a `stream` whose frame has three components: the
+/// stream the TIFF reader does not decode ([`mend_jpeg_chunks`]).
+fn three_read_as_cmyk(stream: &[u8]) -> bool {
+    let mut decoder = JpegDecoder::new(ZCursor::new(stream));
+    decoder.decode_headers().is_ok()
+        && decoder.input_colorspace() == Some(ColorSpace::CMYK)
+        && decoder.info().is_some_and(|info| info.components == 3)
 }
 
 /// The JPEG stream the reader has decoded for `chunk` (tiff 0.11.3 `decoder/image.rs` 572–586):
@@ -936,12 +1361,29 @@ mod tests {
         out
     }
 
-    /// What `needed_bytes` counts for `bytes` within [`LIMITS`].
+    /// The decode of a copy of `bytes`, as [`image_decode`] has it made of the bytes it is given.
+    fn decode(
+        bytes: &[u8],
+        format: AppImageFormat,
+        limits: ImageLimits,
+    ) -> Result<DecodedImage, ImageDecodeError> {
+        super::decode(bytes.to_vec(), format, limits)
+    }
+
+    /// `bytes` as the decode reads them: mended within [`LIMITS`].
+    fn mended(bytes: &[u8]) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        mend_jpeg_chunks(&mut bytes, LIMITS.max_bytes);
+        bytes
+    }
+
+    /// What `needed_bytes` counts for `bytes`, mended as the decode has them, within [`LIMITS`].
     fn needed(bytes: &[u8]) -> u64 {
-        let decoder = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Tiff)
+        let bytes = mended(bytes);
+        let decoder = ImageReader::with_format(Cursor::new(bytes.as_slice()), ImageFormat::Tiff)
             .into_decoder()
             .unwrap();
-        needed_bytes(&decoder, bytes, &LIMITS).unwrap()
+        needed_bytes(&decoder, &bytes, &LIMITS).unwrap()
     }
 
     /// The grey sample of `image` at (`x`, `y`), from its ARGB rows.
@@ -1262,7 +1704,8 @@ mod tests {
         let read = jpeg_header(&three).unwrap();
         assert_eq!((read.components, read.output), (3, 16 * 16 * 3));
         // An Adobe segment names four colours; the frame of three components that follows keeps
-        // them for the output the reader asks for.
+        // them for the output the reader asks for. That is the stream before it is mended
+        // ([`mend_jpeg_chunks`]); the decode reads the mended one.
         let read = jpeg_header(&jpeg_marked(&three, &adobe(0))).unwrap();
         assert_eq!((read.components, read.output), (3, 16 * 16 * 4));
         // A frame of one component after an Adobe segment is grey whatever the segment names.
@@ -1589,6 +2032,601 @@ mod tests {
             ..LIMITS
         };
         assert!(decode(&bytes, AppImageFormat::Tiff, exact).is_ok());
+    }
+
+    /// A 16 × 16 baseline JPEG of three components named 1, 2, 3, none subsampled, in one scan:
+    /// sample (x, y) about 8 x + 4 y + 20, 220 − 8 x − 4 y and 40 + 10 y (352 bytes; made by
+    /// Pillow 10.2 from those samples as a YCbCr image, quality 92, optimized tables).
+    const RGB_JPEG: &str = concat!(
+        "ffd8ffe000104a46494600010100000100010000ffdb004300030202020202030202020303030304",
+        "060404040404080606050609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c",
+        "12131210130f101010ffdb00430103030304030408040408100b090b101010101010101010101010",
+        "1010101010101010101010101010101010101010101010101010101010101010101010101010ffc0",
+        "0011080010001003011100021101031101ffc4001500010100000000000000000000000000000807",
+        "ffc4001a100000070000000000000000000000000000060723334151ffc400160101010100000000",
+        "000000000000000000080007ffc4001a110001050100000000000000000000000000050616213262",
+        "ffda000c03010002110311003f0027a6c5b89bca08578ac6ac3940b91569b16e26f28155e2b1ab28",
+        "1724a5362dc4de50d55e2b1ab1ab02e455a6c5b89bca05478ac6aca05c9fffd9",
+    );
+
+    /// The same samples with the second and third components at half the size each way (332
+    /// bytes).
+    const RGB_SUBSAMPLED_JPEG: &str = concat!(
+        "ffd8ffe000104a46494600010100000100010000ffdb004300030202020202030202020303030304",
+        "060404040404080606050609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c",
+        "12131210130f101010ffdb00430103030304030408040408100b090b101010101010101010101010",
+        "1010101010101010101010101010101010101010101010101010101010101010101010101010ffc0",
+        "0011080010001003012200021101031101ffc4001500010100000000000000000000000000000807",
+        "ffc4001a100000070000000000000000000000000000060723334151ffc400150101010000000000",
+        "0000000000000000000306ffc4001c11000103050000000000000000000000000006071722335163",
+        "a1ffda000c03010002110311003f0027a6c5b89bca0ab4d8b7137942529b16e26f282ad362dc4de5",
+        "057856372ac93902eae1ffd9",
+    );
+
+    /// The same samples as a progressive JPEG of ten scans, none subsampled (578 bytes).
+    const RGB_PROGRESSIVE_JPEG: &str = concat!(
+        "ffd8ffe000104a46494600010100000100010000ffdb004300030202020202030202020303030304",
+        "060404040404080606050609080a0a090809090a0c0f0c0a0b0e0b09090d110d0e0f101011100a0c",
+        "12131210130f101010ffdb00430103030304030408040408100b090b101010101010101010101010",
+        "1010101010101010101010101010101010101010101010101010101010101010101010101010ffc2",
+        "0011080010001003011100021101031101ffc4001500010100000000000000000000000000000706",
+        "ffc400160101010100000000000000000000000000070006ffda000c030100021003100000012742",
+        "38552aa5356d6ac537ffc400161000030000000000000000000000000000000405ffda0008010100",
+        "0105029ab135626ac4d58fffc400161100030000000000000000000000000000001561ffda000801",
+        "0301013f01430430430430ffc40017110003010000000000000000000000000000040531ffda0008",
+        "010201013f01b0e6961cd2c39a58734fffc400161000030000000000000000000000000000000121",
+        "ffda0008010100063f0250505050ffc40014100100000000000000000000000000000020ffda0008",
+        "010100013f2100001fffda000c030100020003000000107e2fffc400141101000000000000000000",
+        "00000000000020ffda0008010301013f10155fffc400151101010000000000000000000000000000",
+        "0051ffda0008010201013f10b162c58fffc4001610000300000000000000000000000000000041a1",
+        "ffda0008010100013f10948948948948ffd9",
+    );
+
+    /// A 16 × 16 RGB TIFF of one strip holding `jpeg`, a JPEG of three components, with `tables`
+    /// as its JPEG tables.
+    fn tiff_rgb_jpeg(jpeg: &[u8], tables: Option<&[u8]>) -> Vec<u8> {
+        let mut entries = vec![
+            (256, 4, vec![16]),
+            (257, 4, vec![16]),
+            (258, 3, vec![8, 8, 8]),
+            (259, 3, vec![7]),
+            (262, 3, vec![2]),
+            (273, 4, vec![0]),
+            (277, 3, vec![3]),
+            (278, 4, vec![16]),
+            (279, 4, vec![jpeg.len() as u32]),
+        ];
+        if let Some(tables) = tables {
+            entries.push((347, 7, tables.iter().map(|&byte| u32::from(byte)).collect()));
+        }
+        tiff_file(&entries, jpeg)
+    }
+
+    /// `jpeg`, of three components named 1, 2, 3, with them named `R`, `G`, `B` in its frame and
+    /// in each scan.
+    fn jpeg_named_rgb(jpeg: &[u8]) -> Vec<u8> {
+        let mut out = jpeg.to_vec();
+        let mut name = |at: usize| out[at] = b"RGB"[usize::from(jpeg[at]) - 1];
+        for at in 0..jpeg.len() - 1 {
+            match (jpeg[at], jpeg[at + 1]) {
+                (0xFF, 0xC0 | 0xC2) => (0..3).for_each(|k| name(at + 10 + 3 * k)),
+                (0xFF, 0xDA) => (0..usize::from(jpeg[at + 4])).for_each(|k| name(at + 5 + 2 * k)),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// `jpeg` with `segment` put before the header of its scan `scan` (the first is 0).
+    fn jpeg_marked_before_scan(jpeg: &[u8], scan: usize, segment: &[u8]) -> Vec<u8> {
+        let at = (0..jpeg.len() - 1)
+            .filter(|&at| jpeg[at..at + 2] == [0xFF, 0xDA])
+            .nth(scan)
+            .unwrap();
+        [&jpeg[..at], segment, &jpeg[at..]].concat()
+    }
+
+    /// The grey baseline JPEG with its frame naming `count` components of the size of the first;
+    /// its scan still holds one, so only its headers are read.
+    fn jpeg_framed(count: u8) -> Vec<u8> {
+        let baseline = hex(BASELINE_JPEG);
+        let sof = baseline
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xC0])
+            .unwrap();
+        let mut out = baseline[..sof + 9].to_vec();
+        out[sof + 3] = 8 + 3 * count;
+        out.push(count);
+        for id in 1..=count {
+            out.extend_from_slice(&[id, 0x11, 0]);
+        }
+        out.extend_from_slice(&baseline[sof + 13..]);
+        out
+    }
+
+    /// All the rows of the decode of `bytes`, a 16 × 16 TIFF, within [`LIMITS`].
+    fn rows(bytes: &[u8]) -> Vec<u8> {
+        let image = decode(bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+        assert_eq!((image.width(), image.height()), (16, 16));
+        image.argb_rows(0, 16)
+    }
+
+    /// The places where `a` and `b`, of one length, differ.
+    fn differing(a: &[u8], b: &[u8]) -> Vec<usize> {
+        assert_eq!(a.len(), b.len());
+        (0..a.len()).filter(|&at| a[at] != b[at]).collect()
+    }
+
+    #[test]
+    fn three_components_after_an_adobe_segment_naming_no_transform_are_decoded_as_rgb() {
+        let samples = [
+            ("one scan", RGB_JPEG),
+            ("subsampled", RGB_SUBSAMPLED_JPEG),
+            ("progressive", RGB_PROGRESSIVE_JPEG),
+        ];
+        for (name, jpeg) in samples {
+            let jpeg = hex(jpeg);
+            // The components named R, G, B are copied as they are; so are the ones of a stream
+            // without an Adobe segment.
+            let named = jpeg_named_rgb(&jpeg);
+            let expected = rows(&tiff_rgb_jpeg(&named, None));
+            assert_eq!(rows(&tiff_rgb_jpeg(&jpeg, None)), expected, "{name}");
+            let both = |first: u8, second: u8| [adobe(first), adobe(second)].concat();
+            let cases = [
+                ("before the frame", jpeg_marked(&jpeg, &adobe(0))),
+                ("after the frame", jpeg_marked_after_frame(&jpeg, &adobe(0))),
+                ("1 then 0", jpeg_marked(&jpeg, &both(1, 0))),
+                ("0 then 1", jpeg_marked(&jpeg, &both(0, 1))),
+                ("0 twice", jpeg_marked(&jpeg, &both(0, 0))),
+                ("named R, G, B", jpeg_marked(&named, &adobe(0))),
+            ];
+            for (case, chunk) in cases {
+                let bytes = tiff_rgb_jpeg(&chunk, None);
+                assert_eq!(rows(&bytes), expected, "{name}, {case}");
+            }
+        }
+        // The samples themselves (lossy): red, green, blue as the three components.
+        let image = image_decode(
+            tiff_rgb_jpeg(&jpeg_marked(&hex(RGB_JPEG), &adobe(0)), None),
+            AppImageFormat::Tiff,
+            LIMITS,
+        )
+        .unwrap();
+        for (x, y, rgb) in [(0u32, 0u32, [20u8, 220, 40]), (15, 15, [200, 40, 190])] {
+            let row = image.argb_rows(y, 1);
+            let pixel = &row[x as usize * 4..x as usize * 4 + 4];
+            assert_eq!(pixel[0], 255);
+            for (sample, expected) in pixel[1..].iter().zip(rgb) {
+                assert!(sample.abs_diff(expected) <= 16, "({x}, {y}) {pixel:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_adobe_segment_between_the_scans_is_mended_with_the_one_before_them() {
+        let jpeg = hex(RGB_PROGRESSIVE_JPEG);
+        let expected = rows(&tiff_rgb_jpeg(&jpeg_named_rgb(&jpeg), None));
+        let marked = jpeg_marked(&jpeg, &adobe(0));
+        for scan in [1, 5, 9] {
+            let chunk = jpeg_marked_before_scan(&marked, scan, &adobe(0));
+            // Every row, to the last one, is the one of the stream without the segments.
+            assert_eq!(rows(&tiff_rgb_jpeg(&chunk, None)), expected, "{scan}");
+        }
+    }
+
+    #[test]
+    fn only_the_transform_of_a_chunk_read_as_cmyk_with_three_components_is_changed() {
+        let jpeg = hex(RGB_JPEG);
+        let data_at = tiff_rgb_jpeg(&jpeg, None).len() - jpeg.len();
+        // The segment is after the two bytes of the start of image.
+        let transform = data_at + 2 + ADOBE_TRANSFORM;
+        let bytes = tiff_rgb_jpeg(&jpeg_marked(&jpeg, &adobe(0)), None);
+        assert_eq!(differing(&bytes, &mended(&bytes)), [transform]);
+        assert_eq!(mended(&bytes)[transform], 1);
+        let both = [adobe(0), adobe(0)].concat();
+        let bytes = tiff_rgb_jpeg(&jpeg_marked(&jpeg, &both), None);
+        assert_eq!(
+            differing(&bytes, &mended(&bytes)),
+            [transform, transform + 16]
+        );
+        // Not changed: no segment, a transform that is not 0, a later segment that names one,
+        // components named R, G, B, and a segment too short to be read.
+        let short = b"\xFF\xEE\x00\x0DAdobe\x00\x64\x00\x00\x00\x00\x00";
+        let kept = [
+            jpeg.clone(),
+            jpeg_marked(&jpeg, &adobe(1)),
+            jpeg_marked(&jpeg, &adobe(2)),
+            jpeg_marked(&jpeg, &[adobe(0), adobe(1)].concat()),
+            jpeg_marked(&jpeg_named_rgb(&jpeg), &adobe(0)),
+            jpeg_marked(&jpeg, short),
+        ];
+        for (index, chunk) in kept.iter().enumerate() {
+            let bytes = tiff_rgb_jpeg(chunk, None);
+            assert_eq!(mended(&bytes), bytes, "{index}");
+        }
+        // Not changed either: a frame of four components, which is CMYK, and of one, which is
+        // grey whatever the segment names. What the headers give stays.
+        let four = jpeg_marked(&jpeg_framed(4), &adobe(0));
+        let read = jpeg_header(&four).unwrap();
+        assert_eq!((read.components, read.output), (4, 16 * 16 * 4));
+        let one = jpeg_marked(&hex(BASELINE_JPEG), &adobe(0));
+        for chunk in [four, one] {
+            let bytes = tiff_jpeg((16, 16), None, 16, &[chunk], None);
+            assert_eq!(mended(&bytes), bytes);
+        }
+        // A file that is not a TIFF, and a TIFF of another codec, are not changed.
+        let other = tiff_rgb(4, 4);
+        assert_eq!(mended(&other), other);
+        assert_eq!(mended(&jpeg), jpeg);
+    }
+
+    #[test]
+    fn an_adobe_segment_in_the_jpeg_tables_is_not_mended() {
+        let jpeg = hex(RGB_JPEG);
+        let (tables, chunk) = jpeg_split(&jpeg);
+        let plain = tiff_rgb_jpeg(&chunk, Some(&tables));
+        assert_eq!(rows(&plain), rows(&tiff_rgb_jpeg(&jpeg, None)));
+        // In the chunk it is mended, also after the two bytes the reader drops.
+        let bytes = tiff_rgb_jpeg(&jpeg_marked(&chunk, &adobe(0)), Some(&tables));
+        assert_eq!(differing(&bytes, &mended(&bytes)).len(), 1);
+        assert_eq!(rows(&bytes), rows(&plain));
+        // In the tables the headers give CMYK whatever the chunk holds: not decoded, as before.
+        let bytes = tiff_rgb_jpeg(&chunk, Some(&jpeg_marked(&tables, &adobe(0))));
+        assert_eq!(mended(&bytes), bytes);
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
+    }
+
+    #[test]
+    fn a_mended_chunk_is_counted_with_the_output_it_is_decoded_to() {
+        let jpeg = hex(RGB_JPEG);
+        let plain = tiff_rgb_jpeg(&jpeg, None);
+        let marked = tiff_rgb_jpeg(&jpeg_marked(&jpeg, &adobe(0)), None);
+        // Three bytes for each pixel of the chunk's output, as without the segment: the
+        // segment's 16 bytes in the file, in the reader's copy, and six times for the decoder.
+        let expected = needed(&plain) + (2 + JPEG_METADATA_COPIES) * 16;
+        assert_eq!(needed(&marked), expected);
+        let within = |max_bytes| ImageLimits {
+            max_bytes,
+            ..LIMITS
+        };
+        assert_eq!(
+            decode(&marked, AppImageFormat::Tiff, within(expected - 1)).unwrap_err(),
+            ImageDecodeError::TooLarge {
+                width: 16,
+                height: 16,
+                excess: ImageExcess::Memory
+            }
+        );
+        assert!(decode(&marked, AppImageFormat::Tiff, within(expected)).is_ok());
+    }
+
+    /// A little-endian TIFF of one directory of `entries` (tag, type, count, value), written as
+    /// given, followed by `tail`, which starts at [`tail_at`] of the entries.
+    fn tiff_raw(entries: &[(u16, u16, u32, u32)], tail: &[u8]) -> Vec<u8> {
+        let mut out = b"II\x2a\x00\x08\x00\x00\x00".to_vec();
+        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for &(tag, kind, count, value) in entries {
+            out.extend_from_slice(&tag.to_le_bytes());
+            out.extend_from_slice(&kind.to_le_bytes());
+            out.extend_from_slice(&count.to_le_bytes());
+            if kind == 3 && count == 1 {
+                out.extend_from_slice(&(value as u16).to_le_bytes());
+                out.extend_from_slice(&[0, 0]);
+            } else {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(out.len() as u32, tail_at(entries.len()));
+        out.extend_from_slice(tail);
+        out
+    }
+
+    /// Where the tail of a [`tiff_raw`] of `entries` entries starts.
+    fn tail_at(entries: usize) -> u32 {
+        (8 + 2 + entries * 12 + 4) as u32
+    }
+
+    /// The entries of a 16 × 16 RGB TIFF of one JPEG strip at `strip` of `length` bytes, its
+    /// three bits per sample at `bits`.
+    fn rgb_entries(strip: u32, length: u32, bits: u32) -> Vec<(u16, u16, u32, u32)> {
+        vec![
+            (256, 4, 1, 16),
+            (257, 4, 1, 16),
+            (258, 3, 3, bits),
+            (259, 3, 1, 7),
+            (262, 3, 1, 2),
+            (273, 4, 1, strip),
+            (277, 3, 1, 3),
+            (278, 4, 1, 16),
+            (279, 4, 1, length),
+        ]
+    }
+
+    #[test]
+    fn a_change_in_a_value_of_the_directory_refuses_the_bytes() {
+        // The strip runs past its JPEG over an Adobe segment naming transform 0, then three bits
+        // per sample. With an entry whose value is that segment, the change there is refused.
+        let chunk = jpeg_marked(&hex(RGB_JPEG), &adobe(0));
+        let bits = [8u8, 0, 8, 0, 8, 0];
+        let tail = [chunk.as_slice(), &adobe(0), &bits].concat();
+        let strip = (chunk.len() + 16) as u32;
+        for valued in [false, true] {
+            let count = if valued { 10 } else { 9 };
+            let at = tail_at(count);
+            let segment = at + chunk.len() as u32;
+            let mut entries = rgb_entries(at, strip, segment + 16);
+            if valued {
+                // A tag the reader does not name, of 16 bytes: the segment.
+                entries.push((65000, 7, 16, segment));
+            }
+            let bytes = tiff_raw(&entries, &tail);
+            let transform = segment as usize + ADOBE_TRANSFORM;
+            let out = mended(&bytes);
+            assert_eq!(out[transform], if valued { 0 } else { 1 }, "{valued}");
+            if valued {
+                assert_eq!(out, bytes);
+                let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+                assert_eq!(error, ImageDecodeError::Unreadable);
+            } else {
+                // Without the entry the segment is the chunk's own: both are changed.
+                assert_eq!(differing(&bytes, &out).len(), 2);
+                assert!(decode(&bytes, AppImageFormat::Tiff, LIMITS).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_in_the_range_of_another_chunk_refuses_the_bytes() {
+        let chunk = jpeg_marked(&hex(RGB_JPEG), &adobe(0));
+        let length = chunk.len() as u32;
+        // Two strips: the second starts two bytes into the first, over its Adobe segment.
+        let entries = vec![
+            (256, 4, vec![16]),
+            (257, 4, vec![16]),
+            (258, 3, vec![8, 8, 8]),
+            (259, 3, vec![7]),
+            (262, 3, vec![2]),
+            (273, 4, vec![0, 2]),
+            (277, 3, vec![3]),
+            (278, 4, vec![8]),
+            (279, 4, vec![length, length - 2]),
+        ];
+        let bytes = tiff_file(&entries, &chunk);
+        assert_eq!(mended(&bytes), bytes);
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
+    }
+
+    #[test]
+    fn a_change_in_the_jpeg_tables_refuses_the_bytes() {
+        let (tables, chunk) = jpeg_split(&hex(RGB_JPEG));
+        let tables = jpeg_marked(&tables, &adobe(0));
+        let bits = [8u8, 0, 8, 0, 8, 0];
+        let tail = [chunk.as_slice(), &tables, &bits].concat();
+        let at = tail_at(10);
+        let tables_at = at + chunk.len() as u32;
+        let bits_at = tables_at + tables.len() as u32;
+        // The strip runs over the tables, whose Adobe segment is then a place in its range.
+        let mut entries = rgb_entries(at, (chunk.len() + tables.len()) as u32, bits_at);
+        entries.push((347, 7, tables.len() as u32, tables_at));
+        let bytes = tiff_raw(&entries, &tail);
+        let read = mend_jpeg_chunks(&mut bytes.clone(), LIMITS.max_bytes);
+        assert!(!read.readable);
+        assert_eq!(mended(&bytes), bytes);
+        let error = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap_err();
+        assert_eq!(error, ImageDecodeError::Unreadable);
+    }
+
+    /// A 16 × 16 grey TIFF of eight strips of two rows, all at the start of `chunk`, of `lengths`.
+    fn tiff_strips(chunk: &[u8], lengths: [u32; 8]) -> Vec<u8> {
+        let entries = vec![
+            (256, 4, vec![16]),
+            (257, 4, vec![16]),
+            (258, 3, vec![8]),
+            (259, 3, vec![7]),
+            (262, 3, vec![1]),
+            (273, 4, vec![0; 8]),
+            (277, 3, vec![1]),
+            (278, 4, vec![2]),
+            (279, 4, lengths.to_vec()),
+        ];
+        tiff_file(&entries, chunk)
+    }
+
+    #[test]
+    fn a_range_named_by_many_chunks_is_gone_through_once() {
+        let chunk = hex(BASELINE_JPEG);
+        let length = chunk.len() as u32;
+        let bytes = tiff_strips(&chunk, [length; 8]);
+        let mending = mend_jpeg_chunks(&mut bytes.clone(), LIMITS.max_bytes);
+        assert_eq!(
+            mending,
+            Mending {
+                readable: true,
+                read: 375
+            }
+        );
+        // Ranges of other lengths are each gone through.
+        let lengths = [0, 1, 2, 3, 4, 5, 6, 7].map(|less| length - less);
+        let bytes = tiff_strips(&chunk, lengths);
+        let read = 8 * 375 - 28;
+        let mending = mend_jpeg_chunks(&mut bytes.clone(), LIMITS.max_bytes);
+        assert_eq!(
+            mending,
+            Mending {
+                readable: true,
+                read
+            }
+        );
+    }
+
+    #[test]
+    fn the_mending_stops_past_the_bytes_it_reads() {
+        let chunk = hex(BASELINE_JPEG);
+        let length = chunk.len() as u32;
+        let lengths = [0, 1, 2, 3, 4, 5, 6, 7].map(|less| length - less);
+        let bytes = tiff_strips(&chunk, lengths);
+        let read = 8 * 375 - 28;
+        let mut copy = bytes.clone();
+        let within = mend_within(&mut copy, LIMITS.max_bytes, most(read, MENDING_CHANGES));
+        assert_eq!(
+            within,
+            Mending {
+                readable: true,
+                read
+            }
+        );
+        let past = mend_within(&mut copy, LIMITS.max_bytes, most(read - 1, MENDING_CHANGES));
+        // Refused at the eighth range, which takes the count past the bytes allowed.
+        assert_eq!(
+            past,
+            Mending {
+                readable: false,
+                read
+            }
+        );
+        assert_eq!(copy, bytes);
+        // The bytes allowed for a file: four times the file and 256 MiB.
+        assert_eq!(mending_bytes(1000), 4000 + 256 * 1024 * 1024);
+    }
+
+    /// The most the mending does: `read` bytes and `changes` changes.
+    fn most(read: u64, changes: usize) -> Most {
+        Most { read, changes }
+    }
+
+    #[test]
+    fn jpeg_tables_shared_by_many_tiles_are_gone_through_once() {
+        // Tables of more than 8 KiB, with a comment the decoder skips, before 64 tiles of 16 × 16
+        // in ranges of their own.
+        let (tables, chunk) = jpeg_split(&hex(BASELINE_JPEG));
+        let mut comment = vec![0xFF, 0xFE, 0x20, 0x02];
+        comment.resize(2 + 0x2002, b'.');
+        let tables = jpeg_marked(&tables, &comment);
+        assert!(tables.len() > 8 * 1024);
+        let adobe_chunk = jpeg_marked(&chunk, &adobe(0));
+        // Grey tiles, with an Adobe segment naming no transform or without one: a frame of one
+        // component, whose headers are not read.
+        for chunk in [chunk, adobe_chunk] {
+            let chunks = vec![chunk.clone(); 64];
+            let bytes = tiff_jpeg((128, 128), Some((16, 16)), 16, &chunks, Some(&tables));
+            let read = (tables.len() - 2 + 64 * chunk.len()) as u64;
+            // A stream for each tile would be past four times the file.
+            let streams = 64 * (tables.len() - 2 + chunk.len() - 2);
+            assert!(streams > 4 * bytes.len());
+            let mut copy = bytes.clone();
+            let within = most(4 * bytes.len() as u64, MENDING_CHANGES);
+            let mending = mend_within(&mut copy, LIMITS.max_bytes, within);
+            assert_eq!(
+                mending,
+                Mending {
+                    readable: true,
+                    read
+                }
+            );
+            assert_eq!(copy, bytes);
+            let image = decode(&bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+            assert_eq!((image.width(), image.height()), (128, 128));
+        }
+    }
+
+    /// A 128 × 128 RGB TIFF of 64 JPEG tiles of 16 × 16, each `chunk` in a range of its own, with
+    /// `tables` as its JPEG tables.
+    fn tiff_rgb_tiles(chunk: &[u8], tables: &[u8]) -> Vec<u8> {
+        let length = chunk.len() as u32;
+        let entries = vec![
+            (256, 4, vec![128]),
+            (257, 4, vec![128]),
+            (258, 3, vec![8, 8, 8]),
+            (259, 3, vec![7]),
+            (262, 3, vec![2]),
+            (277, 3, vec![3]),
+            (322, 4, vec![16]),
+            (323, 4, vec![16]),
+            (324, 4, (0..64).map(|tile| tile * length).collect()),
+            (325, 4, vec![length; 64]),
+            (347, 7, tables.iter().map(|&byte| u32::from(byte)).collect()),
+        ];
+        tiff_file(&entries, &chunk.repeat(64))
+    }
+
+    #[test]
+    fn tiles_whose_components_are_named_rgb_have_no_headers_read() {
+        // Tables of more than 8 KiB, with a comment the decoder skips.
+        let mut comment = vec![0xFF, 0xFE, 0x20, 0x02];
+        comment.resize(2 + 0x2002, b'.');
+        let split = |jpeg: &[u8]| {
+            let (tables, chunk) = jpeg_split(jpeg);
+            (jpeg_marked(&tables, &comment), chunk)
+        };
+        let numbered = hex(RGB_JPEG);
+        let named = jpeg_named_rgb(&numbered);
+        let (tables, plain) = split(&named);
+        let expected = rows_of(&tiff_rgb_tiles(&plain, &tables));
+        for (jpeg, read_headers) in [(named, false), (numbered, true)] {
+            let (tables, chunk) = split(&jpeg);
+            let chunk = jpeg_marked(&chunk, &adobe(0));
+            let bytes = tiff_rgb_tiles(&chunk, &tables);
+            let ranges = (tables.len() - 2 + 64 * chunk.len()) as u64;
+            // A stream for each tile would be past four times the file.
+            let streams = (64 * (tables.len() - 2 + chunk.len() - 2)) as u64;
+            assert!(streams > 4 * bytes.len() as u64);
+            let mut copy = bytes.clone();
+            if read_headers {
+                // Components named 1, 2, 3 are read as CMYK: each tile's headers are read and
+                // its segment is mended.
+                let all = most(u64::MAX, MENDING_CHANGES);
+                let mending = mend_within(&mut copy, LIMITS.max_bytes, all);
+                let read = ranges + streams;
+                assert_eq!(
+                    mending,
+                    Mending {
+                        readable: true,
+                        read
+                    }
+                );
+                assert_eq!(differing(&bytes, &copy).len(), 64);
+            } else {
+                // Named R, G, B, they are RGB whatever the segment names: no headers are read.
+                let within = most(4 * bytes.len() as u64, MENDING_CHANGES);
+                let mending = mend_within(&mut copy, LIMITS.max_bytes, within);
+                assert_eq!(
+                    mending,
+                    Mending {
+                        readable: true,
+                        read: ranges
+                    }
+                );
+                assert_eq!(copy, bytes);
+            }
+            assert_eq!(rows_of(&bytes), expected, "{read_headers}");
+        }
+    }
+
+    /// All the rows of the decode of `bytes`, a 128 × 128 TIFF, within [`LIMITS`].
+    fn rows_of(bytes: &[u8]) -> Vec<u8> {
+        let image = decode(bytes, AppImageFormat::Tiff, LIMITS).unwrap();
+        assert_eq!((image.width(), image.height()), (128, 128));
+        image.argb_rows(0, 128)
+    }
+
+    #[test]
+    fn the_mending_stops_past_the_changes_it_keeps() {
+        // Five Adobe segments naming no transform in a chunk of three components: five changes.
+        let jpeg = hex(RGB_JPEG);
+        let segments = [adobe(0), adobe(0), adobe(0), adobe(0), adobe(0)].concat();
+        let bytes = tiff_rgb_jpeg(&jpeg_marked(&jpeg, &segments), None);
+        let mut copy = bytes.clone();
+        let mending = mend_within(&mut copy, LIMITS.max_bytes, most(u64::MAX, 5));
+        assert!(mending.readable);
+        assert_eq!(differing(&bytes, &copy).len(), 5);
+        let mut copy = bytes.clone();
+        let mending = mend_within(&mut copy, LIMITS.max_bytes, most(u64::MAX, 4));
+        assert!(!mending.readable);
+        assert_eq!(copy, bytes);
+        assert_eq!(MENDING_CHANGES, 1 << 20);
     }
 
     #[test]

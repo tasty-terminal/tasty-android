@@ -73,6 +73,25 @@ class AppDecodeTest {
     }
 
     @Test
+    fun aJpegCompressedTiffWhoseAdobeSegmentNamesNoTransformIsDecodedInRust() {
+        val bytes = ImageSamples.tiffJpegAdobe(JPEG_WIDTH, JPEG_HEIGHT)
+        val result = AppImageDecoder.decode(bytes, FileFormat.Tiff, DecodeLimit.IMAGE)
+        say("jpeg-tiff-adobe", "bytes" to bytes.size, "result" to describe(result))
+        val decoded = result as ImageResult.Decoded
+        assertEquals(JPEG_WIDTH to JPEG_HEIGHT, decoded.width to decoded.height)
+        // The same pixels as the same JPEG without the segment.
+        val plain = ImageSamples.tiffJpeg(JPEG_WIDTH, JPEG_HEIGHT)
+        val expected = AppImageDecoder.decode(plain, FileFormat.Tiff, DecodeLimit.IMAGE) as ImageResult.Decoded
+        val right = JPEG_WIDTH - 1
+        val bottom = JPEG_HEIGHT - 1
+        for ((x, y) in listOf(0 to 0, right to 0, 0 to bottom, right to bottom, 37 to 21)) {
+            assertEquals("$x,$y", expected.bitmap.getPixel(x, y), decoded.bitmap.getPixel(x, y))
+        }
+        expected.bitmap.recycle()
+        decoded.bitmap.recycle()
+    }
+
+    @Test
     fun aTiffPastTheTargetIsScaledDownInRust() {
         val bytes = ImageSamples.tiffPacked(5200, 5200)
         val decoded = AppImageDecoder.decode(bytes, FileFormat.Tiff, DecodeLimit.IMAGE) as ImageResult.Decoded

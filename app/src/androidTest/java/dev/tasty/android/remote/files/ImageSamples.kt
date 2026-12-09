@@ -350,8 +350,51 @@ object ImageSamples {
     fun tiffJpeg(
         width: Int,
         height: Int,
+    ): ByteArray = tiffOfJpeg(width, height, compressed(Bitmap.CompressFormat.JPEG, width, height))
+
+    /**
+     * [tiffJpeg] with an Adobe segment naming colour transform 0 put after the JPEG's start of
+     * image. The JPEG's three components are named by numbers, not `R`, `G`, `B` (checked), so the
+     * segment makes the decoder's headers read it as CMYK.
+     */
+    fun tiffJpegAdobe(
+        width: Int,
+        height: Int,
     ): ByteArray {
         val jpeg = compressed(Bitmap.CompressFormat.JPEG, width, height)
+        check(jpegComponentIds(jpeg).all { it in 1..3 }) { "components named R, G, B" }
+        // The marker, a length of 14, "Adobe", version 100, two flags of 0, transform 0.
+        val adobe =
+            byteArrayOf(0xFF.toByte(), 0xEE.toByte(), 0, 14) +
+                "Adobe".toByteArray() +
+                byteArrayOf(0, 100, 0, 0, 0, 0, 0)
+        return tiffOfJpeg(width, height, jpeg.copyOfRange(0, 2) + adobe + jpeg.copyOfRange(2, jpeg.size))
+    }
+
+    /** The component ids of the baseline frame header of [jpeg], which must have three. */
+    private fun jpegComponentIds(jpeg: ByteArray): List<Int> {
+        // The baseline frame header: FF C0, length, precision, height, width, count, then three
+        // bytes for each component, its id first.
+        var at = 2
+        while (at + 9 < jpeg.size) {
+            check(jpeg[at] == 0xFF.toByte()) { "no marker" }
+            val marker = jpeg[at + 1].toInt() and 0xFF
+            val length = ((jpeg[at + 2].toInt() and 0xFF) shl 8) or (jpeg[at + 3].toInt() and 0xFF)
+            if (marker == 0xC0) {
+                check(jpeg[at + 9].toInt() == 3) { "not three components" }
+                return (0 until 3).map { jpeg[at + 10 + 3 * it].toInt() and 0xFF }
+            }
+            at += 2 + length
+        }
+        error("no frame header")
+    }
+
+    /** A TIFF of one strip holding [jpeg], of [width] × [height] and three 8-bit samples. */
+    private fun tiffOfJpeg(
+        width: Int,
+        height: Int,
+        jpeg: ByteArray,
+    ): ByteArray {
         val entries = 10
         val bitsOffset = 8 + 2 + entries * 12 + 4
         val dataOffset = bitsOffset + 6
