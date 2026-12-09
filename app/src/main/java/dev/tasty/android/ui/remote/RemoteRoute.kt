@@ -1,15 +1,21 @@
 package dev.tasty.android.ui.remote
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 /** A page of the remote screens, as their back stack keeps it. */
 sealed interface RemoteRoute {
@@ -133,9 +139,87 @@ sealed interface RemoteRoute {
 }
 
 /**
+ * How a page that another one covers keeps what it shows: [held] says it is kept now, and [slot]
+ * is its place in the stack, under which [KeptPages] holds it until it leaves the stack.
+ */
+class PageKeep(
+    val held: () -> Boolean,
+    val slot: String,
+)
+
+/**
+ * The pages another page covers that keep their state, by their place in the stack ([keep]), and
+ * the key of what each one releases ([drop]) when it leaves the stack without showing again. It
+ * lives where the pages' state does, across a recreation of the activity, so a page that leaves
+ * after one is released all the same.
+ */
+class KeptPages(
+    private val drop: (key: String) -> Unit,
+) {
+    private val kept = LinkedHashMap<String, String>()
+
+    /** Keeps the page at [slot] while another covers it; [key] is what it releases. */
+    @Synchronized
+    fun keep(
+        slot: String,
+        key: String,
+    ) {
+        kept[slot] = key
+    }
+
+    /** Whether the page at [slot] is kept. */
+    @Synchronized
+    fun holds(slot: String): Boolean = slot in kept
+
+    /**
+     * Settles the kept pages with the stack, its [slots] bottom first: the page on top shows again
+     * and is no longer kept, and each one no longer in the stack is released. Returns the slots
+     * released.
+     */
+    @Synchronized
+    fun settle(slots: List<String>): List<String> {
+        slots.lastOrNull()?.let(kept::remove)
+        val gone = kept.keys.filter { it !in slots }
+        for (slot in gone) kept.remove(slot)?.let(drop)
+        return gone
+    }
+
+    /** Releases every kept page: the screens they were in closed. */
+    @Synchronized
+    fun dropAll() {
+        val all = kept.values.toList()
+        kept.clear()
+        all.forEach(drop)
+    }
+
+    companion object {
+        /**
+         * Whether the page at [slot] of [stack] keeps its state: a host page with a destination,
+         * such as Explorer or Git, right over it. Under the keys, the SSH config or the settings
+         * check it starts anew, so what those change shows when it comes back.
+         */
+        fun keptUnder(
+            stack: List<RemoteRoute>,
+            slot: String,
+        ): Boolean {
+            val index = slotsOf(stack).indexOf(slot)
+            return index >= 0 &&
+                stack[index] is RemoteRoute.Host &&
+                stack.getOrNull(index + 1) is RemoteRoute.Destination
+        }
+
+        /** Each page of [stack] by its place and route. */
+        fun slotsOf(stack: List<RemoteRoute>): List<String> =
+            stack.mapIndexed { index, route -> "$index\u001F${RemoteRoute.encode(route)}" }
+    }
+}
+
+/**
  * The remote screens over the workspace, from the Remote page down: one page at a time, the last
  * one opened on top. Back goes to the page before, and from the Remote page [onClose] closes them.
- * The stack is kept across a recreation of the activity; what a page shows is read again.
+ * The stack is kept across a recreation of the activity; what a page shows is read again. A host
+ * page under a destination keeps its saved state and its state ([PageKeep], [KeptPages]) until it
+ * leaves the stack; under any other page it starts anew.
  *
  * A host page that ends, its host deleted, goes back to the Remote page with the band of what
  * happened ([RemotePage]'s `band`); leaving that page ends the band.
@@ -152,6 +236,19 @@ fun RemoteScreen(onClose: () -> Unit) {
     val open = { route: RemoteRoute ->
         hostsBand = null
         stack = stack + route
+    }
+    // Each page in the stack by its place and route; what a kept host page left behind goes when it leaves.
+    val keys = KeptPages.slotsOf(stack)
+    val holder = rememberSaveableStateHolder()
+    val kept = viewModel<HostPages>().kept
+    SideEffect {
+        for (gone in kept.settle(keys)) holder.removeState(gone)
+        // A page under another that is not kept shows anew when it comes back.
+        for (slot in keys.dropLast(1)) if (!kept.holds(slot)) holder.removeState(slot)
+    }
+    val activity = LocalActivity.current
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true) kept.dropAll() }
     }
     val navigator =
         object : RemoteNavigator {
@@ -170,7 +267,8 @@ fun RemoteScreen(onClose: () -> Unit) {
             }
         }
     val top = stack.last()
-    key(stack.size, top) {
+    // Only the host page keeps its saved state under a destination; the others start anew.
+    KeptPage(holder.takeIf { top is RemoteRoute.Host }, keys.last()) {
         when (top) {
             is RemoteRoute.Hosts -> {
                 RemotePage(
@@ -185,6 +283,7 @@ fun RemoteScreen(onClose: () -> Unit) {
             }
 
             is RemoteRoute.Host -> {
+                val mine = keys.last()
                 HostPage(
                     profileId = top.profileId,
                     onBack = goBack,
@@ -196,6 +295,7 @@ fun RemoteScreen(onClose: () -> Unit) {
                     onKeys = { open(RemoteRoute.Keys) },
                     onEditConfig = { open(RemoteRoute.Config) },
                     onInspect = { open(RemoteRoute.Inspect(top.profileId)) },
+                    keep = PageKeep({ KeptPages.keptUnder(stack, mine) }, mine),
                 )
             }
 
@@ -229,5 +329,17 @@ fun RemoteScreen(onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** A page of the stack, under its [key], with what [holder] saved of it while another covered it. */
+@Composable
+private fun KeptPage(
+    holder: SaveableStateHolder?,
+    key: String,
+    content: @Composable () -> Unit,
+) {
+    key(key) {
+        if (holder != null) holder.SaveableStateProvider(key, content) else content()
     }
 }

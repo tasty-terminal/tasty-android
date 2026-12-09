@@ -196,4 +196,59 @@ class RemotePageTest {
         assertNull(RemoteRoute.decode("something else"))
         assertNull(RemoteRoute.decode(""))
     }
+
+    private val host = RemoteRoute.Host("p1")
+    private val git = RemoteRoute.Destination(RemotePlace("git", "p1", "/srv/repo"))
+    private val explorer = RemoteRoute.Destination(RemotePlace("explorer", "p1", null))
+
+    @Test
+    fun aHostPageIsKeptOnlyUnderADestination() {
+        fun kept(vararg over: RemoteRoute): Boolean {
+            val stack = listOf(RemoteRoute.Hosts, host) + over
+            return KeptPages.keptUnder(stack, KeptPages.slotsOf(stack)[1])
+        }
+        assertTrue(kept(git))
+        assertTrue(kept(explorer))
+        assertTrue(kept(git, RemoteRoute.Inspect("p1")))
+        // Under the keys, the SSH config or the settings check, the page reads its host again when it comes back.
+        assertFalse(kept(RemoteRoute.Keys))
+        assertFalse(kept(RemoteRoute.Config))
+        assertFalse(kept(RemoteRoute.Inspect("p1")))
+        assertFalse(kept())
+        // Not in the stack any more.
+        val stack = listOf(RemoteRoute.Hosts, git)
+        assertFalse(KeptPages.keptUnder(stack, KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git))[1]))
+    }
+
+    @Test
+    fun aKeptHostPageIsReleasedWhenItLeavesTheStackAlsoAfterARecreation() {
+        val dropped = mutableListOf<String>()
+        val kept = KeptPages { dropped += it }
+        val stack = listOf(RemoteRoute.Hosts, host, git)
+        val slots = KeptPages.slotsOf(stack)
+        kept.keep(slots[1], "model-1")
+        assertEquals(emptyList<String>(), kept.settle(slots))
+        assertTrue(kept.holds(slots[1]))
+        // The activity is made again: nothing of the screen that kept the page is left but the
+        // kept pages themselves, and the new screen folds the stack to the Remote page.
+        assertEquals(listOf(slots[1]), kept.settle(KeptPages.slotsOf(listOf(RemoteRoute.Hosts))))
+        assertEquals(listOf("model-1"), dropped)
+        assertFalse(kept.holds(slots[1]))
+    }
+
+    @Test
+    fun aKeptHostPageThatShowsAgainIsNoLongerKept() {
+        val dropped = mutableListOf<String>()
+        val kept = KeptPages { dropped += it }
+        val slots = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git))
+        kept.keep(slots[1], "model-1")
+        // Back from Git: the host page is on top and owns its model again.
+        assertEquals(emptyList<String>(), kept.settle(slots.take(2)))
+        assertFalse(kept.holds(slots[1]))
+        assertEquals(emptyList<String>(), dropped)
+        // The remote screens close with a page kept: it is released.
+        kept.keep(slots[1], "model-2")
+        kept.dropAll()
+        assertEquals(listOf("model-2"), dropped)
+    }
 }

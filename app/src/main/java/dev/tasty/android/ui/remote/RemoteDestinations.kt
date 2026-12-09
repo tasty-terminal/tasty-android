@@ -75,14 +75,14 @@ data class RemotePlace(
 /** The destinations the remote page offers, in menu order. */
 object RemoteDestinations {
     /**
-     * The registered destinations: the remote Explorer so far. A feature adds its line here and
-     * nothing else in this file; the remote Git view (`openGit(profileId, path)`) is the one
-     * planned next.
+     * The registered destinations. A feature adds its line here and nothing else in this file;
+     * the remote Explorer (`openExplorer(profileId, path?)`) goes before Git.
      */
     val all: List<RemoteDestination> =
         listOf(
             // One line for each feature: Explorer, then Git.
             ExplorerDestination,
+            GitDestination,
         )
 
     /** The destination [id], or null when none is registered under it. */

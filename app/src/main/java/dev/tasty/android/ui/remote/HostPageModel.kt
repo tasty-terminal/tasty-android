@@ -280,10 +280,14 @@ class HostPageModel(
 
 /**
  * The host pages' models, kept across a recreation of the activity: a page takes its model by a
- * key it keeps ([model]) and drops it when it leaves for good ([drop]).
+ * key it keeps ([model]) and drops it when it leaves for good ([drop]). A page a destination
+ * covers keeps its model in [kept] until it leaves the stack.
  */
 class HostPages : ViewModel() {
     private val models = HashMap<String, HostPageModel>()
+
+    /** The pages a destination covers, each dropped when it leaves the stack. */
+    val kept = KeptPages(::drop)
 
     /** The model of the page [key], made with [make] the first time. */
     fun model(

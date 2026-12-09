@@ -1,5 +1,6 @@
 package dev.tasty.android.ui.remote
 
+import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.net.AppStopReason
 import dev.tasty.android.net.AttemptInfo
@@ -514,6 +515,25 @@ class GitPageModelTest {
         page.onNotice(SshNotice.CanReopen(ReopenReason.NetworkReturned))
         assertFalse(page.state.value.noNetwork)
         assertTrue(page.state.value.networkBack)
+    }
+
+    @Test
+    fun aDiffWhoseReadingLosesTheNetworkShowsTheWaitingBand() {
+        aWorkTree()
+        backend.reply(" status ") { ran(bytes("status.out")) }
+        backend.reply(" diff ") { ran(bytes("diff-untracked.out"), code = 1) }
+        page.start()
+        waitFor { it.content is ViewContent.Status }
+        val held = backend.hold(" diff ")
+        page.openDiff(DiffTarget.File(untrackedOf(page.state.value)))
+        val attempt = held.get(5, TimeUnit.SECONDS)
+        waitFor { it.diff?.content is DiffContent.Running }
+        page.onNotice(SshNotice.NetworkMissing)
+        assertEquals(R.string.conn_no_network_title, connectionBand(page.state.value)?.title?.id)
+        // A failed diff says it in its place.
+        attempt.result.complete(OpenResult.Stopped(StopReason.NetworkLost))
+        waitFor { it.diff?.content is DiffContent.Failed }
+        assertEquals(null, connectionBand(page.state.value))
     }
 
     @Test

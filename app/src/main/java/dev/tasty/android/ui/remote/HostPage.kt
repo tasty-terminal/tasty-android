@@ -57,7 +57,7 @@ import dev.tasty.android.ui.TastyTokens as T
  * none), or when the host is gone.
  *
  * The page's state ([HostPageModel]) lives across a recreation of the activity and ends when the
- * page leaves. The local network button of a failure is read again each time the page comes back,
+ * page leaves; with [keep], a page a destination covers keeps it until it leaves the stack. The local network button of a failure is read again each time the page comes back,
  * such as from the system settings.
  */
 @Composable
@@ -69,6 +69,7 @@ fun HostPage(
     onKeys: () -> Unit,
     onEditConfig: () -> Unit,
     onInspect: () -> Unit,
+    keep: PageKeep? = null,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -77,7 +78,10 @@ fun HostPage(
     val key = rememberSaveable { UUID.randomUUID().toString() }
     val model = remember(key) { pages.model(key) { HostPageModel(net, profileId) } }
     DisposableEffect(model) {
-        onDispose { if (activity?.isChangingConfigurations != true) pages.drop(key) }
+        onDispose {
+            if (activity?.isChangingConfigurations == true) return@onDispose
+            if (keep?.held() == true) pages.kept.keep(keep.slot, key) else pages.drop(key)
+        }
     }
     val ended by model.ended.collectAsState()
     LaunchedEffect(ended) { ended?.let { onEnded(it.band) } }
@@ -255,7 +259,11 @@ private fun HostContent(
                     placeholder = stringResource(prompt.hint),
                     confirmLabel = stringResource(prompt.confirm),
                     cancelLabel = stringResource(R.string.cancel),
-                    onConfirm = { path -> onOpen(destination.id, path) },
+                    onConfirm = { path ->
+                        // Closed first: the page keeps its popups while the destination covers it.
+                        popup = null
+                        onOpen(destination.id, path)
+                    },
                     onDismiss = { popup = null },
                 )
             }
