@@ -4,7 +4,9 @@ import dev.tasty.android.R
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.ui.parts.FeedbackTone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.ConfigNoteRecord
 import uniffi.tasty_net.RefusalRecord
@@ -39,6 +41,16 @@ class InspectModelTest {
             fileNotes = emptyList(),
             target = TargetInspectionRecord(null, emptyList(), refusal),
         )
+
+    @Test
+    fun aCommandAPageHandsInFillsCheckACommand() {
+        val command = "LC_ALL=C git -C '/srv/repo' log --format=%H -n 200"
+        assertTrue(InspectModel.asksFirst(command))
+        assertEquals(command, InspectModel.execInitial(command))
+        // From the host page: no command, and Check a command waits to be pressed.
+        assertFalse(InspectModel.asksFirst(null))
+        assertEquals("", InspectModel.execInitial(null))
+    }
 
     @Test
     fun aFileOriginReadsAsTheFileNameAndLine() {

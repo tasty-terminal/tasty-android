@@ -27,9 +27,10 @@ sealed interface RemoteRoute {
         val profileId: String,
     ) : RemoteRoute
 
-    /** The settings check of the host [profileId] ([InspectPage]). */
+    /** The settings check of the host [profileId] ([InspectPage]), Check a command holding [command] when given. */
     data class Inspect(
         val profileId: String,
+        val command: String? = null,
     ) : RemoteRoute
 
     /** The form that adds a host ([AddHostPage]). */
@@ -81,7 +82,9 @@ sealed interface RemoteRoute {
                 }
 
                 is Inspect -> {
-                    listOf(INSPECT, route.profileId).joinToString(SEPARATOR.toString())
+                    // A command with the separator in it is left out: the page opens as without one.
+                    listOfNotNull(INSPECT, route.profileId, route.command?.takeIf { SEPARATOR !in it })
+                        .joinToString(SEPARATOR.toString())
                 }
 
                 is Destination -> {
@@ -115,8 +118,8 @@ sealed interface RemoteRoute {
                     AddHost
                 }
 
-                parts.size == 2 && parts[0] == INSPECT -> {
-                    Inspect(parts[1])
+                parts.size in 2..3 && parts[0] == INSPECT -> {
+                    Inspect(parts[1], parts.getOrNull(2))
                 }
 
                 parts.size in 3..4 && parts[0] == DESTINATION -> {
@@ -262,6 +265,13 @@ fun RemoteScreen(onClose: () -> Unit) {
 
             override fun back() = goBack()
 
+            override fun inspect(
+                profileId: String,
+                command: String?,
+            ) {
+                stack = stack + RemoteRoute.Inspect(profileId, command)
+            }
+
             override fun toHosts() {
                 stack = listOf(RemoteRoute.Hosts)
             }
@@ -300,7 +310,7 @@ fun RemoteScreen(onClose: () -> Unit) {
             }
 
             is RemoteRoute.Inspect -> {
-                InspectPage(top.profileId, onBack = goBack)
+                InspectPage(top.profileId, onBack = goBack, command = top.command)
             }
 
             is RemoteRoute.Keys -> {

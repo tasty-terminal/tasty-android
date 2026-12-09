@@ -197,6 +197,19 @@ class RemotePageTest {
         assertNull(RemoteRoute.decode(""))
     }
 
+    @Test
+    fun aSettingsCheckKeepsTheCommandAPageHandedIn() {
+        val command = "LC_ALL=C git -C '/srv/my repo' status --porcelain=v1 -z"
+        val routes =
+            listOf(RemoteRoute.Inspect("p1"), RemoteRoute.Inspect("p1", command), RemoteRoute.Inspect("p1", ""))
+        for (route in routes) assertEquals(route, RemoteRoute.decode(RemoteRoute.encode(route)))
+        // The host page's settings check is written as it was before commands came in.
+        assertEquals("inspect\u001Fp1", RemoteRoute.encode(RemoteRoute.Inspect("p1")))
+        // A command that cannot be kept in one line opens the page as without one.
+        val split = RemoteRoute.Inspect("p1", "a\u001Fb")
+        assertEquals(RemoteRoute.Inspect("p1"), RemoteRoute.decode(RemoteRoute.encode(split)))
+    }
+
     private val host = RemoteRoute.Host("p1")
     private val git = RemoteRoute.Destination(RemotePlace("git", "p1", "/srv/repo"))
     private val explorer = RemoteRoute.Destination(RemotePlace("explorer", "p1", null))

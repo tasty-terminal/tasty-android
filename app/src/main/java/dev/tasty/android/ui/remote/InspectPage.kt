@@ -47,12 +47,13 @@ import dev.tasty.android.ui.TastyTokens as T
  * The destination and each ProxyJump hop, the notes on resolving them, Tasty's own SSH settings,
  * the backend and the config files read. A refusal, a destination that cannot be decided yet, or
  * a host that did not register shows as a band over the rest. Check a command reads for that
- * exact command.
+ * exact command; a page that hands its own [command] in opens with Check a command asking for it.
  */
 @Composable
 fun InspectPage(
     profileId: String,
     onBack: () -> Unit,
+    command: String? = null,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -60,7 +61,7 @@ fun InspectPage(
     val view by model.view.collectAsState()
     val alias by model.alias.collectAsState()
     var open by rememberSaveable { mutableStateOf(false) }
-    var asking by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(InspectModel.asksFirst(command)) }
     val onAction: (FeedbackAction) -> Unit = { if (it == FeedbackAction.TryAgain) model.retry() }
     Box(Modifier.fillMaxSize()) {
         PageFrame(
@@ -103,7 +104,7 @@ fun InspectPage(
         if (asking) {
             InputPopup(
                 title = stringResource(R.string.inspect_exec),
-                initial = "",
+                initial = InspectModel.execInitial(command),
                 placeholder = stringResource(R.string.inspect_exec_hint),
                 confirmLabel = stringResource(R.string.inspect_exec_ok),
                 cancelLabel = stringResource(R.string.cancel),

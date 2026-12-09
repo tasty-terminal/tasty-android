@@ -49,7 +49,7 @@ data class PathPrompt(
     @param:StringRes val confirm: Int,
 )
 
-/** How a destination's page moves: to another destination of the same profile, or back. */
+/** How a destination's page moves: to another destination of the same profile, to its settings check, or back. */
 interface RemoteNavigator {
     /** Opens the destination [id] for [profileId] at [path]; nothing when there is none or the path is missing. */
     fun open(
@@ -60,6 +60,15 @@ interface RemoteNavigator {
 
     /** Goes back to the page before. */
     fun back()
+
+    /**
+     * Opens the settings check of [profileId] ([InspectPage]) with Check a command holding
+     * [command], the exact command a page sends; null opens it as the host page does.
+     */
+    fun inspect(
+        profileId: String,
+        command: String?,
+    )
 
     /** Goes to the Remote page, the list of hosts, leaving the pages over it. */
     fun toHosts()

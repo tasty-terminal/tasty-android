@@ -145,6 +145,12 @@ class InspectModel(
 
         private const val UNDETERMINABLE = "undeterminable"
 
+        /** Whether the page opens with Check a command asking: when a page handed its [command] in. */
+        fun asksFirst(command: String?): Boolean = command != null
+
+        /** What Check a command holds when it opens: the [command] a page handed in, as it is, or nothing. */
+        fun execInitial(command: String?): String = command.orEmpty()
+
         /** The check could not be made. */
         fun failedFeedback(failure: Throwable): Feedback =
             failed(

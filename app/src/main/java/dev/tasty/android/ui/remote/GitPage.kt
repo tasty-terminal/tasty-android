@@ -93,7 +93,8 @@ object GitDestination : RemoteDestination {
         path: String?,
         navigator: RemoteNavigator,
     ) {
-        GitPage(profileId, path.orEmpty(), navigator)
+        // The settings check takes the command the page would send.
+        GitPage(profileId, path.orEmpty(), navigator) { command -> navigator.inspect(profileId, command) }
     }
 }
 
