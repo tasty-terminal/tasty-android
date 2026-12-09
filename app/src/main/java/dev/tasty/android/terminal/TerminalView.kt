@@ -5,7 +5,11 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.text.InputType
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.KeyEvent
@@ -16,11 +20,13 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.withTranslation
 import dev.tasty.android.R
 import dev.tasty.android.core.CellColor
 import dev.tasty.android.core.ScreenSnapshot
 import dev.tasty.android.core.TextSpan
+import dev.tasty.android.ui.TastyTokens
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -82,6 +88,20 @@ class TerminalView(
     private val onOutput: () -> Unit = { postInvalidateOnAnimation() }
     private val scrollBarWidth =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, SCROLL_BAR_DP, resources.displayMetrics)
+    private val noticePaint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = textPaint.typeface
+            textSize = textPaint.textSize
+            color = TastyTokens.textPrimary.toArgb()
+        }
+    private val noticeRule =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            TastyTokens.borderWidth.value,
+            resources.displayMetrics,
+        )
+    private var noticeKey: List<Any?>? = null
+    private var noticeRows: List<String> = emptyList()
 
     init {
         val metrics = textPaint.fontMetrics
@@ -126,25 +146,79 @@ class TerminalView(
             drawScrollIndicator(canvas, snapshot)
             if (snapshot.exited) model.markExited()
         }
-        val error = model.status.error
-        when {
-            error != null -> drawNotice(canvas, context.getString(R.string.terminal_start_failed, error))
-            model.status.exited -> drawNotice(canvas, context.getString(R.string.terminal_exited))
+        val status = model.status
+        if (status.error != null || status.exited) drawNotice(canvas, noticeRows(status))
+    }
+
+    /** The rows of the notice for [status], wrapped to the view's width. */
+    private fun noticeRows(status: TerminalStatus): List<String> {
+        val lineWidth = max(1, width - paddingLeft - paddingRight)
+        val error = status.error
+        val words =
+            if (error == null) {
+                listOf(context.getString(R.string.terminal_exited))
+            } else {
+                listOf(
+                    context.getString(R.string.terminal_start_failed),
+                    error,
+                    context.getString(R.string.terminal_start_failed_action),
+                )
+            }
+        val key = words + lineWidth
+        if (key == noticeKey) return noticeRows
+        val wrap = { text: String -> wrapToWidth(text, lineWidth) }
+        val rows =
+            if (error == null) {
+                TerminalNotice.exited(words[0], wrap)
+            } else {
+                val (template, reason, action) = words
+                val lead = TerminalNotice.lead(template)
+                if (lead != null) {
+                    TerminalNotice.startFailed(lead, reason, action, wrap)
+                } else {
+                    wrap(context.getString(R.string.terminal_start_failed, reason)) + wrap(action)
+                }
+            }
+        noticeKey = key
+        noticeRows = rows
+        return rows
+    }
+
+    /** Breaks [text] into lines of [lineWidth] pixels: at word ends, and between CJK characters. */
+    private fun wrapToWidth(
+        text: String,
+        lineWidth: Int,
+    ): List<String> {
+        val layout =
+            StaticLayout.Builder
+                .obtain(text, 0, text.length, noticePaint, lineWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(false)
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .build()
+        return (0 until layout.lineCount).map {
+            text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trimEnd()
         }
     }
 
-    /** Draws a one-line notice on the last row, over the screen contents. */
+    /**
+     * Draws the notice [lines] in the terminal's cells over the last rows of the grid, on the
+     * raised ground with a rule inside its top edge. The ground also covers the space under the
+     * grid that is less than a row.
+     */
     private fun drawNotice(
         canvas: Canvas,
-        text: String,
+        lines: List<String>,
     ) {
-        val top = height - paddingBottom - cellHeight
-        fillPaint.color = palette.indexed(NOTICE_BACKGROUND)
-        canvas.drawRect(0f, top, width.toFloat(), top + cellHeight, fillPaint)
-        resetTextStyle()
-        textPaint.isUnderlineText = false
-        textPaint.color = palette.foreground
-        canvas.drawText(text, paddingLeft.toFloat(), top + baseline, textPaint)
+        val top = paddingTop + (rows - lines.size) * cellHeight
+        fillPaint.color = TastyTokens.surfaceRaised.toArgb()
+        canvas.drawRect(0f, top, width.toFloat(), height.toFloat(), fillPaint)
+        fillPaint.color = TastyTokens.borderStrong.toArgb()
+        canvas.drawRect(0f, top, width.toFloat(), top + noticeRule, fillPaint)
+        lines.forEachIndexed { row, line ->
+            canvas.drawText(line, paddingLeft.toFloat(), top + row * cellHeight + baseline, noticePaint)
+        }
     }
 
     private fun drawSpan(
@@ -402,7 +476,6 @@ class TerminalView(
         const val ITALIC_SKEW = -0.25f
         const val CURSOR_ALPHA = 0xA0
         const val OPAQUE = 0xFF
-        const val NOTICE_BACKGROUND = 8
         const val SCROLL_BAR_ALPHA = 0x80
         const val SCROLL_BAR_DP = 3f
         const val DEL: Byte = 0x7f

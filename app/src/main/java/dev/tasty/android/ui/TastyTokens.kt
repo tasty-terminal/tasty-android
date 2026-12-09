@@ -34,6 +34,9 @@ object TastyTokens {
     val scrimBg = Color(0x80000000)
     val borderFrame = Color(0xFF585B70)
     val menuSeparator = Color(0xFF45475A)
+
+    /** `border-strong`: primitive color-neutral-400. */
+    val borderStrong = Color(0xFF45475A)
     val textPrimary = Color(0xFFCDD6F4)
     val textSecondary = Color(0xFFBAC2DE)
     val textMuted = Color(0xFFA6ADC8)

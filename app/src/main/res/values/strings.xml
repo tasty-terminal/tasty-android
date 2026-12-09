@@ -3,6 +3,7 @@
   <string name="app_name" translatable="false">Tasty</string>
   <string name="terminal_exited">Shell exited. Tap to start a new one.</string>
   <string name="terminal_start_failed">Could not start the shell: %1$s</string>
+  <string name="terminal_start_failed_action">Tap to try again.</string>
   <string name="menu_open">Tasty menu</string>
   <string name="menu_workspaces">Workspaces</string>
   <string name="workspace_new">New workspace</string>
