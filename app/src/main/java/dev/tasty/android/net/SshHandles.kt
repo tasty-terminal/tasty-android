@@ -71,6 +71,32 @@ interface ExecPort : AutoCloseable {
     fun forceClose()
 }
 
+/**
+ * An open request channel as [SshOpenBackend] gives it: the calls of the library's
+ * `RequestChannel`. [finish] ends the channel and [close] frees its native handle; its one owner
+ * calls both, in that order. After [close] every call throws [IllegalStateException].
+ */
+interface RequestPort : AutoCloseable {
+    /** Whether the peer offered capability [name] in its handshake. */
+    fun hasCap(name: String): Boolean
+
+    /**
+     * Sends [method] with [paramsJson] and returns the answer's `result` as JSON text.
+     *
+     * @throws uniffi.tasty_net.RequestFailure when the call fails.
+     */
+    @WorkerThread
+    fun call(
+        method: String,
+        paramsJson: String,
+        timeout: Duration,
+    ): String
+
+    /** Ends the channel; calls still running fail. */
+    @WorkerThread
+    fun finish()
+}
+
 /** Why the app closed a handle. */
 enum class CloseReason {
     /** Its owner closed it, or the owner went away. */

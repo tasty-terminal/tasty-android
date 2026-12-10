@@ -9,6 +9,7 @@ import uniffi.tasty_net.ExecChannel
 import uniffi.tasty_net.ExecEventRecord
 import uniffi.tasty_net.ExecOptionsInput
 import uniffi.tasty_net.ExitRecord
+import uniffi.tasty_net.RequestChannel
 import uniffi.tasty_net.SftpEntryRecord
 import uniffi.tasty_net.SftpMetadataRecord
 import uniffi.tasty_net.SftpReader
@@ -182,4 +183,21 @@ class SshOpenBackendNet internal constructor(
 
         override fun close() = channel.close()
     }
+}
+
+/** A [RequestPort] over the library's [RequestChannel]. */
+internal class LibraryRequestPort(
+    private val channel: RequestChannel,
+) : RequestPort {
+    override fun hasCap(name: String): Boolean = channel.hasCap(name)
+
+    override fun call(
+        method: String,
+        paramsJson: String,
+        timeout: Duration,
+    ): String = channel.call(method, paramsJson, timeout)
+
+    override fun finish() = channel.finish()
+
+    override fun close() = channel.close()
 }

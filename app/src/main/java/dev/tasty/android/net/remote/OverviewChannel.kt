@@ -1,6 +1,8 @@
 package dev.tasty.android.net.remote
 
 import androidx.annotation.WorkerThread
+import dev.tasty.android.net.LibraryRequestPort
+import dev.tasty.android.net.RequestPort
 import uniffi.tasty_net.RequestChannel
 import uniffi.tasty_net.RequestFailure
 import java.time.Duration
@@ -120,9 +122,10 @@ fun RequestFailure.toChannelFailure(): ChannelFailure =
     }
 
 /**
- * A [RequestChannel] of the network bindings. The generated object has two ends: `finish()` ends
- * the channel, and `close()` frees the native handle. [finish] does both, in that order, so the
- * owner has one call to make and the handle is not left to the garbage collector.
+ * A request channel of the network bindings, as a [RequestPort] or the generated [RequestChannel].
+ * It has two ends: `finish()` ends the channel, and `close()` frees the native handle. [finish] does
+ * both, in that order, so the owner has one call to make and the handle is not left to the garbage
+ * collector.
  *
  * The library answers a call that starts after `finish()` with `AlreadyClosed`, but after `close()`
  * the generated object throws [IllegalStateException] instead. So this adapter remembers that it
@@ -131,8 +134,11 @@ fun RequestFailure.toChannelFailure(): ChannelFailure =
  * the same answers from the [IllegalStateException] it then meets.
  */
 class NetRequestChannel(
-    private val channel: RequestChannel,
+    private val channel: RequestPort,
 ) : OverviewChannel {
+    /** Over the generated [channel]. */
+    constructor(channel: RequestChannel) : this(LibraryRequestPort(channel))
+
     private val finished = AtomicBoolean(false)
 
     override fun hasCap(name: String): Boolean {
