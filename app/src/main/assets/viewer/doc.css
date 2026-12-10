@@ -1,25 +1,309 @@
 /*
- * The app's own style of a remote document, answered from the document's origin at /a/doc.css.
- * The document viewer fills in its values; this is the place for them.
+ * The app's own style of a Markdown document, answered from the document's origin at /a/doc.css.
+ * Values are the design tokens of the app's theme (Mocha); the comments name them. Lengths are CSS
+ * pixels, which the WebView's text zoom scales with the system font size, as an sp is scaled.
+ * Classes the renderer writes: .katex-display (display math, KaTeX's own), .tasty-diagram (a
+ * diagram drawn as an image), and highlight.js's .hljs-* in code blocks.
  */
 :root {
     --tasty-doc-style: 1;
-    color-scheme: light dark;
+    color-scheme: dark;
+}
+
+/* Bed: md-doc-bg. Column: space-sm above and below, android-popup-padding-x at the sides, at most
+   size-640 wide, in the middle. */
+html {
+    margin: 0;
+    padding: 0;
+    background: #000000;
 }
 
 body {
-    margin: 16px;
+    box-sizing: border-box;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 8px 16px;
+    background: #000000;
+    /* Body: font-size-max, leading 1.6, md-doc-fg, the system sans. */
+    color: #bac2de;
     font-family: sans-serif;
-    line-height: 1.5;
-    overflow-wrap: break-word;
+    font-size: 14px;
+    line-height: 1.6;
+    /* A long word or address breaks anywhere rather than widen the page. */
+    overflow-wrap: anywhere;
 }
 
+p {
+    margin: 0 0 1em;
+}
+
+/* Headings: from font-size-prose-h1 (20) down to the body (14), semibold, text-primary. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    margin: 1em 0 0.5em;
+    color: #cdd6f4;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+body > :first-child {
+    margin-top: 0;
+}
+
+h1 {
+    font-size: 20px;
+}
+
+h2 {
+    font-size: 18.8px;
+}
+
+h3 {
+    font-size: 17.6px;
+}
+
+h4 {
+    font-size: 16.4px;
+}
+
+h5 {
+    font-size: 15.2px;
+}
+
+h6 {
+    font-size: 14px;
+}
+
+/* Links: accent-primary-raised, underlined. */
+a {
+    color: #89b4fa;
+    text-decoration: underline;
+}
+
+/* Strong: text-primary, semibold. */
+strong,
+b {
+    color: #cdd6f4;
+    font-weight: 600;
+}
+
+/* Lists: indent 1.5 em; a task box 0.4 em before its text. */
+ul,
+ol {
+    margin: 0 0 1em;
+    padding-left: 1.5em;
+}
+
+li > ul,
+li > ol {
+    margin-bottom: 0;
+}
+
+li input[type="checkbox"] {
+    margin: 0 0.4em 0 0;
+}
+
+/* Inline code: mono at the body size, md-code-bg, radius, padding 0.1 em and 0.35 em. */
+code {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: #313244;
+    color: #cdd6f4;
+    font-family: monospace;
+    font-size: 1em;
+}
+
+/* Code block: md-code-bg, a border-width line of md-code-border, radius, padding space-sm, ink
+   text-secondary-raised. A long line scrolls inside the block. */
+pre {
+    margin: 0 0 1em;
+    padding: 8px;
+    overflow-x: auto;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    background: #313244;
+    color: #bac2de;
+    font-family: monospace;
+    font-size: 1em;
+    line-height: 1.6;
+    white-space: pre;
+    overflow-wrap: normal;
+}
+
+pre code {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+}
+
+/* The desktop's highlight map: keyword mauve, string green, title blue, number peach, type yellow,
+   tag teal, variable lavender, built-in red, comment text-muted-raised in italic. */
+.hljs-comment,
+.hljs-quote {
+    color: #a6adc8;
+    font-style: italic;
+}
+
+.hljs-meta {
+    color: #a6adc8;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst,
+.hljs-operator {
+    color: #cba6f7;
+}
+
+.hljs-number,
+.hljs-literal {
+    color: #fab387;
+}
+
+.hljs-string,
+.hljs-doctag,
+.hljs-regexp,
+.hljs-link {
+    color: #a6e3a1;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-selector-id,
+.hljs-title.function_ {
+    color: #89b4fa;
+}
+
+.hljs-type,
+.hljs-class .hljs-title {
+    color: #f9e2af;
+}
+
+.hljs-tag,
+.hljs-name,
+.hljs-attribute,
+.hljs-attr {
+    color: #94e2d5;
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-symbol,
+.hljs-bullet {
+    color: #b4befe;
+}
+
+.hljs-built_in,
+.hljs-builtin-name {
+    color: #f38ba8;
+}
+
+/* accent-danger and accent-success at the tint fill alpha. */
+.hljs-deletion {
+    background: rgba(243, 139, 168, 0.12);
+}
+
+.hljs-addition {
+    background: rgba(166, 227, 161, 0.12);
+}
+
+.hljs-emphasis {
+    font-style: italic;
+}
+
+.hljs-strong {
+    font-weight: 700;
+}
+
+/* Quote: a md-quote-bar-width bar of md-quote-bar, ink md-quote-fg. A quote in a quote takes its
+   own bar. */
+blockquote {
+    margin: 0.5em 0 1em;
+    padding: 0.1em 12px;
+    border-left: 2px solid #45475a;
+    color: #a6adc8;
+}
+
+blockquote > :last-child {
+    margin-bottom: 0;
+}
+
+/* Table: grid md-table-border, header md-table-header-bg and -fg, cells md-table-cell-fg, every
+   second row md-table-row-bg-zebra on md-table-row-bg. Wider than the column: it scrolls sideways
+   in its own box. */
+table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 0 0 1em;
+    overflow-x: auto;
+    border-collapse: collapse;
+    background: #1e1e2e;
+    overflow-wrap: normal;
+}
+
+th,
+td {
+    padding: 4px 8px;
+    border: 1px solid #45475a;
+    text-align: left;
+}
+
+th {
+    background: #313244;
+    color: #cdd6f4;
+    font-weight: 600;
+}
+
+td {
+    color: #bac2de;
+}
+
+tr:nth-child(even) {
+    background: #181825;
+}
+
+/* Rule: a border-width line of md-rule, space-md above and below. */
+hr {
+    margin: 12px 0;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Images, the failed image box among them, and diagrams: at most the column's width. */
 img,
 svg {
     max-width: 100%;
     height: auto;
 }
 
-pre {
+.tasty-diagram {
+    display: block;
+    margin: 0 0 1em;
+}
+
+/* Math: KaTeX's own style and fonts (/a/katex.min.css); display math scrolls sideways when wider
+   than the column. */
+.katex-display {
+    margin: 0 0 1em;
     overflow-x: auto;
+    overflow-y: hidden;
+}
+
+dl {
+    margin: 0 0 1em;
+}
+
+dt {
+    color: #cdd6f4;
+    font-weight: 600;
+}
+
+dd {
+    margin: 0 0 0.5em 1.5em;
 }
