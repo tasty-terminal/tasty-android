@@ -12,6 +12,7 @@
   <!-- Explorer -->
   <string name="explorer_up">Up one folder</string>
   <string name="explorer_reload">Read the folder again</string>
+  <string name="explorer_open_git">Open this folder in Git</string>
   <string name="explorer_reading">Reading folder</string>
   <string name="explorer_empty_title">Empty folder</string>
   <string name="explorer_size_unknown">Size unknown</string>

@@ -147,6 +147,31 @@ class ProbeScopeTest {
     }
 
     @Test
+    fun aFolderOpensInGitOnlyWithShellGitPathSchemeAndTheSameHosts() {
+        assertEquals(Availability.Available, GitUse.folderToGit(probe, connection))
+        val noShell = probe.copy(finding = found.copy(shell = Probed.Unknown))
+        assertEquals(off(UnavailableReason.ShellUnknown), GitUse.folderToGit(noShell, connection))
+        // No git says so even with the shell unknown: choosing a shell would not help.
+        val noGit = probe.copy(finding = found.copy(shell = Probed.Unknown, git = Probed.Known(false)))
+        assertEquals(off(UnavailableReason.GitMissing), GitUse.folderToGit(noGit, connection))
+        val gitUnknown = probe.copy(finding = found.copy(git = Probed.Unknown))
+        assertEquals(off(UnavailableReason.GitUnknown), GitUse.folderToGit(gitUnknown, connection))
+        val noScheme = probe.copy(finding = found.copy(path = Probed.Unknown))
+        assertEquals(off(UnavailableReason.PathSchemeUnknown), GitUse.folderToGit(noScheme, connection))
+        // A jump host of its own, another user, another config generation: different hosts.
+        val jumped = connection.copy(jumps = listOf(HostHop("jump.example", 22, "j")))
+        assertEquals(off(UnavailableReason.SftpTargetDiffers), GitUse.folderToGit(probe, jumped))
+        val user = connection.copy(target = host.copy(user = "other"))
+        assertEquals(off(UnavailableReason.SftpTargetDiffers), GitUse.folderToGit(probe, user))
+        val later = connection.copy(configGeneration = 2u)
+        assertEquals(off(UnavailableReason.SftpTargetDiffers), GitUse.folderToGit(probe, later))
+        assertEquals(off(UnavailableReason.SftpTargetDiffers), GitUse.folderToGit(probe, null))
+        // The version is the Git page's to say.
+        val old = probe.copy(finding = found.copy(version = GitVersion(2, 10, 0)))
+        assertEquals(Availability.Available, GitUse.folderToGit(old, connection))
+    }
+
+    @Test
     fun everyViewRunsInEveryShellOnceTheViewsCan() {
         for (shell in ShellKind.entries) {
             for (view in GitView.entries) {

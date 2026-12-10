@@ -203,6 +203,25 @@ object GitUse {
         return Availability.Available
     }
 
+    /**
+     * Whether Explorer's folder can open in Git: the shell known, `git` found, the path scheme
+     * known, and the SFTP session reaching the hosts the probe's command reached ([sftp] equal to
+     * the probe's connection; the Git page refuses any command whose hosts differ from the probe's).
+     * The Git version is left to the Git page, which says it.
+     */
+    fun folderToGit(
+        probe: ProbeResult,
+        sftp: ConnectionValue?,
+    ): Availability {
+        val f = probe.finding
+        if (f.git == Probed.Known(false)) return off(UnavailableReason.GitMissing)
+        if (f.shell !is Probed.Known) return off(UnavailableReason.ShellUnknown)
+        if (f.git !is Probed.Known) return off(UnavailableReason.GitUnknown)
+        if (f.path !is Probed.Known) return off(UnavailableReason.PathSchemeUnknown)
+        if (sftp == null || sftp != probe.connection) return off(UnavailableReason.SftpTargetDiffers)
+        return Availability.Available
+    }
+
     /** Whether the screen can say if `git` is there. */
     fun gitPresence(probe: ProbeResult): Probed<Boolean> = probe.finding.git
 

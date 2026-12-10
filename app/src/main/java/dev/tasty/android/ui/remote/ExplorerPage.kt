@@ -28,6 +28,7 @@ import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.Viewer
+import dev.tasty.android.remote.git.UnavailableReason
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.FeedbackTone
@@ -65,7 +66,14 @@ object ExplorerDestination : RemoteDestination {
         navigator: RemoteNavigator,
         keep: PageKeep,
     ) {
-        ExplorerPage(profileId, path, onClose = navigator::back, onGoToRemote = navigator::toHosts, keep = keep)
+        ExplorerPage(
+            profileId,
+            path,
+            onClose = navigator::back,
+            onGoToRemote = navigator::toHosts,
+            onOpenGit = { folder -> navigator.open(GitDestination.id, profileId, folder) },
+            keep = keep,
+        )
     }
 }
 
@@ -97,6 +105,9 @@ class ExplorerPages : ViewModel() {
  * The folders shown are kept across a recreation of the process, so the page comes back where it
  * was; the session opens again and the folder is read again. With [keep], a page another
  * destination covers keeps its model, its session and its folder until it leaves the stack.
+ *
+ * The first row of a folder read opens it in Git ([onOpenGit] with the folder's path) once the
+ * host's shell, Git, path style and destination allow it; until then it says why not.
  */
 @Composable
 fun ExplorerPage(
@@ -104,6 +115,7 @@ fun ExplorerPage(
     path: String?,
     onClose: () -> Unit,
     onGoToRemote: () -> Unit,
+    onOpenGit: (folder: String) -> Unit = {},
     keep: PageKeep? = null,
 ) {
     val context = LocalContext.current
@@ -116,7 +128,12 @@ fun ExplorerPage(
         remember(key) {
             pages.model(key) {
                 val line = AppFilesLine(net.connections, profileId)
-                ExplorerModel(line, kept, viewers = { file -> ImageViewerModel(file, line) })
+                ExplorerModel(
+                    line,
+                    kept,
+                    viewers = { file -> ImageViewerModel(file, line) },
+                    git = AppFolderGitCheck(net, profileId),
+                )
             }
         }
     // The kept pages of the remote screens: a page a destination covers is released when it leaves the stack.
@@ -159,6 +176,7 @@ fun ExplorerPage(
             onUp = model::up,
             onReload = model::reload,
             onTap = model::tap,
+            onOpenGit = { state.folder?.let(onOpenGit) },
             onCloseBand = model::closeBand,
             onAction = { action -> explorerAction(action, model, activity as? MainActivity, onGoToRemote) },
             onBandAction = { action ->
@@ -270,6 +288,7 @@ fun ExplorerContent(
     onCloseBand: () -> Unit,
     onAction: (FeedbackAction) -> Unit,
     onBandAction: (FeedbackAction) -> Unit = onAction,
+    onOpenGit: () -> Unit = {},
 ) {
     val body = state.body
     val actions =
@@ -311,7 +330,9 @@ fun ExplorerContent(
             }
 
             is ExplorerBody.Listing -> {
+                // The way to Git is the first row of every folder read, an empty one too.
                 if (body.entries.isEmpty()) {
+                    GitRow(state.git, onOpenGit)
                     Replace(
                         stringResource(R.string.explorer_empty_title),
                         tone = FeedbackTone.Empty,
@@ -319,9 +340,10 @@ fun ExplorerContent(
                     )
                 } else {
                     RowList {
+                        item(key = "git") { GitRow(state.git, onOpenGit) }
                         // Two names that were not UTF-8 can come as the same path: the place keeps keys apart.
-                        itemsIndexed(body.entries, key = { index, shown -> "$index:${shown.entry.path}" }) { _, shown ->
-                            EntryRow(shown, place, onTap)
+                        itemsIndexed(body.entries, key = { i, shown -> "$i:${shown.entry.path}" }) { i, shown ->
+                            EntryRow(shown, place, onTap, rule = i == 0)
                         }
                     }
                 }
@@ -383,12 +405,59 @@ internal fun queuedWords(ahead: AttemptInfo): Words? {
     return alias?.let { words(R.string.conn_queued_body, words(kind.label), it) }
 }
 
+/**
+ * The row that opens the folder in Git: on with a chevron when [git] allows it, else off with the
+ * reason in the words the Git page uses for its worktrees.
+ */
+@Composable
+private fun GitRow(
+    git: FolderGit,
+    onOpenGit: () -> Unit,
+) {
+    val reason =
+        when (git) {
+            FolderGit.On -> null
+            FolderGit.NotChecked -> R.string.cross_not_checked
+            is FolderGit.Off -> folderGitReason(git.reason)
+        }
+    ListRow(
+        name = stringResource(R.string.explorer_open_git),
+        icon = TastyIcons.gitBranch,
+        chevron = reason == null,
+        enabled = reason == null,
+        reason = reason?.let { stringResource(it) },
+        onClick = onOpenGit,
+    )
+}
+
+/**
+ * The words of why Explorer's folder does not open in Git. A probe whose command could not be
+ * matched to a destination says what the Git page says then: the shell is not known.
+ */
+internal fun folderGitReason(reason: UnavailableReason): Int =
+    when (reason) {
+        UnavailableReason.ShellUnknown, UnavailableReason.TargetDiffers -> R.string.cross_shell_unknown
+
+        UnavailableReason.GitMissing -> R.string.cross_no_git
+
+        UnavailableReason.PathSchemeUnknown -> R.string.cross_path_style_unknown
+
+        UnavailableReason.SftpTargetDiffers -> R.string.cross_target_differs
+
+        UnavailableReason.GitUnknown,
+        UnavailableReason.VersionUnknown,
+        UnavailableReason.GitTooOld,
+        UnavailableReason.ShellCannotCarry,
+        -> R.string.cross_not_checked
+    }
+
 /** One entry: its glyph, its name and mark, its second line, and a chevron when it opens something. */
 @Composable
 private fun EntryRow(
     shown: ShownEntry,
     place: FeedbackPlace,
     onTap: (ShownEntry) -> Unit,
+    rule: Boolean = false,
 ) {
     val entry = shown.entry
     val reason = closedRowReason(shown, place)?.text()
@@ -407,6 +476,7 @@ private fun EntryRow(
         chevron = !shown.closed && (shown.isFolder || shown.opensViewer),
         enabled = !shown.closed,
         reason = reason,
+        rule = rule,
         onClick = { onTap(shown) },
     )
 }

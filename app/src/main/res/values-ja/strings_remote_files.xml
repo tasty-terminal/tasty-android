@@ -12,6 +12,7 @@
   <!-- Explorer -->
   <string name="explorer_up">上の階層へ</string>
   <string name="explorer_reload">フォルダーを再読み込み</string>
+  <string name="explorer_open_git">このフォルダーを Git で開く</string>
   <string name="explorer_reading">フォルダーを読み込み中</string>
   <string name="explorer_empty_title">このフォルダーは空です</string>
   <string name="explorer_size_unknown">サイズ不明</string>

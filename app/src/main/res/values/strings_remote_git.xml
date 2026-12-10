@@ -9,6 +9,8 @@
   <string name="cross_path_style_unknown">The host\'s path style is not known</string>
   <string name="cross_target_differs">SFTP and Git reach different destinations</string>
   <string name="cross_not_checked">Not checked yet</string>
+  <string name="cross_shell_unknown">The host\'s shell is not known</string>
+  <string name="cross_no_git">Git was not found on this host</string>
   <string name="conn_session_lost_title">The SSH session was lost</string>
   <string name="git_reload">Run the view again</string>
   <string name="git_check_command">Check SSH settings for Git</string>

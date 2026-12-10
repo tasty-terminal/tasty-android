@@ -12,6 +12,7 @@
   <!-- Explorer -->
   <string name="explorer_up">상위 폴더로</string>
   <string name="explorer_reload">폴더 새로고침</string>
+  <string name="explorer_open_git">Git에서 이 폴더 열기</string>
   <string name="explorer_reading">폴더를 읽는 중</string>
   <string name="explorer_empty_title">이 폴더는 비어 있습니다</string>
   <string name="explorer_size_unknown">크기 알 수 없음</string>

@@ -19,6 +19,7 @@ import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.RemoteFiles
 import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
+import dev.tasty.android.remote.git.UnavailableReason
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -737,5 +738,81 @@ class ExplorerModelTest {
         val late = Session(source)
         open.result.complete(OpenResult.Opened(late))
         waitFor { late.closes.get() == 1 }
+    }
+
+    /** A check whose answers the test gives, one per check, in order. */
+    private class Check : FolderGitCheck {
+        val answers = LinkedBlockingQueue<CompletableFuture<FolderGit>>()
+        val checks = AtomicInteger()
+        val releases = AtomicInteger()
+
+        override fun check(): FolderGit {
+            checks.incrementAndGet()
+            val answer = CompletableFuture<FolderGit>()
+            answers += answer
+            return answer.get(5, TimeUnit.SECONDS)
+        }
+
+        override fun release() {
+            releases.incrementAndGet()
+        }
+
+        fun next(): CompletableFuture<FolderGit> = checkNotNull(answers.poll(5, TimeUnit.SECONDS)) { "no check" }
+    }
+
+    @Test
+    fun theWayToGitIsNotCheckedUntilTheCheckAnswersAfterTheSessionOpens() {
+        val check = Check()
+        model = ExplorerModel(line, git = check)
+        assertEquals(FolderGit.NotChecked, state.git)
+        model.start()
+        // Nothing is checked before a session is there.
+        assertEquals(0, check.checks.get())
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        val answer = check.next()
+        waitFor { listed() }
+        assertEquals(FolderGit.NotChecked, state.git)
+        answer.complete(FolderGit.Off(UnavailableReason.SftpTargetDiffers))
+        waitFor { state.git != FolderGit.NotChecked }
+        assertEquals(FolderGit.Off(UnavailableReason.SftpTargetDiffers), state.git)
+        // A folder entered keeps the answer: it holds for the host, not for a folder.
+        model.tap(shown("src"))
+        waitFor { state.folder == "/home/dev/src" && listed() }
+        assertEquals(FolderGit.Off(UnavailableReason.SftpTargetDiffers), state.git)
+        assertEquals(1, check.checks.get())
+    }
+
+    @Test
+    fun aNewSessionChecksAgainAndOnlyTheLastAnswerCounts() {
+        val check = Check()
+        model = ExplorerModel(line, git = check)
+        model.start()
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        val first = check.next()
+        waitFor { listed() }
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        val second = check.next()
+        second.complete(FolderGit.On)
+        waitFor { state.git == FolderGit.On }
+        // The first check's answer comes late: dropped.
+        first.complete(FolderGit.NotChecked)
+        Thread.sleep(50)
+        assertEquals(FolderGit.On, state.git)
+    }
+
+    @Test
+    fun endReleasesTheCheckAndDropsItsAnswer() {
+        val check = Check()
+        model = ExplorerModel(line, git = check)
+        model.start()
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        val answer = check.next()
+        waitFor { listed() }
+        model.end()
+        assertEquals(1, check.releases.get())
+        answer.complete(FolderGit.On)
+        Thread.sleep(50)
+        assertEquals(FolderGit.NotChecked, state.git)
     }
 }

@@ -150,7 +150,7 @@ data class SizeAsk(
  * until the first is known), the listing or what takes its place ([body]), the band of a connection
  * that waits for a network ([noNetwork]), a band of a tapped file ([band]), a size question ([ask])
  * and the file shown in the viewer ([viewer]). [opens] counts the sessions opened, so a hint about
- * other connections can start from each.
+ * other connections can start from each. [git] says whether the folder can open in Git.
  */
 data class ExplorerState(
     val history: List<String> = emptyList(),
@@ -160,6 +160,7 @@ data class ExplorerState(
     val band: ExplorerBand? = null,
     val ask: SizeAsk? = null,
     val viewer: ViewerFile? = null,
+    val git: FolderGit = FolderGit.NotChecked,
 ) {
     /** The folder shown, once one is known. */
     val folder: String? get() = history.lastOrNull()
@@ -195,11 +196,16 @@ data class ExplorerState(
  * time; a lost session stops them and shows in place of the listing.
  *
  * Of the files tapped, only the last one looked at counts: an older answer opens nothing.
+ *
+ * Whether the folder can open in Git ([ExplorerState.git]) is checked with [git] after each session
+ * opens, behind the listing; until its answer comes it is not checked yet, and only the answer of
+ * the last check counts.
  */
 class ExplorerModel(
     private val line: FilesLine,
     history: List<String> = emptyList(),
     private val viewers: ((ViewerFile) -> ImageViewerModel)? = null,
+    private val git: FolderGitCheck? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : ScreenOwner {
     override val kind = OwnerKind.Explorer
@@ -233,6 +239,9 @@ class ExplorerModel(
 
     // The turn of the last file tapped. Guarded by this.
     private var looking = 0L
+
+    // The number of the last check of the way to Git. Guarded by this.
+    private var gitCheck = 0L
 
     // Viewers closed whose end has not run yet; Explorer's end ends them. Guarded by this.
     private val leaving = mutableListOf<ImageViewerModel>()
@@ -317,6 +326,7 @@ class ExplorerModel(
             return
         }
         shown.update { it.copy(opens = it.opens + 1) }
+        checkGit()
         val folder = shown.value.folder
         if (folder != null) {
             read(folder, again = false)
@@ -335,6 +345,23 @@ class ExplorerModel(
             // The app closed it; its notice says why.
             is SftpResult.Closed -> {
                 Unit
+            }
+        }
+    }
+
+    /** Checks whether the folder can open in Git, off this thread; only the last check's answer counts. */
+    private fun checkGit() {
+        val check = git ?: return
+        val mine =
+            synchronized(this) {
+                if (ended) return
+                shown.update { it.copy(git = FolderGit.NotChecked) }
+                ++gitCheck
+            }
+        scope.launch {
+            val found = check.check()
+            synchronized(this@ExplorerModel) {
+                if (!ended && mine == gitCheck) shown.update { it.copy(git = found) }
             }
         }
     }
@@ -855,6 +882,7 @@ class ExplorerModel(
                 all
             }
         left.forEach(ImageViewerModel::end)
+        git?.release()
         line.release(this)
         scope.cancel()
     }

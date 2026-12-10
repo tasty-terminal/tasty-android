@@ -9,6 +9,8 @@
   <string name="cross_path_style_unknown">ホストのパス形式が不明</string>
   <string name="cross_target_differs">SFTP と Git の接続先が異なる</string>
   <string name="cross_not_checked">まだ確認していない</string>
+  <string name="cross_shell_unknown">ホストのシェルが不明です</string>
+  <string name="cross_no_git">このホストに Git が見つかりません</string>
   <string name="conn_session_lost_title">SSH セッションが切断されました</string>
   <string name="git_reload">再実行</string>
   <string name="git_check_command">Git 用の SSH 設定を確認</string>

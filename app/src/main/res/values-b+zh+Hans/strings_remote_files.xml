@@ -12,6 +12,7 @@
   <!-- Explorer -->
   <string name="explorer_up">转到上级文件夹</string>
   <string name="explorer_reload">刷新文件夹</string>
+  <string name="explorer_open_git">在 Git 中打开此文件夹</string>
   <string name="explorer_reading">正在读取文件夹</string>
   <string name="explorer_empty_title">此文件夹为空</string>
   <string name="explorer_size_unknown">大小未知</string>
