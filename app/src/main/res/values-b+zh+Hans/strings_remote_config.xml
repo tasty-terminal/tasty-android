@@ -118,7 +118,7 @@
   <string name="inspect_undecided_generic">尚未确定。</string>
   <string name="inspect_untargeted_band">没有针对连接目标的设置值。主机未注册。</string>
   <string name="inspect_stopped_band">没有针对连接目标的设置值。主机注册已中断。</string>
-  <string name="inspect_stopped_changed">读取主机配置时，配置发生了变化。</string>
+  <string name="inspect_stopped_changed">读取期间主机或其注册已更改。</string>
   <string name="inspect_stopped_passphrase">未在规定时间内输入口令。</string>
   <string name="inspect_settings_heading">SSH 设置</string>
   <string name="inspect_source_default">默认</string>

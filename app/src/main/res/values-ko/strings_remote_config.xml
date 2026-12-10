@@ -118,7 +118,7 @@
   <string name="inspect_undecided_generic">아직 결정되지 않았습니다.</string>
   <string name="inspect_untargeted_band">연결 대상별 설정값이 없습니다. 호스트가 등록되지 않았습니다.</string>
   <string name="inspect_stopped_band">연결 대상별 설정값이 없습니다. 호스트 등록이 중단되었습니다.</string>
-  <string name="inspect_stopped_changed">호스트 설정을 읽는 중에 설정이 변경되었습니다.</string>
+  <string name="inspect_stopped_changed">읽는 동안 호스트나 그 등록이 바뀌었습니다.</string>
   <string name="inspect_stopped_passphrase">제한 시간 내에 암호 문구를 입력하지 않았습니다.</string>
   <string name="inspect_settings_heading">SSH 설정</string>
   <string name="inspect_source_default">기본값</string>

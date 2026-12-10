@@ -118,7 +118,7 @@
   <string name="inspect_undecided_generic">まだ確定していません。</string>
   <string name="inspect_untargeted_band">接続先ごとの設定値はありません。ホストが登録されませんでした。</string>
   <string name="inspect_stopped_band">接続先ごとの設定値はありません。ホストの登録が中断されました。</string>
-  <string name="inspect_stopped_changed">ホストの設定を読み込んでいる間に、設定が変更されました。</string>
+  <string name="inspect_stopped_changed">読み込み中にホストまたはその登録が変わりました。</string>
   <string name="inspect_stopped_passphrase">制限時間内にパスフレーズが入力されませんでした。</string>
   <string name="inspect_settings_heading">SSH 設定</string>
   <string name="inspect_source_default">デフォルト</string>
