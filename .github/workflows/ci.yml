@@ -145,10 +145,10 @@ jobs:
         with:
           validate-wrappers: true
 
-      # Builds the notice again from cargo-about, notices/ and the Gradle release runtime classpath,
-      # and fails when it differs from the committed file. After setup-gradle because it runs Gradle.
-      - name: License notice is up to date (THIRD_PARTY_NOTICES.txt)
-        run: scripts/notices.sh check
+      # Only the icon part of the notice: the row of each icon has to come with the commit that
+      # draws it. The whole notice is checked by the release workflow (release.yml).
+      - name: License notice lists every icon (notices/icons.tsv)
+        run: scripts/notices.sh icons
 
       - name: Check formatting
         run: ./gradlew spotlessCheck

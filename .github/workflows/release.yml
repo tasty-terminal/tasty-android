@@ -1,0 +1,209 @@
+name: Release
+
+# A release is a v<versionName> tag on a commit of main (docs/dev-guide/release.md). Pushing the
+# tag runs the checks that only matter in the build that is released. workflow_dispatch runs the
+# same checks on any branch without a tag; the tag checks are left out then.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # All history and tags: main for the ancestor check, the tags for the last versionCode.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The released build comes from main only. A tag on a commit that is not on main is not a
+      # release.
+      - name: Verify the tag commit is on main
+        if: github.event_name == 'push'
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          tag_commit=$(git rev-parse "HEAD^{commit}")
+          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $tag_commit, which is not on origin/main"
+            exit 1
+          fi
+          echo "$tag_commit of $GITHUB_REF_NAME is on origin/main"
+
+      - name: Tag version is versionName
+        if: github.event_name == 'push'
+        run: |
+          tag_version=${GITHUB_REF_NAME#v}
+          names=$(sed -n 's/^ *versionName = "\([^"]*\)"$/\1/p' app/build.gradle.kts)
+          if [ "$(printf '%s\n' "$names" | grep -c .)" -ne 1 ]; then
+            echo "::error::expected one versionName in app/build.gradle.kts, got: ${names:-none}"
+            exit 1
+          fi
+          if [ "$tag_version" != "$names" ]; then
+            echo "::error::Tag version ($tag_version) != versionName ($names) in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "tag $GITHUB_REF_NAME matches versionName $names"
+
+      # A versionCode that is not above the last release's cannot be installed over it. The last
+      # release is the highest v* tag in the history of origin/main, so a v* tag that was refused
+      # for not being on main does not count. On a tag push the tag being released is left out by
+      # its name; a run by hand leaves out no tag.
+      - name: versionCode is above the last release tag
+        run: |
+          version_code() {
+            sed -n 's/^ *versionCode = \([0-9][0-9]*\)$/\1/p'
+          }
+          now=$(version_code < app/build.gradle.kts)
+          if [ "$(printf '%s\n' "$now" | grep -c .)" -ne 1 ]; then
+            echo "::error::expected one versionCode in app/build.gradle.kts, got: ${now:-none}"
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          self=
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            self=$GITHUB_REF_NAME
+          fi
+          last=$(git tag --list 'v*' --merged origin/main --sort=-v:refname | awk -v self="$self" '$0 != self' | head -n 1)
+          if [ -z "$last" ]; then
+            echo "no v* tag on origin/main${self:+ other than $self}, so this is the first release; versionCode $now is not compared"
+            exit 0
+          fi
+          before=$(git show "$last:app/build.gradle.kts" | version_code)
+          if [ "$(printf '%s\n' "$before" | grep -c .)" -ne 1 ]; then
+            echo "::error::expected one versionCode in app/build.gradle.kts of $last, got: ${before:-none}"
+            exit 1
+          fi
+          if [ "$now" -le "$before" ]; then
+            echo "::error::versionCode $now is not above $before of $last; raise it in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "versionCode $now is above $before of $last"
+
+  release-checks:
+    needs: verify-version
+    runs-on: ubuntu-latest
+    # A run without its Rust cache installs the three cargo tools (18m02s measured in the build job
+    # of ci.yml) and builds the release APK on top.
+    timeout-minutes: 45
+    # Pinned cargo tool versions, the same as in the build job of ci.yml. They are also part of the
+    # Rust cache key below, so raising one starts a new cache entry that saves the newly installed
+    # binary.
+    env:
+      TOOL_CARGO_NDK_VERSION: 4.1.2
+      TOOL_CARGO_DENY_VERSION: 0.20.2
+      TOOL_CARGO_ABOUT_VERSION: 0.9.3
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The runner image may not ship platform 37 and build-tools 37.0.0 yet.
+      - name: Install Android SDK packages
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"
+
+      # rust/rust-toolchain.toml pins the toolchain and Android targets; rustup installs them on first use.
+      - name: Install Rust toolchain
+        working-directory: rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # Restored before the cargo installs below: the cache keeps the installed binaries, so a
+      # warm run does not compile cargo-ndk again. rust-cache leaves out of the cache any binary
+      # that was in ~/.cargo/bin before this step, and skips the save on a full key match; the
+      # tool versions in the key make a run that installs them end in a save.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: cargo-ndk-${{ env.TOOL_CARGO_NDK_VERSION }}-cargo-deny-${{ env.TOOL_CARGO_DENY_VERSION }}-cargo-about-${{ env.TOOL_CARGO_ABOUT_VERSION }}
+
+      - name: Install cargo-ndk ${{ env.TOOL_CARGO_NDK_VERSION }} unless the Rust cache restored it
+        working-directory: rust
+        run: |
+          want="$TOOL_CARGO_NDK_VERSION"
+          # Skip only when the command succeeds and prints exactly "cargo-ndk $want"; a failed
+          # command, another version or a pre-release counts as not installed.
+          if have=$(cargo ndk --version 2>/dev/null) && [ "$have" = "cargo-ndk $want" ]; then
+            echo "$have restored from the Rust cache; not installing"
+          else
+            echo "cargo-ndk $want not found (got: ${have:-nothing}); installing"
+            cargo install cargo-ndk --version "$want" --locked
+          fi
+
+      - name: Install cargo-deny ${{ env.TOOL_CARGO_DENY_VERSION }} unless the Rust cache restored it
+        working-directory: rust
+        run: |
+          want="$TOOL_CARGO_DENY_VERSION"
+          # Skip only when the command succeeds and prints exactly "cargo-deny $want"; a failed
+          # command, another version or a pre-release counts as not installed.
+          if have=$(cargo deny --version 2>/dev/null) && [ "$have" = "cargo-deny $want" ]; then
+            echo "$have restored from the Rust cache; not installing"
+          else
+            echo "cargo-deny $want not found (got: ${have:-nothing}); installing"
+            cargo install cargo-deny --version "$want" --locked
+          fi
+
+      # cargo-about builds the Rust part of THIRD_PARTY_NOTICES.txt (scripts/notices.sh). Its binary
+      # needs the cli feature.
+      - name: Install cargo-about ${{ env.TOOL_CARGO_ABOUT_VERSION }} unless the Rust cache restored it
+        working-directory: rust
+        run: |
+          want="$TOOL_CARGO_ABOUT_VERSION"
+          # Skip only when the command succeeds and prints exactly "cargo-about $want"; a failed
+          # command, another version or a pre-release counts as not installed.
+          if have=$(cargo about --version 2>/dev/null) && [ "$have" = "cargo-about $want" ]; then
+            echo "$have restored from the Rust cache; not installing"
+          else
+            echo "cargo-about $want not found (got: ${have:-nothing}); installing"
+            cargo install cargo-about --version "$want" --locked --features cli
+          fi
+      # Advisories come out whatever the commits change, so they are checked here and not on every
+      # commit (rust/deny.toml). Same root and policy as the licenses, bans and sources step of the
+      # build job of ci.yml.
+      - name: cargo deny (advisories)
+        working-directory: rust
+        run: cargo deny --locked --manifest-path tasty-mobile-core/Cargo.toml --config deny.toml check advisories
+
+      # Caches Gradle state and checks the wrapper jar checksum.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+
+      # Builds the notice again from cargo-about, notices/ and the Gradle release runtime classpath,
+      # and fails when it differs from the committed file. After setup-gradle because it runs Gradle.
+      - name: License notice is up to date (THIRD_PARTY_NOTICES.txt)
+        run: scripts/notices.sh check
+
+      - name: Build and lint the release APK
+        run: ./gradlew assembleRelease lintRelease
+
+      # The APK carries the notice that the check above compared with the dependencies.
+      - name: License notice in the release APK is the committed file
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::expected one release APK, got: ${apks[*]:-none}"
+            exit 1
+          fi
+          unzip -p "${apks[0]}" assets/THIRD_PARTY_NOTICES.txt > "$RUNNER_TEMP/apk-notice.txt"
+          cmp "$RUNNER_TEMP/apk-notice.txt" THIRD_PARTY_NOTICES.txt
+          echo "assets/THIRD_PARTY_NOTICES.txt of ${apks[0]} is the committed file"
+
+      # Signing, store upload and a GitHub Release are not decided yet; they come here.
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
