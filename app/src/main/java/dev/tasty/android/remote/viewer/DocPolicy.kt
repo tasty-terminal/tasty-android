@@ -44,10 +44,17 @@ class DocPage(
      * [DocKind.Diagram] only, from [DocPolicy.newNonce].
      */
     val scriptNonce: String? = null,
+    /**
+     * Files the app made for this page, by name, answered at `/p/<name>` ([DocAddress.MADE]): a
+     * diagram drawn as an SVG image, the style of its math. Each name is one path part of a type
+     * [DocPolicy.madeType] knows.
+     */
+    val files: Map<String, ByteArray> = emptyMap(),
 ) {
     init {
         require((kind == DocKind.Diagram) == (scriptNonce != null)) { "a nonce goes with a diagram page only" }
         if (scriptNonce != null) require(DocPolicy.isNonce(scriptNonce)) { "not a nonce the policy can carry" }
+        for (name in files.keys) require(DocAddress.isMadeName(name)) { "not a name of a file the app made" }
     }
 }
 
@@ -182,6 +189,15 @@ object DocPolicy {
         given: String?,
     ): String = if (given != null && type.kind == ResourceKind.Image && given.startsWith("image/")) given else type.mime
 
+    /**
+     * The type a file the app made for a page, named [name], is answered as, or null for one it
+     * does not make: an image (SVG or PNG) or a style sheet.
+     */
+    fun madeType(name: String): ResourceType? {
+        val type = typeOf(name) ?: return null
+        return type.takeIf { it.mime in MADE_TYPES }
+    }
+
     /** The type one of the app's own files named [name] is answered as, or null for none. */
     fun bundledType(name: String): ResourceType? = typeOf(name)
 
@@ -189,6 +205,8 @@ object DocPolicy {
         val extension = FileFormat.extensionOf(name) ?: return null
         return TYPES[extension.lowercase(Locale.ROOT)]
     }
+
+    private val MADE_TYPES = setOf("image/svg+xml", "image/png", "text/css")
 
     private const val NONCE_BYTES = 18
     private const val MIN_NONCE_LENGTH = 16

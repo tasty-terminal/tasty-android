@@ -234,6 +234,30 @@ class DocAddressTest {
     }
 
     @Test
+    fun theFilesTheAppMadeForThePageHaveTheirOwnPath() {
+        val address = DocAddress.of(1, "/home/dev/docs/README.md", RUN)
+        val svg = ResourceType(ResourceKind.Image, "image/svg+xml")
+        val css = ResourceType(ResourceKind.Style, "text/css")
+        assertEquals(DocRoute.Made("d0.svg", svg), address.get("/p/d0.svg"))
+        // A style the app made is taken by a Markdown page too.
+        assertEquals(DocRoute.Made("math.css", css), address.get("/p/math.css", kind = DocKind.Markdown))
+        assertEquals(DocRoute.Refused(Refusal.Type), address.get("/p/run.js"))
+        assertEquals(DocRoute.Refused(Refusal.Type), address.get("/p/font.woff2"))
+        assertEquals(DocRoute.Refused(Refusal.OutsideFolder), address.get("/p/a/d0.svg"))
+        assertEquals(DocRoute.Refused(Refusal.OutsideFolder), address.get("/p/"))
+        assertEquals(DocRoute.Refused(Refusal.BadPath), address.get("/p/.d0.svg"))
+        assertTrue(DocAddress.isMadeName("d0.svg"))
+        for (name in listOf("", "a/b.svg", "../d0.svg", "d 0.svg", "x.js", "x.html", "x")) {
+            assertFalse(name, DocAddress.isMadeName(name))
+        }
+        val files = mapOf("d0.svg" to byteArrayOf(1))
+        DocPage(DocKind.Markdown, "/home/dev/docs/README.md", "", files = files)
+        assertThrows(IllegalArgumentException::class.java) {
+            DocPage(DocKind.Markdown, "/home/dev/docs/README.md", "", files = mapOf("x.js" to byteArrayOf(1)))
+        }
+    }
+
+    @Test
     fun decodingKeepsTheNamesAsTheyAre() {
         assertEquals(listOf("a b", "한", "c~d"), DocAddress.decodePath("/a%20b/%ED%95%9C/c~d"))
         assertEquals(listOf<String>(), DocAddress.decodePath("/"))

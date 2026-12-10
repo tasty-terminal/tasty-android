@@ -21,6 +21,12 @@ sealed interface DocRoute {
         val type: ResourceType,
     ) : DocRoute
 
+    /** A file the app made for the page ([DocPage.files]): a diagram drawn as an image, a style. */
+    data class Made(
+        val name: String,
+        val type: ResourceType,
+    ) : DocRoute
+
     /** A file of the document's folder or a folder under it, to be read from the remote. */
     data class Resource(
         /** The SFTP path, in the document's folder or under it. */
@@ -66,8 +72,9 @@ enum class Refusal {
  *
  * Addresses: the page is at `/r/<folders>/<name>` for an absolute SFTP path and `/h/<folders>/<name>`
  * for one under the home folder, each name percent-encoded; the app's own files are at
- * `/a/<name>` ([BUNDLED]). A relative address in the page resolves against the page's, so a path
- * under its folder maps back to the remote folder.
+ * `/a/<name>` ([BUNDLED]) and the files it made for the page at `/p/<name>` ([MADE]). A relative
+ * address in the page resolves against the page's, so a path under its folder maps back to the
+ * remote folder.
  */
 class DocAddress private constructor(
     val generation: Long,
@@ -129,6 +136,12 @@ class DocAddress private constructor(
             if (!BUNDLED_NAME.matches(file)) return DocRoute.Refused(Refusal.BadPath)
             val type = DocPolicy.bundledType(file) ?: return DocRoute.Refused(Refusal.Type)
             return DocRoute.Bundled(file, type)
+        }
+        if (parts.firstOrNull() == MADE.trim('/')) {
+            val file = parts.drop(1).singleOrNull() ?: return DocRoute.Refused(Refusal.OutsideFolder)
+            if (!BUNDLED_NAME.matches(file)) return DocRoute.Refused(Refusal.BadPath)
+            val type = DocPolicy.madeType(file) ?: return DocRoute.Refused(Refusal.Type)
+            return DocRoute.Made(file, type)
         }
         val root = if (absolute) ABSOLUTE.trim('/') else HOME.trim('/')
         if (parts.firstOrNull() != root) return DocRoute.Refused(Refusal.OutsideFolder)
@@ -194,6 +207,12 @@ class DocAddress private constructor(
 
         /** Where the app's own files are. */
         const val BUNDLED = "/a/"
+
+        /** Where the files the app made for a page are ([DocPage.files]). */
+        const val MADE = "/p/"
+
+        /** Whether [name] can name a file the app made for a page: one path part, of a type it makes. */
+        fun isMadeName(name: String): Boolean = BUNDLED_NAME.matches(name) && DocPolicy.madeType(name) != null
 
         /**
          * Where the links of a page are: `/l/<number>`, a number of the app's table of the page's

@@ -174,16 +174,16 @@ fun interface BundledFiles {
 
 /**
  * A WebView that shows one remote document at a time and lets nothing of it out. It loads only
- * from its own virtual origin, answered by the app: the page from [show], the app's own files, and
- * the page's relative images, styles and fonts in its folder (no styles for a Markdown page), read
- * through [DocListener.resource]. Everything else is answered with an empty failure. It follows no
- * navigation and keeps no history to go back to; a tapped link goes to [DocListener.linkTapped]. It
- * opens no window, starts no download, grants no permission, keeps no cookie or cache, and lets no
- * service worker run. Each page gets an origin no other page gets (see [DocAddress]), and what
- * [WebStorage] deletes of what a page kept there (IndexedDB) is deleted when the next page starts
- * and when the frame closes. WebStorage does not delete Cache Storage: what a page put there stays,
- * at an origin no later page gets. Only a diagram page runs scripts, and only the app's (see
- * [DocPolicy]).
+ * from its own virtual origin, answered by the app: the page from [show], the app's own files, the
+ * files the app made for the page ([DocPage.files]), and the page's relative images, styles and
+ * fonts in its folder (no styles for a Markdown page), read through [DocListener.resource].
+ * Everything else is answered with an empty failure. It follows no navigation and keeps no history
+ * to go back to; a tapped link goes to [DocListener.linkTapped]. It opens no window, starts no
+ * download, grants no permission, keeps no cookie or cache, and lets no service worker run. Each
+ * page gets an origin no other page gets (see [DocAddress]), and what [WebStorage] deletes of what
+ * a page kept there (IndexedDB) is deleted when the next page starts and when the frame closes.
+ * WebStorage does not delete Cache Storage: what a page put there stays, at an origin no later page
+ * gets. Only a diagram page runs scripts, and only the app's (see [DocPolicy]).
  *
  * Make it, use it and close it on the main thread.
  */
@@ -343,6 +343,15 @@ class DocFrame(
                         null
                     }
                 stream?.let { response(route.type.mime, current.headers, Guarded(it)) } ?: refusal(current.headers)
+            }
+
+            is DocRoute.Made -> {
+                val bytes = current.page.files[route.name]
+                if (bytes != null) {
+                    response(route.type.mime, current.headers, ByteArrayInputStream(bytes))
+                } else {
+                    refusal(current.headers)
+                }
             }
 
             is DocRoute.Resource -> {
