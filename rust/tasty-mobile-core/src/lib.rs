@@ -14,6 +14,8 @@
 
 #[cfg(test)]
 mod device;
+// Exposed to the app with the next changes.
+#[allow(dead_code)]
 mod doc_render;
 mod file_change;
 mod image_decode;
