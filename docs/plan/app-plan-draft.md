@@ -168,7 +168,7 @@ minSdk:
 | F-Droid | 오픈소스 사용자에게 맞는다 | 재현 가능한 빌드 등 요구 조건이 있다 |
 | 여러 경로를 함께 | 사용자층이 넓어진다 | 서명과 릴리스 관리가 늘어난다 |
 
-applicationId·namespace: 골격은 임시 값 `dev.tasty.android`를 쓴다. 기존 Tasty 패키지 관례를 찾지 못해 고른 값이며, 정해야 할 항목이다(배포 뒤에는 바꾸기 어렵다).
+applicationId·namespace: 둘 다 `io.github.tasty_terminal.tasty`로 정했다(2026-12-10 사용자 결정). 데스크톱 macOS 번들 id `io.github.tasty-terminal.tasty`와 같은 계열이고, Android id에는 하이픈을 쓸 수 없어 `tasty_terminal`로 적는다. 배포 뒤에는 applicationId를 바꿀 수 없다. 바꾸면 다른 앱이 되어 이미 설치한 앱이 업데이트를 받지 못한다. namespace(R 클래스가 생기는 패키지)와 Kotlin 소스 패키지 `dev.tasty.android`는 내부 이름이라 배포 뒤에도 바꿀 수 있다.
 
 ## 5. 공유 Rust 크레이트 후보
 
