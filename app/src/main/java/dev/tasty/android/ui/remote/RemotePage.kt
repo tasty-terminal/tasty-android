@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupItem
@@ -40,6 +39,7 @@ import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.TitleAction
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext

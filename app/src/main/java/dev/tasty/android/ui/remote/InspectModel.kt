@@ -2,13 +2,13 @@ package dev.tasty.android.ui.remote
 
 import androidx.annotation.WorkerThread
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.SshDiagnosis
 import dev.tasty.android.net.SshNotice
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

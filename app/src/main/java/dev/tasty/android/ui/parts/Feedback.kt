@@ -44,8 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import dev.tasty.android.R
 import dev.tasty.android.ui.TastyIcons
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**

@@ -37,7 +37,7 @@ class TerminalNoticeTest {
     private val lead = "Could not start the shell: "
     private val action = "Tap to try again."
     private val longReason =
-        "spawn /data/user/0/dev.tasty.android/files/usr/bin/login: No such file or directory (os error 2)"
+        "spawn /data/user/0/io.github.tasty_terminal.tasty/files/usr/bin/login: No such file or directory (os error 2)"
 
     @Test
     fun theExitedNoticeIsDrawnWholeEvenPastTheCap() {

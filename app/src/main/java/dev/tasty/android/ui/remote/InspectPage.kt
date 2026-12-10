@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.ui.InputPopup
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.GroupHeading
@@ -31,6 +30,7 @@ import dev.tasty.android.ui.parts.Reason
 import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
+import io.github.tasty_terminal.tasty.R
 import uniffi.tasty_net.ConfigFileRecord
 import uniffi.tasty_net.ConfigFileStateKind
 import uniffi.tasty_net.ResolverStateKind

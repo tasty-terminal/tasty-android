@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
 import dev.tasty.android.core.SshProfileException
@@ -11,6 +10,7 @@ import dev.tasty.android.net.SshKeyImportException
 import dev.tasty.android.net.SshTargetException
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.net.sshCause
+import io.github.tasty_terminal.tasty.R
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SshTargetFailure
 import java.io.IOException

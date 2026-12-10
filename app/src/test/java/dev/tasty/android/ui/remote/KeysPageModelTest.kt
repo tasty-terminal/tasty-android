@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.net.KeyDeletion
@@ -12,6 +11,7 @@ import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.net.SshKeyImportException
 import dev.tasty.android.net.SshKeys
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

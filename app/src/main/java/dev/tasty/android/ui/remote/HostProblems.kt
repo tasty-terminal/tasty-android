@@ -4,8 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import dev.tasty.android.R
 import dev.tasty.android.core.SshProfile
+import io.github.tasty_terminal.tasty.R
 
 /**
  * Something about a host that makes opening it fail until the user changes it. The Remote page

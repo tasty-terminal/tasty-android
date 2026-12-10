@@ -1,9 +1,9 @@
 package dev.tasty.android.ui.remote
 
 import androidx.annotation.StringRes
-import dev.tasty.android.R
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.net.SshOwner
+import io.github.tasty_terminal.tasty.R
 
 /** The kind of screen that opens SSH, named to a screen whose attempt waits behind its attempt. */
 enum class OwnerKind(

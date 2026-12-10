@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import androidx.annotation.WorkerThread
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshKeyException
@@ -18,6 +17,7 @@ import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.net.SshKeyImportException
 import dev.tasty.android.net.SshKeys
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

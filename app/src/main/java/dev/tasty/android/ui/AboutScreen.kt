@@ -27,7 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import dev.tasty.android.R
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**

@@ -30,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.net.toUri
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.net.SshKeys
 import dev.tasty.android.ui.InputPopup
 import dev.tasty.android.ui.ListPopup
@@ -50,6 +49,7 @@ import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowButton
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.TitleAction
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /** The popups of the Keys page, kept across a recreation of the activity by their names. */

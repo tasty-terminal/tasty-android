@@ -1,8 +1,8 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

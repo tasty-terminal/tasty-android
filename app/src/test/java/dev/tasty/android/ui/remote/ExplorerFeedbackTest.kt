@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.net.CloseReason
 import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.remote.files.DecodeExcess
@@ -12,6 +11,7 @@ import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.files.ViewerFailure
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

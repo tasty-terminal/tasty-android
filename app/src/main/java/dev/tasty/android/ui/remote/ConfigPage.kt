@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.Editor
@@ -38,6 +37,7 @@ import dev.tasty.android.ui.parts.ReasonTone
 import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.TitleAction
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /** What the discard confirmation leads to: leaving the page, or reading the file again. */

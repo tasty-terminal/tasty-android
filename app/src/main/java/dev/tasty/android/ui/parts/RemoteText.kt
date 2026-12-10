@@ -32,8 +32,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
-import dev.tasty.android.R
 import dev.tasty.android.ui.TastyIcons
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /** How a text sent by others folds. Rows are counted as shown, after wrapping. */

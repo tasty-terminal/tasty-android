@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
   <application
-    android:name=".TastyApp"
+    android:name="dev.tasty.android.TastyApp"
     android:allowBackup="false"
     android:dataExtractionRules="@xml/data_extraction_rules"
     android:fullBackupContent="@xml/backup_rules"
@@ -16,7 +16,7 @@
     android:supportsRtl="true"
     android:theme="@style/Theme.Tasty">
     <activity
-      android:name=".MainActivity"
+      android:name="dev.tasty.android.MainActivity"
       android:exported="true"
       android:windowSoftInputMode="adjustResize">
       <intent-filter>

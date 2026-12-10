@@ -20,13 +20,13 @@ plugins {
 }
 
 android {
-    namespace = "dev.tasty.android"
+    namespace = "io.github.tasty_terminal.tasty"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "dev.tasty.android"
+        applicationId = "io.github.tasty_terminal.tasty"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

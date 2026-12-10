@@ -29,7 +29,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
-import dev.tasty.android.R
 import dev.tasty.android.net.HostEndpoints
 import dev.tasty.android.remote.git.DiffData
 import dev.tasty.android.remote.git.DiffLineKind
@@ -65,6 +64,7 @@ import dev.tasty.android.ui.parts.ViewSwitch
 import dev.tasty.android.ui.parts.bottomRule
 import dev.tasty.android.ui.parts.diffDigits
 import dev.tasty.android.ui.parts.lineStyle
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch

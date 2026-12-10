@@ -714,8 +714,8 @@ class PartShotsTest {
                 "# the reporting database for the nightly jobs"
         val LONG_STDERR =
             listOf(
-                "debug1: Reading configuration data /data/user/0/dev.tasty.android/files/ssh/config",
-                "debug1: /data/user/0/dev.tasty.android/files/ssh/config line 7: Applying options for nas",
+                "debug1: Reading configuration data /data/user/0/io.github.tasty_terminal.tasty/files/ssh/config",
+                "debug1: /data/user/0/io.github.tasty_terminal.tasty/files/ssh/config line 7: Applying options for nas",
                 "debug1: Connecting to 10.0.0.20 [10.0.0.20] port 22.",
                 "debug1: Connection established.",
                 "debug1: Remote protocol version 2.0, remote software version OpenSSH_9.6",

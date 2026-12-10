@@ -2,8 +2,8 @@ package dev.tasty.android.terminal
 
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.tasty.android.R
 import dev.tasty.android.terminal.NoticeViews.bare
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,6 +103,6 @@ class TerminalNoticeStartFailedTest {
 
         // A path and an OS error, longer than the notice holds at any width.
         const val LONG_REASON =
-            "spawn /data/user/0/dev.tasty.android/files/usr/bin/login: No such file or directory (os error 2)"
+            "spawn /data/user/0/io.github.tasty_terminal.tasty/files/usr/bin/login: No such file or directory (os error 2)"
     }
 }

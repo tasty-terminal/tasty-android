@@ -2,9 +2,9 @@ package dev.tasty.android.ui.remote
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import dev.tasty.android.R
 import dev.tasty.android.net.UserNameProposal
 import dev.tasty.android.ui.InputPopup
+import io.github.tasty_terminal.tasty.R
 
 /**
  * The popup for an open that ended with no user name ([UserNameProposal]). An offer asks for the

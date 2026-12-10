@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
-import dev.tasty.android.R
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.remote.files.FileFormat
@@ -41,6 +40,7 @@ import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.TitleAction
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext

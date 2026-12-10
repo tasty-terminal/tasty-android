@@ -26,13 +26,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
-import dev.tasty.android.R
 import dev.tasty.android.net.SshQuestion
 import dev.tasty.android.net.SshQuestionHandle
 import dev.tasty.android.net.SshQuestionScreen
 import dev.tasty.android.ui.PopupButton
 import dev.tasty.android.ui.PopupField
 import dev.tasty.android.ui.PopupFrame
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

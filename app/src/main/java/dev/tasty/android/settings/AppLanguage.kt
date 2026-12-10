@@ -2,7 +2,7 @@ package dev.tasty.android.settings
 
 import android.content.Context
 import androidx.annotation.StringRes
-import dev.tasty.android.R
+import io.github.tasty_terminal.tasty.R
 import java.util.Locale
 
 /**

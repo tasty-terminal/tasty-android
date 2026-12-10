@@ -1,12 +1,12 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.remote.files.DecodeExcess
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.ViewerFailure
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import uniffi.tasty_net.SftpFailure
 
 /*

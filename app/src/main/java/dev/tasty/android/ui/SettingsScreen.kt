@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.tasty.android.R
 import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.parts.GroupHeading
@@ -20,6 +19,7 @@ import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
+import io.github.tasty_terminal.tasty.R
 
 /**
  * The Settings page: groups of settings under headings, each setting a row that shows what is set

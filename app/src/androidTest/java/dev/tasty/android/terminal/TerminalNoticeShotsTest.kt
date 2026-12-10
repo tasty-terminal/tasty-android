@@ -165,6 +165,6 @@ class TerminalNoticeShotsTest {
 
         // A path and an OS error, longer than the notice holds at any width.
         const val LONG_REASON =
-            "spawn /data/user/0/dev.tasty.android/files/usr/bin/login: No such file or directory (os error 2)"
+            "spawn /data/user/0/io.github.tasty_terminal.tasty/files/usr/bin/login: No such file or directory (os error 2)"
     }
 }

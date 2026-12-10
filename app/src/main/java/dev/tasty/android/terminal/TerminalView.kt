@@ -22,11 +22,11 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.withTranslation
-import dev.tasty.android.R
 import dev.tasty.android.core.CellColor
 import dev.tasty.android.core.ScreenSnapshot
 import dev.tasty.android.core.TextSpan
 import dev.tasty.android.ui.TastyTokens
+import io.github.tasty_terminal.tasty.R
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max

@@ -12,7 +12,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
-import dev.tasty.android.R
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
@@ -20,6 +19,7 @@ import dev.tasty.android.net.LiveText.Key
 import dev.tasty.android.net.LiveText.Label
 import dev.tasty.android.net.LiveText.Value
 import dev.tasty.android.ui.remote.KeyPassphraseHost
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
-import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.ui.InputPopup
@@ -44,6 +43,7 @@ import dev.tasty.android.ui.parts.ProgressRow
 import dev.tasty.android.ui.parts.RowButton
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import uniffi.tasty_net.SshSessionRecord
 import java.util.UUID

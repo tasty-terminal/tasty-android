@@ -1,7 +1,7 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.net.SshCause
+import io.github.tasty_terminal.tasty.R
 import uniffi.tasty_net.HostKeyReasonKind
 import uniffi.tasty_net.SshFailure
 

@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.net.AppStopReason
 import dev.tasty.android.net.AttemptInfo
@@ -34,6 +33,7 @@ import dev.tasty.android.remote.git.StatusRecord
 import dev.tasty.android.remote.git.UnavailableReason
 import dev.tasty.android.remote.git.WorktreeEntry
 import dev.tasty.android.remote.git.WorktreeValidity
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals

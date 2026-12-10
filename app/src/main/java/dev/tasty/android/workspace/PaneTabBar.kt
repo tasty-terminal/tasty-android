@@ -39,12 +39,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
-import dev.tasty.android.R
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.core.TabInfo
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**

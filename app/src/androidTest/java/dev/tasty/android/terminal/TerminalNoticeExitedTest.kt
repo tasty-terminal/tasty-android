@@ -2,8 +2,8 @@ package dev.tasty.android.terminal
 
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.tasty.android.R
 import dev.tasty.android.terminal.NoticeViews.bare
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith

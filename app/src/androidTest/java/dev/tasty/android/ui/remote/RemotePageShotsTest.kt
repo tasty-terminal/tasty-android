@@ -21,7 +21,6 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.core.SshHostBlock
 import dev.tasty.android.net.ProfilesSetAsideNote
@@ -30,6 +29,7 @@ import dev.tasty.android.net.SshProfiles
 import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.LanguageDevice
 import dev.tasty.android.ui.ScreenShots.shot
+import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule

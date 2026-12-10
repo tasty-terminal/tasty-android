@@ -5,9 +5,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
-import dev.tasty.android.R
 import dev.tasty.android.net.PassphraseRequest
 import dev.tasty.android.net.PassphraseScreen
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

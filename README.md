@@ -53,7 +53,7 @@ emulator -avd <avd-name> -no-snapshot -no-audio -no-boot-anim &
 adb wait-for-device
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
 ./gradlew installDebug
-adb shell am start -W -n dev.tasty.android/.MainActivity
+adb shell am start -W -n io.github.tasty_terminal.tasty/dev.tasty.android.MainActivity
 ```
 
 Create an AVD for API 37 first if you have none, for example:

@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.ViewModel
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.core.SshProfile
 import dev.tasty.android.core.SshProfileException
@@ -13,6 +12,7 @@ import dev.tasty.android.net.KeyNameBusyException
 import dev.tasty.android.net.KeyVaultException
 import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

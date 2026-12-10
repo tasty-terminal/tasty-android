@@ -4,11 +4,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import dev.tasty.android.R
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.Mark
 import dev.tasty.android.ui.parts.MarkTone
 import dev.tasty.android.ui.parts.ProgressRow
+import io.github.tasty_terminal.tasty.R
 
 /**
  * Where a run of steps is: the step at [at] runs, or it [failed] there. The steps before it are

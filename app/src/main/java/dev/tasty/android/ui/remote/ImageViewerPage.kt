@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import dev.tasty.android.R
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.FrameButton
@@ -33,6 +32,7 @@ import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.parts.TitleAction
+import io.github.tasty_terminal.tasty.R
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt

@@ -7,7 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
-import dev.tasty.android.R
 import dev.tasty.android.core.SshConfigRead
 import dev.tasty.android.net.PassphraseRequest
 import dev.tasty.android.net.QuestionScreenTest
@@ -15,6 +14,7 @@ import dev.tasty.android.net.UserNameProposal
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.theme.TastyTheme
 import dev.tasty.android.workspace.WorkspaceScreen
+import io.github.tasty_terminal.tasty.R
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tasty_net.HostKeyQuestionRecord

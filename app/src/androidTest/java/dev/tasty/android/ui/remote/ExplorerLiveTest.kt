@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.tasty.android.R
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.AppEvent
 import dev.tasty.android.net.ExecRead
@@ -27,6 +26,7 @@ import dev.tasty.android.remote.files.SftpPath
 import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.TextureLimit
 import dev.tasty.android.remote.files.ViewerFailure
+import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

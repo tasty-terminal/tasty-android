@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.net.KeyNameBusyException
@@ -8,6 +7,7 @@ import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.net.SshNotice
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

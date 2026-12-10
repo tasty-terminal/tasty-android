@@ -16,7 +16,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.Form
 import dev.tasty.android.ui.parts.FormBar
@@ -28,6 +27,7 @@ import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
+import io.github.tasty_terminal.tasty.R
 
 /** The keyboard of a field typed as it is written: no corrections, no capitals. */
 private fun literal(type: KeyboardType = KeyboardType.Text) =

@@ -1,6 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import dev.tasty.android.R
 import dev.tasty.android.net.AppStopReason
 import dev.tasty.android.net.CloseReason
 import dev.tasty.android.net.OpenFailure
@@ -12,6 +11,7 @@ import dev.tasty.android.remote.git.Rejection
 import dev.tasty.android.remote.git.RepoRefusal
 import dev.tasty.android.remote.git.UnavailableReason
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import dev.tasty.android.R
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.Replace
+import io.github.tasty_terminal.tasty.R
 
 /** What a piece of feedback offers next; the frame draws one button for each, with its words. */
 enum class FeedbackAction(

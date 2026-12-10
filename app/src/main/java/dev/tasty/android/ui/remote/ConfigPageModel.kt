@@ -3,7 +3,6 @@ package dev.tasty.android.ui.remote
 import androidx.annotation.WorkerThread
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.tasty.android.AppNet
-import dev.tasty.android.R
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshAliasProblem
 import dev.tasty.android.core.SshConfigHostBlock
@@ -12,6 +11,7 @@ import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.core.sshConfigHostBlocks
 import dev.tasty.android.net.ProfileSave
 import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
