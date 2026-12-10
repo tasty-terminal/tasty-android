@@ -11,7 +11,7 @@ russh-cryptovec	0.62.0	Apache-2.0.txt	https://raw.githubusercontent.com/Eugeny/r
 russh-util	0.52.0	Apache-2.0.txt	https://raw.githubusercontent.com/Eugeny/russh/3d09c20c52a542ffa327723d3a44cb1edd9b0ca4/LICENSE-2.0.txt
 serial2	0.2.39	rust/serial2-0.2.39.LICENSE-APACHE Apache-2.0.txt	https://raw.githubusercontent.com/de-vri-es/serial2-rs/ae370aada44d925f32050df91b511f12c033ea6b/LICENSE-APACHE
 siphasher	0.3.11	rust/siphasher-0.3.11.COPYING MIT.txt	https://raw.githubusercontent.com/jedisct1/rust-siphash/55ff379462517d8ec790bd9ce5382d2a1c364ee0/COPYING
-tasty-net-ssh-config	0.3.0	rust/tasty-net-ssh-config-0.3.0.LICENSE-OpenSSH	https://raw.githubusercontent.com/tasty-terminal/tasty-network/f0bc3dc03831431f256c21592ce646a7fc3c92f1/crates/tasty-net-ssh-config/LICENSE-OpenSSH
+tasty-net-ssh-config	0.3.1	rust/tasty-net-ssh-config-0.3.1.LICENSE-OpenSSH	https://raw.githubusercontent.com/tasty-terminal/tasty-network/cf4cf0ba338dee1089d6fd16592c40ca633b6cd1/crates/tasty-net-ssh-config/LICENSE-OpenSSH
 vtparse	0.6.2	rust/wezterm.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/edeae72b5fc55c7fa4aa1d08bbefd08c5493f757/LICENSE.md
 wezterm-bidi	0.2.3	rust/wezterm-bidi-0.2.3.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/fdcf1a794baf5703a200dcc06d94da8332059617/bidi/LICENSE.md
 wezterm-input-types	0.1.0	rust/wezterm.LICENSE.md	https://raw.githubusercontent.com/wez/wezterm/d5ca5509b95edc31291ba29bd1fcbf3f0b12c92d/LICENSE.md

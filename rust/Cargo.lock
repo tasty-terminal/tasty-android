@@ -3386,8 +3386,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-ffi"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "serde_json",
  "tasty-net-frame",
@@ -3400,13 +3400,13 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-frame"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 
 [[package]]
 name = "tasty-net-identity"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -3419,8 +3419,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-p2p"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "getrandom 0.4.3",
  "quinn",
@@ -3436,8 +3436,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-rendezvous"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -3457,8 +3457,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-ssh"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "base64 0.23.1",
  "bcrypt-pbkdf",
@@ -3476,8 +3476,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-ssh-config"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "base64 0.23.1",
  "hmac",
@@ -3486,8 +3486,8 @@ dependencies = [
 
 [[package]]
 name = "tasty-net-transport"
-version = "0.3.0"
-source = "git+https://github.com/tasty-terminal/tasty-network?rev=f0bc3dc03831431f256c21592ce646a7fc3c92f1#f0bc3dc03831431f256c21592ce646a7fc3c92f1"
+version = "0.3.1"
+source = "git+https://github.com/tasty-terminal/tasty-network?rev=cf4cf0ba338dee1089d6fd16592c40ca633b6cd1#cf4cf0ba338dee1089d6fd16592c40ca633b6cd1"
 dependencies = [
  "getrandom 0.4.3",
  "serde_json",

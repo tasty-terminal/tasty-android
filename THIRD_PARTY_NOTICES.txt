@@ -5331,13 +5331,13 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 MIT License (MIT)
 Used by:
-  tasty-net-ffi 0.3.0
-  tasty-net-frame 0.3.0
-  tasty-net-identity 0.3.0
-  tasty-net-p2p 0.3.0
-  tasty-net-rendezvous 0.3.0
-  tasty-net-ssh 0.3.0
-  tasty-net-transport 0.3.0
+  tasty-net-ffi 0.3.1
+  tasty-net-frame 0.3.1
+  tasty-net-identity 0.3.1
+  tasty-net-p2p 0.3.1
+  tasty-net-rendezvous 0.3.1
+  tasty-net-ssh 0.3.1
+  tasty-net-transport 0.3.1
   tasty-attach-protocol 0.1.0
   tasty-plugin-protocol 0.2.16
   tasty-type-appearance 0.1.0
@@ -8301,7 +8301,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
 BSD 2-Clause "Simplified" License (BSD-2-Clause), BSD 3-Clause "New" or "Revised" License (BSD-3-Clause), ISC License (ISC), SSH short notice (SSH-short)
 Used by:
-  tasty-net-ssh-config 0.3.0
+  tasty-net-ssh-config 0.3.1
 
 This file is part of the OpenSSH software.
 
