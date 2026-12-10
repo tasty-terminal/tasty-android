@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use rcdom::{Handle, NodeData};
 
 /// Why the frame refuses an image of a page, known before it asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum DocBlocked {
     /// An `http`, `https` or `//host` address.
     Web,
@@ -42,7 +42,7 @@ pub enum DocBlocked {
 }
 
 /// What the app gives a Markdown page that it does not have itself.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MarkdownOptions {
     /// The words of the failed image box, in the app's language.
     pub image_failed_words: String,
@@ -54,7 +54,7 @@ pub struct MarkdownOptions {
 }
 
 /// An attribute of an HTML document's `html` or `body` element.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct DocAttribute {
     /// The attribute's name, lower case.
     pub name: String,
@@ -63,7 +63,7 @@ pub struct DocAttribute {
 }
 
 /// A rendered page.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct DocRendered {
     /// The body of the page, sanitized.
     pub html: String,
@@ -95,12 +95,52 @@ pub struct DocRendered {
 const ROOT_ATTRIBUTES: &[&str] = &["id", "class", "style", "lang", "dir"];
 
 /// Why a document cannot be rendered.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Error)]
 pub enum DocRenderError {
     /// The bytes are not UTF-8 text.
     NotText,
     /// The text is not an SVG: not XML, or its root is not the SVG element.
     NotSvg,
+}
+
+impl std::fmt::Display for DocRenderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotText => "the document is not UTF-8 text",
+            Self::NotSvg => "the document is not an SVG",
+        })
+    }
+}
+
+impl std::error::Error for DocRenderError {}
+
+/// Renders a remote Markdown document (its bytes as received) to the body of its page.
+#[uniffi::export]
+pub fn doc_render_markdown(
+    text: Vec<u8>,
+    options: MarkdownOptions,
+) -> Result<DocRendered, DocRenderError> {
+    render_markdown(&text, &options)
+}
+
+/// Renders a remote HTML document (its bytes as received) to the body of its page.
+#[uniffi::export]
+pub fn doc_render_html(text: Vec<u8>) -> Result<DocRendered, DocRenderError> {
+    render_html(&text)
+}
+
+/// Checks a remote SVG document (its bytes as received) and reads its ids, with its links as
+/// `/l/<n>`; with `clean`, writes it again through the SVG allow list as well.
+#[uniffi::export]
+pub fn doc_render_svg(text: Vec<u8>, clean: bool) -> Result<DocRendered, DocRenderError> {
+    render_svg(&text, clean)
+}
+
+/// A diagram the app drew (the SVG text the diagram library wrote), through the SVG allow list
+/// for diagrams.
+#[uniffi::export]
+pub fn doc_diagram_svg_clean(svg: String) -> Result<String, DocRenderError> {
+    clean_diagram_svg(&svg)
 }
 
 /// The text of a document: UTF-8, its first byte order mark taken off.

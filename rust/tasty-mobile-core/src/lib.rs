@@ -6,7 +6,8 @@
 //! keys (`wrapped_keys`), and reads the workspace overview and error objects of a remote Tasty
 //! (`overview`, `remote_error`). For SSH it makes user keys (`ssh_key`), keeps the app's SSH
 //! folder (`ssh_files`) and the app's own profile values (`profiles`). It decodes the image
-//! formats the platform's decoder does not open (`image_decode`).
+//! formats the platform's decoder does not open (`image_decode`), and renders remote Markdown, HTML
+//! and SVG documents to the pages the document viewer shows (`doc_render`).
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates. The bindings make or read the device
@@ -14,8 +15,6 @@
 
 #[cfg(test)]
 mod device;
-// Exposed to the app with the next changes.
-#[allow(dead_code)]
 mod doc_render;
 mod file_change;
 mod image_decode;
@@ -41,6 +40,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tasty_terminal::{Pty, Terminal, TerminalConfig, TerminalViewport, spawn_terminal};
 
+pub use doc_render::{
+    DocAttribute, DocBlocked, DocRenderError, DocRendered, MarkdownOptions, doc_diagram_svg_clean,
+    doc_render_html, doc_render_markdown, doc_render_svg,
+};
 pub use file_change::FileChange;
 pub use image_decode::{
     AppImageFormat, DecodedImage, ImageDecodeError, ImageExcess, ImageLimits, image_decode,
