@@ -4,9 +4,15 @@
 #   scripts/notices.sh generate   writes THIRD_PARTY_NOTICES.txt at the repo root
 #   scripts/notices.sh check      builds it in a temporary folder and fails when it differs from the
 #                                 committed file
+#   scripts/notices.sh icons      only checks that notices/icons.tsv has one row for each icon of
+#                                 TastyIcons.kt (part 7); needs neither cargo-about nor Gradle
 #
-# Needs cargo-about 0.9.3 on PATH (cargo install cargo-about --version 0.9.3 --locked --features cli)
-# and runs Gradle through the wrapper (set NOTICES_GRADLEW to use another command).
+# CI runs icons on every commit, because only the author of an icon knows whether it is a Lucide icon
+# as it is or one changed from it. It runs check in the release checks (docs/dev-guide/release.md),
+# because the notice only has to match the dependencies in the build that is released.
+#
+# generate and check need cargo-about 0.9.3 on PATH (cargo install cargo-about --version 0.9.3 --locked
+# --features cli) and run Gradle through the wrapper (set NOTICES_GRADLEW to use another command).
 #
 # Parts, in this order:
 #   1. the app's own license (LICENSE)
@@ -37,7 +43,7 @@ die() {
 }
 
 usage() {
-    echo "usage: scripts/notices.sh generate|check" >&2
+    echo "usage: scripts/notices.sh generate|check|icons" >&2
     exit 2
 }
 
@@ -446,6 +452,10 @@ check)
         exit 1
     fi
     echo "THIRD_PARTY_NOTICES.txt is up to date"
+    ;;
+icons)
+    check_icons
+    echo "notices/icons.tsv lists the icons of TastyIcons.kt"
     ;;
 *)
     usage
