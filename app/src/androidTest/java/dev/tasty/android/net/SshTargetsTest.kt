@@ -141,7 +141,14 @@ class SshTargetsTest {
         assertNull(record.identityFile)
         assertEquals(emptyList<String>(), record.options)
         assertEquals(
-            PortDiscoveryInput(PortModeKind.AUTO, "tasty", listOf("port"), ".tasty", "tasty.port", null),
+            PortDiscoveryInput(
+                PortModeKind.AUTO,
+                "tasty",
+                listOf("port", "--record"),
+                ".tasty",
+                "tasty.port.record-v2",
+                null,
+            ),
             record.discovery,
         )
         assertEquals(listOf(fingerprintOf(line)), record.keys.map { it.fingerprint })

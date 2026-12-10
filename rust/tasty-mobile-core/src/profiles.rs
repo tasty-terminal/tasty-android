@@ -16,6 +16,8 @@
 //!   port discovery settings (`PortDiscoveryConfig` of tasty-network v0.1.0). Each value is
 //!   optional; a missing one means the Tasty default. `port_file` (the file name inside
 //!   `data_dir`) and `explicit_port_file` (a remote path read instead) are separate values.
+//!   The defaults read the connection record of the remote Tasty (`tasty port --record`, the
+//!   file `tasty.port.record-v2`), and a given file is read as a record too.
 //!
 //! The file is not secret. It is published whole (`secret_file`), private to the app like the
 //! other files. A file that does not read, has an unknown key, another version or a value that
@@ -104,17 +106,47 @@ impl TastyDiscovery {
             explicit_port_file: self.explicit_port_file.clone(),
         }
     }
+
+    /// The second discovery that tells a remote Tasty from before the connection record apart,
+    /// or `None` when the profile names its own remote file (`explicit_port_file`): that file is
+    /// read as a record and nothing else is looked at, as the desktop Tasty does.
+    ///
+    /// The app runs it only when the record discovery ran on the remote host and found no
+    /// record it could read; it asks for the bare port ([`PORT_ONLY_REMOTE_ARGS`],
+    /// [`PORT_ONLY_FILE`]) with the profile's program and data folder. A port found that way is
+    /// a Tasty that publishes no token, which the SSH library reports as too old.
+    pub fn port_only_fallback(&self) -> Option<ResolvedDiscovery> {
+        if self.explicit_port_file.is_some() {
+            return None;
+        }
+        let record = self.resolved();
+        Some(ResolvedDiscovery {
+            remote_program: record.remote_program,
+            remote_args: PORT_ONLY_REMOTE_ARGS
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect(),
+            data_dir: record.data_dir,
+            port_file: PORT_ONLY_FILE.to_owned(),
+            explicit_port_file: None,
+        })
+    }
 }
 
-/// The program the remote Tasty answers its port with (`<tasty> port`).
+/// The program the remote Tasty answers its connection record with (`<tasty> port --record`).
 pub const DEFAULT_REMOTE_PROGRAM: &str = "tasty";
-/// The arguments after [`DEFAULT_REMOTE_PROGRAM`].
-pub const DEFAULT_REMOTE_ARGS: &[&str] = &["port"];
+/// The arguments after [`DEFAULT_REMOTE_PROGRAM`]: the connection record, not the bare port.
+pub const DEFAULT_REMOTE_ARGS: &[&str] = &["port", "--record"];
 /// The folder under the remote home that holds the port file of a release build of Tasty. A
 /// debug build uses another folder, which a profile gives in `data_dir`.
 pub const DEFAULT_DATA_DIR: &str = ".tasty";
-/// The port file's name in the data folder.
-pub const DEFAULT_PORT_FILE: &str = "tasty.port";
+/// The connection record's file name in the data folder (the desktop Tasty's
+/// `RECORD_FILE_NAME`).
+pub const DEFAULT_PORT_FILE: &str = "tasty.port.record-v2";
+/// The arguments of the bare port, which a Tasty from before the record answers too.
+pub const PORT_ONLY_REMOTE_ARGS: &[&str] = &["port"];
+/// The bare port's file name in the data folder.
+pub const PORT_ONLY_FILE: &str = "tasty.port";
 
 /// The port discovery of a profile with every value filled in, in the fields of the SSH
 /// library's `PortDiscoveryInput` (the mode is not part of a profile: the app uses `Auto`).
@@ -136,6 +168,12 @@ pub struct ResolvedDiscovery {
 #[uniffi::export]
 pub fn tasty_discovery_resolved(discovery: TastyDiscovery) -> ResolvedDiscovery {
     discovery.resolved()
+}
+
+/// [`TastyDiscovery::port_only_fallback`] for Kotlin.
+#[uniffi::export]
+pub fn tasty_discovery_port_only_fallback(discovery: TastyDiscovery) -> Option<ResolvedDiscovery> {
+    discovery.port_only_fallback()
 }
 
 /// The shell the remote host of a profile runs commands in, as the user gave it.
@@ -591,9 +629,9 @@ mod tests {
             TastyDiscovery::default().resolved(),
             ResolvedDiscovery {
                 remote_program: "tasty".to_owned(),
-                remote_args: vec!["port".to_owned()],
+                remote_args: vec!["port".to_owned(), "--record".to_owned()],
                 data_dir: ".tasty".to_owned(),
-                port_file: "tasty.port".to_owned(),
+                port_file: "tasty.port.record-v2".to_owned(),
                 explicit_port_file: None,
             }
         );
@@ -614,7 +652,7 @@ mod tests {
                 remote_program: "/opt/tasty/bin/tasty".to_owned(),
                 remote_args: vec![String::new(), "port".to_owned()],
                 data_dir: ".tasty-debug".to_owned(),
-                port_file: "tasty.port".to_owned(),
+                port_file: "tasty.port.record-v2".to_owned(),
                 explicit_port_file: Some("/run/tasty.port".to_owned()),
             }
         );
@@ -623,6 +661,50 @@ mod tests {
             ..TastyDiscovery::default()
         };
         assert_eq!(no_args.resolved().remote_args, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_port_only_fallback_asks_for_the_bare_port_with_the_profiles_program_and_folder() {
+        assert_eq!(
+            TastyDiscovery::default().port_only_fallback(),
+            Some(ResolvedDiscovery {
+                remote_program: "tasty".to_owned(),
+                remote_args: vec!["port".to_owned()],
+                data_dir: ".tasty".to_owned(),
+                port_file: "tasty.port".to_owned(),
+                explicit_port_file: None,
+            })
+        );
+        let given = TastyDiscovery {
+            remote_program: Some("/opt/tasty/bin/tasty".to_owned()),
+            remote_args: Some(vec!["--record".to_owned()]),
+            data_dir: Some(".tasty-debug".to_owned()),
+            port_file: Some("other.record".to_owned()),
+            explicit_port_file: None,
+        };
+        assert_eq!(
+            tasty_discovery_port_only_fallback(given),
+            Some(ResolvedDiscovery {
+                remote_program: "/opt/tasty/bin/tasty".to_owned(),
+                remote_args: vec!["port".to_owned()],
+                data_dir: ".tasty-debug".to_owned(),
+                port_file: "tasty.port".to_owned(),
+                explicit_port_file: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_profile_that_names_its_remote_file_has_no_port_only_fallback() {
+        let explicit = TastyDiscovery {
+            explicit_port_file: Some("/run/tasty.port.record-v2".to_owned()),
+            ..TastyDiscovery::default()
+        };
+        assert_eq!(explicit.port_only_fallback(), None);
+        assert_eq!(
+            explicit.resolved().explicit_port_file.as_deref(),
+            Some("/run/tasty.port.record-v2")
+        );
     }
 
     /// A fresh test folder, removed on drop. Its `tasty` folder does not exist yet.
