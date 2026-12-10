@@ -4,7 +4,7 @@
 //! link address ([`links`]) and, in Markdown, an image the frame would refuse becomes a failed
 //! image box. Then the HTML goes through the allow list of its kind ([`sanitize`]). Last, the
 //! cleaned tree is checked again and read for what the app needs: the ids a link can go to, and
-//! the diagrams of a Markdown page.
+//! the diagrams of a Markdown page, whose math and code are drawn ahead ([`math`]).
 //!
 //! What comes out of Markdown and HTML is the body of the page. The app puts it in its page, with
 //! the app's style for Markdown (and for HTML the attributes of the document's own `html` and
@@ -16,6 +16,7 @@ mod dom;
 mod engine;
 mod links;
 mod markdown;
+mod math;
 // A copy of ammonia's private tree, kept as published so that it can be compared.
 #[rustfmt::skip]
 #[allow(clippy::all, dead_code)]
@@ -66,6 +67,10 @@ pub struct DocAttribute {
 pub struct DocRendered {
     /// The body of the page, sanitized.
     pub html: String,
+    /// The style sheet made for a Markdown page: the sizes and offsets of its math, as classes
+    /// (`tasty-k<n>`) the body uses. The app answers it from the page's origin and links it after
+    /// KaTeX's own sheet. Empty when the page has no math.
+    pub style: String,
     /// The links of the page as the document gives them: link `n` has the address `/l/<n>`.
     pub links: Vec<String>,
     /// The ids of the page's elements, each once, in document order: the places `#name` can go.
@@ -80,6 +85,9 @@ pub struct DocRendered {
     pub html_attributes: Vec<DocAttribute>,
     /// The same for the HTML document's `body` element, which the app puts on its page's `body`.
     pub body_attributes: Vec<DocAttribute>,
+    /// True when some math or code of a Markdown page keeps its source, not drawn, because the
+    /// page's time for them ran out or the engine did not start. The rest of the page is whole.
+    pub incomplete: bool,
 }
 
 /// The attributes of an HTML document's `html` and `body` that the page keeps, once they are
@@ -106,6 +114,15 @@ pub fn render_markdown(
     bytes: &[u8],
     options: &MarkdownOptions,
 ) -> Result<DocRendered, DocRenderError> {
+    render_markdown_within(bytes, options, math::Scripts::default())
+}
+
+/// Renders a Markdown document with `scripts` for its math and code.
+fn render_markdown_within(
+    bytes: &[u8],
+    options: &MarkdownOptions,
+    mut scripts: math::Scripts,
+) -> Result<DocRendered, DocRenderError> {
     let source = text_of(bytes)?;
     let root = dom::parse_fragment(&markdown::to_html(source));
     keep_table_alignment(&root);
@@ -114,12 +131,17 @@ pub fn render_markdown(
     let root = dom::parse_fragment(&sanitize::clean_markdown(&dom::serialize_children(&root)));
     sanitize::guard(&root);
     let diagrams = place_diagrams(&root, &options.diagram_images);
+    let mut sheet = math::PageStyle::default();
+    math::draw_math(&root, &mut scripts, &mut sheet);
+    math::highlight_code(&root, &mut scripts);
     Ok(DocRendered {
         targets: links::targets(&root),
         html: dom::serialize_children(&root),
+        style: sheet.into_css(),
         links,
         blocked,
         diagrams,
+        incomplete: scripts.incomplete(),
         ..DocRendered::default()
     })
 }

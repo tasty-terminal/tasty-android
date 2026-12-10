@@ -451,7 +451,7 @@ fn markdown_renders_as_the_desktop_viewer_parses_it() {
         "{h}"
     );
     assert!(
-        h.contains(r#"<pre><code class="language-rust">fn main() {}"#),
+        h.contains(r#"<pre><code class="language-rust hljs"><span class="hljs-keyword">fn</span>"#),
         "{h}"
     );
     assert_eq!(out.links, ["#1"]);
@@ -597,4 +597,123 @@ fn a_diagram_comes_out_without_links_or_loads() {
         r#"<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:red}</style><text>t</text></svg>"#
     );
     assert_eq!(clean_diagram_svg("<p>x</p>"), Err(DocRenderError::NotSvg));
+}
+
+#[test]
+fn math_is_drawn_ahead_with_no_style_attribute_left() {
+    let out = md("Inline $x^2 + \\frac{1}{2}$ and\n\n$$\\sqrt{a} \\color{red}{b}$$\n");
+    let h = &out.html;
+    assert!(
+        h.contains(r#"<span class="math math-inline"><span class="katex">"#),
+        "{h}"
+    );
+    assert!(
+        h.contains(r#"<span class="math math-display"><span class="katex-display">"#),
+        "{h}"
+    );
+    assert!(h.contains("<math"), "{h}");
+    assert_eq!(h.matches("style=").count(), 0, "{h}");
+    assert!(h.contains("tasty-k"), "{h}");
+    assert!(out.style.contains("!important"), "{}", out.style);
+    // The control: KaTeX writes styles, so the count above is the conversion's.
+    let mut engine = engine::Engine::new().unwrap();
+    let raw = engine.katex(r"\sqrt{a} \color{red}{b}", true).unwrap();
+    assert!(raw.matches("style=").count() > 0, "{raw}");
+    // Every class the body uses is in the sheet.
+    for n in 0.. {
+        let class = format!("tasty-k{n}");
+        if !h.contains(&format!("{class} ")) && !h.contains(&format!("{class}\"")) {
+            assert!(n > 0);
+            break;
+        }
+        assert!(
+            out.style.contains(&format!(".{class}{{")),
+            "{class}: {}",
+            out.style
+        );
+    }
+}
+
+#[test]
+fn code_is_highlighted_ahead_but_diagrams_and_unknown_languages_are_not() {
+    let out = md(
+        "```rust\nfn main() {}\n```\n\n```mermaid\ngraph TD\n```\n\n```nosuch\nx\n```\n\n    indented\n",
+    );
+    let h = &out.html;
+    assert!(
+        h.contains(r#"<code class="language-rust hljs"><span class="hljs-keyword">fn</span>"#),
+        "{h}"
+    );
+    assert!(
+        h.contains(r#"<code class="language-mermaid">graph TD"#),
+        "{h}"
+    );
+    assert!(h.contains(r#"<code class="language-nosuch">x"#), "{h}");
+    assert!(out.style.is_empty());
+}
+
+#[test]
+fn a_formula_cannot_bring_markup_or_links() {
+    let out = md(
+        "$\\href{javascript:alert(1)}{x} \\htmlStyle{color:red}{y} </span><img src=x onerror=alert(1)>$",
+    );
+    let markup = markup_of(&out.html);
+    for gone in ["javascript", "onerror", "<img", "<a "] {
+        assert!(!markup.contains(gone), "{gone}: {}", out.html);
+    }
+}
+
+#[test]
+fn math_and_code_past_the_time_of_a_page_keep_their_source() {
+    let options = MarkdownOptions::default();
+    let page = |n: usize| {
+        let mut page = String::new();
+        for i in 0..n {
+            page.push_str(&format!("$x_{{{i}}}$ "));
+        }
+        page.push_str("\n\n```rust\nfn last() {}\n```\n");
+        page
+    };
+    let drawn = |out: &DocRendered| out.html.matches(r#"<span class="katex">"#).count();
+    let left = |out: &DocRendered| {
+        out.html
+            .matches(r#"<span class="math math-inline">x_{"#)
+            .count()
+    };
+    // The control: a few formulas and the code block are all drawn.
+    let out = render_markdown_within(
+        page(10).as_bytes(),
+        &options,
+        math::Scripts::with_time_limit(Duration::from_secs(10)),
+    )
+    .unwrap();
+    assert!(!out.incomplete);
+    assert_eq!((drawn(&out), left(&out)), (10, 0), "{}", out.html);
+    assert!(out.html.contains("hljs"), "{}", out.html);
+
+    let n = 50_000;
+    let limit = Duration::from_secs(1);
+    let start = Instant::now();
+    let out = render_markdown_within(
+        page(n).as_bytes(),
+        &options,
+        math::Scripts::with_time_limit(limit),
+    )
+    .unwrap();
+    let took = start.elapsed();
+    eprintln!(
+        "time limit {limit:?}: {} of {n} formulas drawn, page took {took:?}",
+        drawn(&out)
+    );
+    assert!(out.incomplete);
+    assert!(drawn(&out) < n);
+    assert_eq!(drawn(&out) + left(&out), n);
+    // The code block after the last formula keeps its text, and the page is whole.
+    assert!(
+        out.html
+            .contains(r#"<code class="language-rust">fn last() {}"#),
+        "{}",
+        &out.html[out.html.len().saturating_sub(300)..]
+    );
+    assert!(took < limit + Duration::from_secs(20), "{took:?}");
 }
