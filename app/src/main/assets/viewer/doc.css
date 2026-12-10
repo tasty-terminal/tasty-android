@@ -1,0 +1,25 @@
+/*
+ * The app's own style of a remote document, answered from the document's origin at /a/doc.css.
+ * The document viewer fills in its values; this is the place for them.
+ */
+:root {
+    --tasty-doc-style: 1;
+    color-scheme: light dark;
+}
+
+body {
+    margin: 16px;
+    font-family: sans-serif;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+}
+
+img,
+svg {
+    max-width: 100%;
+    height: auto;
+}
+
+pre {
+    overflow-x: auto;
+}
