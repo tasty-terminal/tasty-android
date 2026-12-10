@@ -18,6 +18,7 @@ accepted = [
   "Unicode-3.0",
   "Unicode-DFS-2016",
   "WTFPL",
+  "Zlib",
 ]
 targets = ["aarch64-linux-android", "x86_64-linux-android"]
 ignore-build-dependencies = true
@@ -139,6 +140,11 @@ license = "MIT"
 [[tasty-mobile-core.clarify.git]]
 path = "../LICENSE"
 checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+# src/doc_render/rcdom.rs is copied from ammonia, whose own notice names the authors of that file.
+[[tasty-mobile-core.clarify.git]]
+path = "../notices/rust/rcdom.LICENSE"
+checksum = "fa6579fe5e52b908980fd08e3f8c19ae51558f842fdb935a2cb0c03227ac2ffd"
 
 # Use the license file only; without this the license headers of three source files are added too.
 [terminfo.clarify]
@@ -390,3 +396,17 @@ license = "Apache-2.0"
 [[pest_stack_guard.clarify.files]]
 path = "LICENSE-APACHE"
 checksum = "9b40875025d726c3e2f46fdd88c062462dd0f86d4e6e1deb8da067e0ef337cd8"
+
+# rquickjs-sys is the copy in vendor/ (vendor/README.md). The published crate has no license file of
+# its own, so the copy adds the rquickjs repository's LICENSE; quickjs/LICENSE is the license of the
+# QuickJS sources it builds.
+[rquickjs-sys.clarify]
+license = "MIT"
+
+[[rquickjs-sys.clarify.files]]
+path = "LICENSE"
+checksum = "976ad3d07927343ab99b31510625acba89eac8e0e517c712925620ddeda91b70"
+
+[[rquickjs-sys.clarify.files]]
+path = "quickjs/LICENSE"
+checksum = "96f73f9d2a16c21a36b418f06073be26e7d6d5e7c1bc99756b21a4f2c74ef171"

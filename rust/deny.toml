@@ -43,6 +43,8 @@ allow = [
   "Unicode-3.0",                    # ICU4X crates, unicode-ident
   "Unicode-DFS-2016",               # finl_unicode, wezterm-bidi
   "WTFPL",                          # terminfo
+  "Zlib",                           # foldhash, the default hasher of hashbrown that
+                                    # rquickjs-core turns on
 ]
 
 [bans]

@@ -7,6 +7,7 @@
 # library	version	license	source	within	marker	files
 mermaid	11.16.1	MIT	https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist/mermaid.min.js	-	-	bundled/mermaid-LICENSE.txt
 KaTeX	0.18.4	MIT	https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/	-	-	bundled/katex-LICENSE.txt
+highlight.js	11.10.0	BSD-3-Clause	https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js	-	-	bundled/highlight.js-LICENSE.txt
 DOMPurify	3.4.0	Apache-2.0 OR MPL-2.0	https://github.com/cure53/DOMPurify	mermaid	DOMPurify 3.4.0	bundled/dompurify-LICENSE.txt
 js-yaml	4.1.1	MIT	https://github.com/nodeca/js-yaml	mermaid	js-yaml 4.1.1	bundled/js-yaml-LICENSE.txt
 lodash-es	4.18.1	MIT	https://github.com/lodash/lodash	mermaid	lodash/lodash#4.18.1	bundled/lodash-LICENSE.txt

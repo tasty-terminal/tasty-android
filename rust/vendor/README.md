@@ -18,6 +18,9 @@ What differs from the published crate (`rquickjs-sys-0.15.0.crate`, sha256
 `a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940`, the checksum crates.io gives):
 
 - Added: `src/bindings/aarch64-linux-android.rs` and `src/bindings/x86_64-linux-android.rs`.
+- Added: `LICENSE`, the license of the rquickjs repository at the commit the crate was published
+  from (`65683b3eb73a1818287357ddf2c3fddd23d281d4`, `LICENSE`). The published crate has no license
+  file of its own; the app's notices take this one and `quickjs/LICENSE` (`../about.toml`).
 - Left out, as no Android build reads them: `vendor/` (a prebuilt wasi libc and its headers, for
   the `wasm32-unknown-unknown` target only), `quickjs/docs/` and `quickjs/tests/`.
 - Everything else is byte for byte the published crate.

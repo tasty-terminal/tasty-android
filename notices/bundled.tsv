@@ -1,9 +1,9 @@
 # The files the app bundles for the documents it shows, one row each: every file in the folders that
-# scripts/notices.sh looks at (app/src/main/assets/viewer/, and rust/tasty-mobile-core/assets/ when it
-# is there) has a row, and every row a file. The library is a row of notices/bundled-libraries.tsv, or
-# "-" for a file of the app's own. sha256 is of the file as committed ("-" for the app's own files):
-# the check fails when a file changes without its row. The note says how a file differs from the one
-# published, or "-" when it does not.
+# scripts/notices.sh looks at (app/src/main/assets/viewer/, rust/tasty-mobile-core/src/doc_render/js/,
+# and rust/tasty-mobile-core/assets/ when it is there) has a row, and every row a file. The library is
+# a row of notices/bundled-libraries.tsv, or "-" for a file of the app's own. sha256 is of the file as
+# committed ("-" for the app's own files): the check fails when a file changes without its row. The
+# note says how a file differs from the one published, or "-" when it does not.
 # path	library	sha256	note
 app/src/main/assets/viewer/doc.css	-	-	-
 app/src/main/assets/viewer/katex.min.css	KaTeX	118bc7ecd2a1a878bbb15af232a8788b08b2e8541fae50d3b4fdc130b9814e89	each @font-face keeps only its woff2 file, beside the style sheet
@@ -28,3 +28,5 @@ app/src/main/assets/viewer/KaTeX_Size3-Regular.woff2	KaTeX	73d591271b1604960cb10
 app/src/main/assets/viewer/KaTeX_Size4-Regular.woff2	KaTeX	a4af7d414440a1c1790825cfb700cf9cf43b0f2c4b04f0ebc523011ad9853ec0	-
 app/src/main/assets/viewer/KaTeX_Typewriter-Regular.woff2	KaTeX	71d517d67827787cfabdf186914cc3358eda539e37931941f2b2fd4a21f68c0b	-
 app/src/main/assets/viewer/mermaid.min.js	mermaid	18327bef70d96fb505fe7287d9f6a7362ebf07ff6576ddfaffb1a06f3e1a2954	-
+rust/tasty-mobile-core/src/doc_render/js/highlight.min.js	highlight.js	471ef9ae90c407af440fcdc48edfeeb562106b3267bd12d99071c162fb52ed32	-
+rust/tasty-mobile-core/src/doc_render/js/katex.min.js	KaTeX	2ec5916941ef4383e0314eaabcc712301b06001d9fb68e08d751d2bae5a27a1a	-

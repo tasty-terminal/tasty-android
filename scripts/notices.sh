@@ -29,7 +29,8 @@
 #      license of the parts Lucide took from it (notices/icons/); texts of the Lucide release in
 #      notices/icons/VERSION
 #   8. the web files the app bundles for the documents it shows (notices/bundled.tsv, one row for each
-#      file of app/src/main/assets/viewer/ and rust/tasty-mobile-core/assets/ with its sha256), the
+#      file of app/src/main/assets/viewer/, rust/tasty-mobile-core/assets/ and
+#      rust/tasty-mobile-core/src/doc_render/js/ with its sha256), the
 #      libraries they come from and those bundled inside them (notices/bundled-libraries.tsv), and
 #      their license texts (notices/bundled/)
 # Nothing that changes between runs or machines (versions of tools, paths, dates) goes in.
@@ -401,7 +402,7 @@ icons() {
 
 # The folders whose files the app bundles for its documents, from the repo root. A folder that is not
 # there has no files.
-bundled_dirs="app/src/main/assets/viewer rust/tasty-mobile-core/assets"
+bundled_dirs="app/src/main/assets/viewer rust/tasty-mobile-core/assets rust/tasty-mobile-core/src/doc_render/js"
 
 # notices/bundled.tsv lists exactly the files of the bundled folders, each with the sha256 of the file
 # as it is; notices/bundled-libraries.tsv has a row for each library they name, each library inside
