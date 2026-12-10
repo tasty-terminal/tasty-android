@@ -3,8 +3,9 @@
 # The manifest path makes the app cdylib tasty-mobile-core the only root, so the host generator
 # uniffi-bindgen is not in the graph. Started from the tasty-network deny.toml, with the license
 # list narrowed to what this graph uses.
-# Advisories are left out: a new advisory fails commits that changed nothing. Decide them as a
-# separate job at the rev bump that brings in the external SSH dependencies.
+# Advisories are left out of the CI of every commit: a new advisory fails commits that changed
+# nothing. The release workflow (.github/workflows/release.yml) runs check advisories with the same
+# manifest path and config (docs/dev-guide/release.md).
 
 [graph]
 # The two Android ABIs that the app ships. Dev dependencies are not linked into the app.
