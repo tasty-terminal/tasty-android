@@ -846,8 +846,8 @@ fun typedGitPath(path: String): String {
     return path.removePrefix("~/").ifEmpty { "." }
 }
 
-// What the app remembers of each profile's probe, for every Git page of the process.
-private val probes = ProbeMemory()
+/** What the app remembers of each profile's probe, for every screen of the process that reads Git. */
+internal val appProbes = ProbeMemory()
 
 /**
  * The Git page's line through [connections], with the shells of [profiles] and the configuration
@@ -858,7 +858,7 @@ class AppGitLine(
     private val connections: SshConnections,
     profiles: SshProfiles,
     private val folder: SshFolder,
-    memory: ProbeMemory = probes,
+    memory: ProbeMemory = appProbes,
 ) : GitLine {
     /** The line of the app's connections. */
     constructor(net: AppNet) : this(net.connections, net.profiles, net.sshFolder)
@@ -914,14 +914,7 @@ class AppGitLine(
     override fun sftpValue(
         owner: GitPageModel,
         profileId: String,
-    ): ConnectionValue? =
-        try {
-            val generation = folder.readConfig().generation
-            val read = SshDiagnosis.of(connections).run(owner, profileId, SshPurposeInput.Sftp)
-            (read as? SshDiagnosis.Result.ForTarget)?.record?.let { ConnectionValue.of(it, generation) }
-        } catch (_: SshFileException) {
-            null
-        }
+    ): ConnectionValue? = sftpConnectionValue(connections, folder, owner, profileId)
 
     override fun checkWorktrees(
         owner: GitPageModel,
@@ -934,3 +927,22 @@ class AppGitLine(
 
     override fun foreground() = connections.inForeground
 }
+
+/**
+ * The connection value of [profileId]'s SFTP session for [owner], as the configuration of [folder]
+ * reads now through [connections]; null when the reading cannot stand for one.
+ */
+@WorkerThread
+internal fun sftpConnectionValue(
+    connections: SshConnections,
+    folder: SshFolder,
+    owner: SshOwner,
+    profileId: String,
+): ConnectionValue? =
+    try {
+        val generation = folder.readConfig().generation
+        val read = SshDiagnosis.of(connections).run(owner, profileId, SshPurposeInput.Sftp)
+        (read as? SshDiagnosis.Result.ForTarget)?.record?.let { ConnectionValue.of(it, generation) }
+    } catch (_: SshFileException) {
+        null
+    }
