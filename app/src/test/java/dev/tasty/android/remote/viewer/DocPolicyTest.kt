@@ -126,4 +126,17 @@ class DocPolicyTest {
         }
         assertEquals(false, DocPolicy.resourceType("a.png", DocKind.Html)?.toPng)
     }
+
+    @Test
+    fun onlyAnImageMayBeAnsweredAsAnotherImageType() {
+        val png = ResourceType(ResourceKind.Image, "image/png")
+        val css = ResourceType(ResourceKind.Style, "text/css")
+        assertEquals("image/png", DocPolicy.answeredType(png, null))
+        // A placeholder in place of a PNG keeps its own type.
+        assertEquals("image/svg+xml", DocPolicy.answeredType(png, "image/svg+xml"))
+        // Nothing but an image type, and nothing but in place of an image.
+        assertEquals("image/png", DocPolicy.answeredType(png, "text/html"))
+        assertEquals("text/css", DocPolicy.answeredType(css, "image/svg+xml"))
+        assertEquals("text/css", DocPolicy.answeredType(css, "text/html"))
+    }
 }

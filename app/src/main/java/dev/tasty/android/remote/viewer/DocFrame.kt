@@ -50,11 +50,14 @@ data class DocResource(
 /** The app's answer to a [DocResource]. */
 sealed interface DocReply {
     /**
-     * The resource's bytes, of [ResourceType.mime]; the frame closes the stream. An exception the
-     * stream throws while it is read ends the answer as a failed read.
+     * The resource's bytes; the frame closes the stream. An exception the stream throws while it is
+     * read ends the answer as a failed read. They are of [ResourceType.mime], or of [mime] for an
+     * image answered in place of the image asked for (a placeholder, an image of another type):
+     * the frame takes it only for an image and only when it is an image type.
      */
     class Body(
         val stream: InputStream,
+        val mime: String? = null,
     ) : DocReply
 
     /** Nothing to give: the frame answers with an empty failure. */
@@ -319,8 +322,13 @@ class DocFrame(
                         DocReply.Failed
                     }
                 when (reply) {
-                    is DocReply.Body -> response(route.type.mime, current.headers, Guarded(reply.stream))
-                    DocReply.Failed -> refusal(current.headers)
+                    is DocReply.Body -> {
+                        response(DocPolicy.answeredType(route.type, reply.mime), current.headers, Guarded(reply.stream))
+                    }
+
+                    DocReply.Failed -> {
+                        refusal(current.headers)
+                    }
                 }
             }
 

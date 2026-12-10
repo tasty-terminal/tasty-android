@@ -172,6 +172,16 @@ object DocPolicy {
         }
     }
 
+    /**
+     * The type a resource of [type] is answered as when the app gives the bytes as [given]: that
+     * type for an image in place of an image (an image type only), the type of its extension
+     * otherwise.
+     */
+    fun answeredType(
+        type: ResourceType,
+        given: String?,
+    ): String = if (given != null && type.kind == ResourceKind.Image && given.startsWith("image/")) given else type.mime
+
     /** The type one of the app's own files named [name] is answered as, or null for none. */
     fun bundledType(name: String): ResourceType? = typeOf(name)
 
