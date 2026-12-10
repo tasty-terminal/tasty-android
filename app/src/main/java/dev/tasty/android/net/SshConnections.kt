@@ -8,7 +8,9 @@ import dev.tasty.android.core.SshProfileException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import uniffi.tasty_net.DiscoveryFailureKind
 import uniffi.tasty_net.ExecFailure
+import uniffi.tasty_net.HandshakeFailure
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SshInspectionRecord
@@ -125,6 +127,21 @@ interface SshOpenBackend {
         closeStdin: Boolean,
         cancel: CancelToken,
     ): ExecPort
+
+    /**
+     * Opens a request channel to the remote Tasty of the registered [alias]: its port discovery,
+     * the tunnel and handshake v2. [name] is the peer's name in the connection list and [peerName]
+     * the name of its record of trust.
+     *
+     * @throws HandshakeFailure when it cannot be opened.
+     */
+    @WorkerThread
+    fun openRequest(
+        alias: String,
+        name: String,
+        peerName: String,
+        cancel: CancelToken,
+    ): RequestPort
 
     /** The library's reading of the SSH configuration, without connecting. */
     @WorkerThread
@@ -375,9 +392,10 @@ data class ProfileRemoval(
 )
 
 /**
- * The one way the app opens SSH: every SFTP session and remote command, and the registration a
- * screen needs before it reads the configuration, go through here. One object for the process,
- * made at app start; the hub ([AppSignalHub]) tells it the app's side and the network.
+ * The one way the app opens SSH: every SFTP session, remote command and request channel to a remote
+ * Tasty, and the registration a screen needs before it reads the configuration, go through here.
+ * One object for the process, made at app start; the hub ([AppSignalHub]) tells it the app's side
+ * and the network.
  *
  * One attempt at a time: the broker does not know which attempt a question belongs to and takes
  * back every question when one attempt is cancelled, so at most one attempt that can ask runs.
@@ -386,7 +404,7 @@ data class ProfileRemoval(
  * wait for the line. A question callback the library made for an earlier attempt can still come
  * late while the next one runs; the question screen shows only what the question carries.
  *
- * An attempt ([openSftp], [openExec], [prepareTarget]) is taken in the foreground, kept while a
+ * An attempt ([openSftp], [openExec], [openRequest], [prepareTarget]) is taken in the foreground, kept while a
  * background cleanup runs (then taken by [admit], or stopped with [StopReason.Background] when the
  * cleanup ends in the background), and refused otherwise. In its turn it registers the profile
  * ([SshTargets.ensure]), opens inside [SshPromptBroker.attempt] and checks in the lock before and
@@ -404,6 +422,11 @@ data class ProfileRemoval(
  * native side ([SftpHandle], [ExecHandle] say how). The app closes them in the background, on a
  * network change or loss, when the profile is removed, and when the owner goes.
  *
+ * Request channels: only opened here. A channel is given to its owner as a [RequestPort] and not
+ * kept in the table, so none of the above closes it: its owner ends it ([RequestPort.finish], then
+ * [RequestPort.close]) and follows the app's side itself. One that comes back after its attempt
+ * stopped is ended at once, as a late handle is.
+ *
  * The blocking calls ([Attempt.await], the profile changes, [inspect]) must not run on the UI thread.
  */
 class SshConnections internal constructor(
@@ -416,7 +439,7 @@ class SshConnections internal constructor(
     constructor(backend: SshOpenBackend, prompts: SshPromptBroker, gate: LocalNetworkGate) :
         this(backend, prompts, AttemptTurns.of(gate), SshPromptBroker.Clock.SYSTEM, SshTimer.SYSTEM)
 
-    internal enum class Purpose { Sftp, Exec, Prepare }
+    internal enum class Purpose { Sftp, Exec, Request, Prepare }
 
     /** One attempt; its fields are guarded by [lock] unless noted. */
     internal inner class Entry(
@@ -548,6 +571,21 @@ class SshConnections internal constructor(
         limit: Duration,
         closeStdin: Boolean = true,
     ): Attempt<ExecHandle> = Attempt(admit(owner, profileId, Purpose.Exec, command, limit, closeStdin))
+
+    /**
+     * Starts an attempt to open a request channel to the remote Tasty of the profile [profileId]
+     * for [owner]. The channel trusts the remote under the profile's ID and is named by its alias.
+     * When the record discovery ran on the remote host and found no connection record it could
+     * read, the profile's bare-port target ([Registered.portOnlyAlias]) is asked once, so a Tasty
+     * that publishes only its port ends as too old ([HandshakeFailure.PeerTooOld]). A failure is
+     * [OpenFailure.Ssh] with the cause of the [HandshakeFailure].
+     *
+     * The channel is the owner's from the hand-over: this object does not close it.
+     */
+    fun openRequest(
+        owner: SshOwner,
+        profileId: String,
+    ): Attempt<RequestPort> = Attempt(admit(owner, profileId, Purpose.Request, "", null, true))
 
     /** Starts an attempt that registers the profile [profileId] and stops before the library opens. */
     fun prepareTarget(
@@ -699,6 +737,7 @@ class SshConnections internal constructor(
             }
             if (entry.purpose == Purpose.Prepare) return OpenResult.Opened(registered)
         }
+        if (entry.purpose == Purpose.Request) return requestSteps(entry, registered)
         // The library opens.
         val handle: SshHandle =
             try {
@@ -753,6 +792,88 @@ class SshConnections internal constructor(
         return OpenResult.Stopped(late)
     }
 
+    /**
+     * The library opens a request channel, then the check before the hand-over, which gives the
+     * channel to the owner without keeping it in the table. Until the hand-over the channel is this
+     * attempt's: a late one, or one whose check throws, is ended here.
+     */
+    private fun requestSteps(
+        entry: Entry,
+        registered: Registered,
+    ): OpenResult<Any> {
+        val port =
+            try {
+                prompts.attempt { openRequestOrBarePort(entry, registered) }
+            } catch (e: HandshakeFailure) {
+                return failedOpen(entry, registered, OpenFailure.Ssh(sshCause(e)))
+            }
+        val late =
+            try {
+                lock.withLock {
+                    lateLocked(entry, registered).also {
+                        if (it == null) {
+                            attempts.remove(entry)
+                            entry.done = true
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                endQuietly(port)
+                throw e
+            }
+        if (late == null) {
+            onHandOver()
+            return OpenResult.Opened(port)
+        }
+        endQuietly(port)
+        return OpenResult.Stopped(late)
+    }
+
+    /**
+     * Opens through the profile's target, and once through its bare-port target when the record
+     * discovery found no record ([PORT_FALLBACK]), unless the attempt stopped meanwhile. The
+     * failure of the second open is the one given, as the desktop Tasty gives the last lookup's.
+     */
+    private fun openRequestOrBarePort(
+        entry: Entry,
+        registered: Registered,
+    ): RequestPort {
+        try {
+            return backend.openRequest(registered.alias, registered.alias, entry.profileId, entry.cancel)
+        } catch (e: HandshakeFailure.Discovery) {
+            val barePort = registered.portOnlyAlias
+            if (barePort == null || e.kind !in PORT_FALLBACK) throw e
+            if (lock.withLock { stopLocked(entry) } != null) throw e
+            return backend.openRequest(barePort, registered.alias, entry.profileId, entry.cancel)
+        }
+    }
+
+    /** Why the hand-over of [entry] is late, or null when it may go; in [lock]. */
+    private fun lateLocked(
+        entry: Entry,
+        registered: Registered,
+    ): StopReason? =
+        entry.stop
+            ?: StopReason.Background.takeIf { !foreground }
+            ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
+            ?: StopReason.RegistrationChanged.takeIf {
+                backend.currentStamp(entry.profileId) !== registered.stamp
+            }
+
+    /** Ends a request channel this object still holds; one failing step does not skip the other. */
+    private fun endQuietly(port: RequestPort) {
+        try {
+            port.finish()
+        } catch (_: Throwable) {
+            // The channel ended already.
+        }
+        try {
+            port.close()
+        } catch (_: Throwable) {
+            // Freed already.
+        }
+    }
+
     /** Hands [handle] over in the lock and returns null, or marks it late and returns why. */
     private fun handOver(
         entry: Entry,
@@ -760,13 +881,7 @@ class SshConnections internal constructor(
         handle: SshHandle,
     ): StopReason? =
         lock.withLock {
-            val reason =
-                entry.stop
-                    ?: StopReason.Background.takeIf { !foreground }
-                    ?: StopReason.ProfileChanged.takeIf { entry.profileId in changing }
-                    ?: StopReason.RegistrationChanged.takeIf {
-                        backend.currentStamp(entry.profileId) !== registered.stamp
-                    }
+            val reason = lateLocked(entry, registered)
             if (reason == null) {
                 attempts.remove(entry)
                 handles += handle
@@ -1307,6 +1422,15 @@ class SshConnections internal constructor(
     private companion object {
         /** A waiting thread looks at the clock at least this often. */
         val MAX_WAIT_SLICE = TimeUnit.MILLISECONDS.toNanos(50)
+
+        /**
+         * The record discovery's failures after which the bare port is asked: the remote command
+         * ran but gave no record it could read, as from a Tasty that publishes none. The desktop
+         * Tasty asks again on the same two (`falls_back_to_port`); a failed or slow connection
+         * would end the same again.
+         */
+        val PORT_FALLBACK =
+            setOf(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING, DiscoveryFailureKind.PORT_PARSE_FAILED)
     }
 }
 

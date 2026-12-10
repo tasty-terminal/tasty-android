@@ -13,15 +13,18 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.tasty_net.DiscoveryFailureKind
 import uniffi.tasty_net.ExecEventRecord
 import uniffi.tasty_net.ExecFailure
 import uniffi.tasty_net.ExitRecord
+import uniffi.tasty_net.HandshakeFailure
 import uniffi.tasty_net.SftpEntryRecord
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SftpMetadataRecord
 import uniffi.tasty_net.SshFailure
 import uniffi.tasty_net.SshInspectionRecord
 import uniffi.tasty_net.SshPurposeInput
+import uniffi.tasty_net.TooOld
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -176,6 +179,26 @@ class SshConnectionsTest {
         }
     }
 
+    private inner class Request(
+        val name: String,
+    ) : RequestPort {
+        override fun hasCap(name: String): Boolean = true
+
+        override fun call(
+            method: String,
+            paramsJson: String,
+            timeout: Duration,
+        ): String = error("these tests make no calls")
+
+        override fun finish() {
+            log += "$name finish"
+        }
+
+        override fun close() {
+            log += "$name close"
+        }
+    }
+
     private inner class Backend : SshOpenBackend {
         val profiles = HashMap<String, SshProfile>()
         val stamps = HashMap<String, RegistrationStamp>()
@@ -184,6 +207,14 @@ class SshConnectionsTest {
         val execs = CopyOnWriteArrayList<Exec>()
 
         @Volatile var onEnsure: (SshProfile, (String) -> CharArray?) -> String = { profile, _ -> profile.alias }
+
+        /** The bare-port target ensure names for an alias. */
+        @Volatile var portOnly: (String) -> String? = { SshTargets.portOnlyAliasOf(it) }
+
+        /** Runs in each request open after [onOpen]; it may throw the open's failure. */
+        @Volatile var onRequest: (String) -> Unit = {}
+
+        val requests = CopyOnWriteArrayList<Request>()
 
         @Volatile var onOpen: (String, Token) -> Unit = { _, _ -> }
 
@@ -221,7 +252,7 @@ class SshConnectionsTest {
             val stamp = RegistrationStamp()
             synchronized(stamps) { stamps[profile.id] = stamp }
             afterEnsure()
-            return Registered(alias, stamp, emptyList())
+            return Registered(alias, stamp, emptyList(), portOnly(alias))
         }
 
         /** Runs inside currentStamp, which the connections call in their lock. */
@@ -258,6 +289,18 @@ class SshConnectionsTest {
             log += "openExec $alias $command attempts=${prompts.runningAttempts}"
             onOpen(alias, cancel as Token)
             return Exec("exec${execs.size + 1}").also { execs += it }
+        }
+
+        override fun openRequest(
+            alias: String,
+            name: String,
+            peerName: String,
+            cancel: CancelToken,
+        ): RequestPort {
+            log += "openRequest $alias name=$name peer=$peerName attempts=${prompts.runningAttempts}"
+            onOpen(alias, cancel as Token)
+            onRequest(alias)
+            return Request("request${requests.size + 1}").also { requests += it }
         }
 
         override fun inspect(
@@ -2314,5 +2357,126 @@ class SshConnectionsTest {
             go.countDown()
             assertEquals(ExecRead.Closed(CloseReason.Owner), read.get(5, TimeUnit.SECONDS))
         }
+    }
+
+    private fun discovery(kind: DiscoveryFailureKind) = HandshakeFailure.Discovery(kind, 2, null)
+
+    @Test
+    fun aRequestChannelIsOpenedForTheProfileAndHandedOverOutsideTheTable() {
+        val port = connections.openRequest(owner, "p1").await().opened()
+        assertSame(backend.requests.single(), port)
+        assertEquals(
+            listOf("prepare", "profile p1", "ensure box", "openRequest box name=box peer=p1 attempts=1"),
+            log.toList(),
+        )
+        assertEquals(emptyList<SshHandle>(), connections.openHandles)
+        assertEquals(0, connections.attemptCount)
+        val token = backend.tokens.single()
+        assertEquals(1, token.closes.get())
+
+        // The app's side and the owner going do not end it: its owner does.
+        connections.beginCleanup()
+        connections.closeAll(CloseReason.Background)
+        connections.endCleanup(nextForeground = false)
+        connections.release(owner)
+        assertTrue(log.none { it.startsWith("request1") })
+    }
+
+    @Test
+    fun noRecordOnTheRemoteAsksTheBarePortOnce() {
+        for (kind in listOf(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING, DiscoveryFailureKind.PORT_PARSE_FAILED)) {
+            log.clear()
+            backend.onRequest = { alias ->
+                throw if (alias == "box") discovery(kind) else HandshakeFailure.PeerTooOld(TooOld.PORT_ONLY_DISCOVERY)
+            }
+            val result = connections.openRequest(owner, "p1").await()
+            assertEquals(
+                listOf(
+                    "openRequest box name=box peer=p1 attempts=1",
+                    "openRequest ${SshTargets.portOnlyAliasOf("box")} name=box peer=p1 attempts=1",
+                ),
+                log.filter { it.startsWith("openRequest") },
+            )
+            val cause = ((result.failure() as OpenFailure.Ssh).cause as SshCause.PeerUnverified).failure
+            assertEquals(TooOld.PORT_ONLY_DISCOVERY, (cause as HandshakeFailure.PeerTooOld).evidence)
+            assertTrue((result as OpenResult.Failed).registered != null)
+        }
+    }
+
+    @Test
+    fun theBarePortFailureIsTheOneGiven() {
+        backend.onRequest = { alias ->
+            throw if (alias == "box") {
+                discovery(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING)
+            } else {
+                discovery(DiscoveryFailureKind.REMOTE_INSTANCE_EXITED)
+            }
+        }
+        val result = connections.openRequest(owner, "p1").await()
+        assertEquals(SshCause.RemoteExited(2), (result.failure() as OpenFailure.Ssh).cause)
+    }
+
+    @Test
+    fun otherFailuresAndAProfileWithoutABarePortTargetAskNothingMore() {
+        val once =
+            listOf(
+                discovery(DiscoveryFailureKind.TIMED_OUT),
+                discovery(DiscoveryFailureKind.SSH_CONNECTION_FAILED),
+                discovery(DiscoveryFailureKind.REMOTE_INSTANCE_EXITED),
+                HandshakeFailure.PeerTooOld(TooOld.V1_ACK),
+                HandshakeFailure.PeerKeyMismatch("a".repeat(64), "b".repeat(64)),
+            )
+        for (failure in once) {
+            log.clear()
+            backend.onRequest = { throw failure }
+            assertTrue(connections.openRequest(owner, "p1").await().failure() is OpenFailure.Ssh)
+            assertEquals(1, log.count { it.startsWith("openRequest") })
+        }
+        log.clear()
+        backend.portOnly = { null }
+        backend.onRequest = { throw discovery(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING) }
+        assertEquals(
+            SshCause.RemoteNotRunning(2),
+            (connections.openRequest(owner, "p1").await().failure() as OpenFailure.Ssh).cause,
+        )
+        assertEquals(1, log.count { it.startsWith("openRequest") })
+    }
+
+    @Test
+    fun aStopBeforeTheBarePortAsksNothingMore() {
+        backend.onRequest = { alias ->
+            if (alias == "box") {
+                connections.cancelAll(StopReason.NetworkChanged)
+                throw discovery(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING)
+            }
+        }
+        assertEquals(StopReason.NetworkChanged, connections.openRequest(owner, "p1").await().stop())
+        assertEquals(1, log.count { it.startsWith("openRequest") })
+        assertTrue(backend.requests.isEmpty())
+    }
+
+    @Test
+    fun aRequestChannelThatComesBackLateIsEndedAtOnce() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        blockOpens(entered, release)
+        val opening = run(connections.openRequest(owner, "p1"))
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        // The background stops it while the library opens, and takes back the questions.
+        connections.beginCleanup()
+        connections.cancelAll(StopReason.Background)
+        val token = backend.tokens.single()
+        assertEquals(1, token.cancels.get())
+        release.countDown()
+        assertEquals(StopReason.Background, opening.result().stop())
+        assertEquals(listOf("request1 finish", "request1 close"), log.filter { it.startsWith("request1") })
+        assertEquals(0, prompts.runningAttempts)
+    }
+
+    @Test
+    fun aRequestChannelWhoseRegistrationChangedIsEndedAtOnce() {
+        backend.onRequest = { backend.reregister("p1") }
+        assertEquals(StopReason.RegistrationChanged, connections.openRequest(owner, "p1").await().stop())
+        assertEquals(listOf("request1 finish", "request1 close"), log.filter { it.startsWith("request1") })
     }
 }

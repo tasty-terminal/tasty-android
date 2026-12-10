@@ -10,6 +10,7 @@ import uniffi.tasty_net.ExecEventRecord
 import uniffi.tasty_net.ExecOptionsInput
 import uniffi.tasty_net.ExitRecord
 import uniffi.tasty_net.RequestChannel
+import uniffi.tasty_net.RequestOptions
 import uniffi.tasty_net.SftpEntryRecord
 import uniffi.tasty_net.SftpMetadataRecord
 import uniffi.tasty_net.SftpReader
@@ -99,6 +100,17 @@ class SshOpenBackendNet internal constructor(
         val options = ExecOptionsInput(env = emptyList(), closeStdin = closeStdin, deadline = null)
         return Channel(net().sshExec(alias, command, options, (cancel as Token).handle))
     }
+
+    @WorkerThread
+    override fun openRequest(
+        alias: String,
+        name: String,
+        peerName: String,
+        cancel: CancelToken,
+    ): RequestPort =
+        LibraryRequestPort(
+            net().openSshRequest(alias, RequestOptions(name = name, peerName = peerName), (cancel as Token).handle),
+        )
 
     @WorkerThread
     override fun inspect(
