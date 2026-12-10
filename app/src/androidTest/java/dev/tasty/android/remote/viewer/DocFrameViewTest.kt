@@ -2,6 +2,8 @@ package dev.tasty.android.remote.viewer
 
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.tasty.android.remote.viewer.DocBench.Companion.settle
+import dev.tasty.android.remote.viewer.DocBench.Companion.waitFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,7 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * How the frame sets its view for each kind of page.
+ * How the frame sets its view for each kind of page, and how it moves a page shown to one of its
+ * elements: inside the page, with no request.
  */
 @RunWith(AndroidJUnit4::class)
 class DocFrameViewTest {
@@ -58,5 +61,50 @@ class DocFrameViewTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun goingToAnElementStaysInThePage() =
+        DocBench().use { bench ->
+            val filler = (1..FILLER).joinToString("") { "<p>line $it</p>" }
+            val text =
+                "<!doctype html><html><body><h1 id=\"top\">Top</h1>$filler<h2 id=\"far\">Far</h2>$filler" +
+                    "<h2 id=\"제목 1\">Korean</h2>$filler<img src=\"done.png\"></body></html>"
+            val generation = bench.showAndWait(DocPage(DocKind.Markdown, "$folder/g.html", text))
+            settle()
+            val started = bench.seen<DocEvent.PageStarted>().size
+
+            fun scrollY() = bench.onMain { bench.frame.view.scrollY }
+
+            fun log(step: String) =
+                bench.say(
+                    "go-to",
+                    "step" to step,
+                    "scrollY" to scrollY(),
+                    "url" to bench.shownUrl(),
+                    "history" to bench.historySize(),
+                )
+            log("shown")
+            bench.onMain { bench.frame.goTo("far") }
+            assertTrue(waitFor { scrollY() > 0 })
+            val far = scrollY()
+            log("far")
+            bench.onMain { bench.frame.goTo("제목 1") }
+            assertTrue(waitFor { scrollY() > far })
+            log("korean")
+            bench.onMain { bench.frame.goTo(null) }
+            assertTrue(waitFor { scrollY() == 0 })
+            log("top")
+            bench.onMain { bench.frame.goTo("missing") }
+            settle()
+            log("missing")
+            val documents = bench.requests(generation).count { it.route == DocRoute.Document }
+            assertEquals(1, documents)
+            assertEquals(started, bench.seen<DocEvent.PageStarted>().size)
+            assertEquals(listOf<DocEvent.Request>(), Attempts.otherNavigations(bench))
+        }
+
+    private companion object {
+        const val FILLER = 120
     }
 }

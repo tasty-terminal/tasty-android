@@ -265,6 +265,21 @@ class DocFrame(
     }
 
     /**
+     * Moves the page shown to the element whose id is [id] (a heading's in a Markdown page), or to
+     * its top when [id] is null. A move to an id is a move inside the page: the frame asks for
+     * nothing, and the history keeps no entry of it. Nothing happens for an id the page lacks.
+     */
+    @MainThread
+    fun goTo(id: String?) {
+        val current = shown ?: return
+        if (id == null) {
+            view.scrollTo(0, 0)
+        } else {
+            view.loadUrl(current.address.documentUrl + "#" + DocAddress.encode(id))
+        }
+    }
+
+    /**
      * Sets the view for a page of [kind]. A Markdown page (and a diagram page) has no pinch zoom,
      * and its text follows the system font size; its ground is the document's. An HTML or SVG page
      * wider than the screen opens fitted to the width and zooms with two fingers, with no zoom
