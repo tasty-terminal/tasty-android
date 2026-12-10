@@ -32,13 +32,15 @@ interface RemoteDestination {
 
     /**
      * The page of the profile [profileId] at [path] (null: the destination's own start). It moves
-     * on through [navigator].
+     * on through [navigator]. [keep] says whether the page is kept while another destination covers
+     * it ([KeptPages]); a page that does not keep its state ignores it.
      */
     @Composable
     fun Page(
         profileId: String,
         path: String?,
         navigator: RemoteNavigator,
+        keep: PageKeep,
     )
 }
 

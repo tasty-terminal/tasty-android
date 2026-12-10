@@ -92,9 +92,10 @@ object GitDestination : RemoteDestination {
         profileId: String,
         path: String?,
         navigator: RemoteNavigator,
+        keep: PageKeep,
     ) {
         // The settings check takes the command the page would send.
-        GitPage(profileId, path.orEmpty(), navigator) { command -> navigator.inspect(profileId, command) }
+        GitPage(profileId, path.orEmpty(), navigator, keep = keep) { command -> navigator.inspect(profileId, command) }
     }
 }
 
@@ -123,13 +124,16 @@ class GitPages : ViewModel() {
  * The Git page of [profileId] at [path]: the head (the shell and the Git version), the view switch
  * and the selected view, or what takes the page's place. A status row opens that file's
  * uncommitted diff and a log row that commit's diff, on a page of their own. [onDiagnose], when
- * given, opens the SSH settings check with the command the page would send.
+ * given, opens the SSH settings check with the command the page would send. With [keep], a page
+ * another destination covers keeps its model, with the view and what it read, until it leaves the
+ * stack.
  */
 @Composable
 fun GitPage(
     profileId: String,
     path: String,
     navigator: RemoteNavigator,
+    keep: PageKeep? = null,
     onDiagnose: ((command: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -138,8 +142,13 @@ fun GitPage(
     val pages: GitPages = viewModel()
     val key = rememberSaveable { UUID.randomUUID().toString() }
     val model = remember(key) { pages.model(key) { GitPageModel(profileId, path, AppGitLine(net)) } }
+    // The kept pages of the remote screens: a page a destination covers is released when it leaves the stack.
+    val keptPages = viewModel<HostPages>().kept
     DisposableEffect(model) {
-        onDispose { if (activity?.isChangingConfigurations != true) pages.drop(key) }
+        onDispose {
+            if (activity?.isChangingConfigurations == true) return@onDispose
+            if (keep?.held() == true) keptPages.keep(keep.slot, key, pages::drop) else pages.drop(key)
+        }
     }
     val alias by produceState(profileId, profileId) {
         value = withContext(Dispatchers.IO) { net.profiles.get(profileId)?.alias } ?: profileId

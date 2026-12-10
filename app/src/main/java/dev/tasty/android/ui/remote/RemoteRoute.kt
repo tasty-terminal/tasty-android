@@ -159,15 +159,20 @@ class PageKeep(
 class KeptPages(
     private val drop: (key: String) -> Unit,
 ) {
-    private val kept = LinkedHashMap<String, String>()
+    // Each kept page's key and what releases it.
+    private val kept = LinkedHashMap<String, Pair<String, (String) -> Unit>>()
 
-    /** Keeps the page at [slot] while another covers it; [key] is what it releases. */
+    /**
+     * Keeps the page at [slot] while another covers it; [key] is what it releases, and [release]
+     * releases it (the host pages' [drop] unless the page keeps its state elsewhere).
+     */
     @Synchronized
     fun keep(
         slot: String,
         key: String,
+        release: (key: String) -> Unit = drop,
     ) {
-        kept[slot] = key
+        kept[slot] = key to release
     }
 
     /** Whether the page at [slot] is kept. */
@@ -183,7 +188,7 @@ class KeptPages(
     fun settle(slots: List<String>): List<String> {
         slots.lastOrNull()?.let(kept::remove)
         val gone = kept.keys.filter { it !in slots }
-        for (slot in gone) kept.remove(slot)?.let(drop)
+        for (slot in gone) kept.remove(slot)?.let { (key, release) -> release(key) }
         return gone
     }
 
@@ -192,14 +197,16 @@ class KeptPages(
     fun dropAll() {
         val all = kept.values.toList()
         kept.clear()
-        all.forEach(drop)
+        for ((key, release) in all) release(key)
     }
 
     companion object {
         /**
-         * Whether the page at [slot] of [stack] keeps its state: a host page with a destination,
-         * such as Explorer or Git, right over it. Under the keys, the SSH config or the settings
-         * check it starts anew, so what those change shows when it comes back.
+         * Whether the page at [slot] of [stack] keeps its state: a host page, Explorer or Git with
+         * a destination, such as Explorer or Git, right over it, so Explorer shows the folder it
+         * showed when the user comes back from Git, and Git the view it showed when the user comes
+         * back from Explorer. Under the keys, the SSH config or the settings
+         * check a host page starts anew, so what those change shows when it comes back.
          */
         fun keptUnder(
             stack: List<RemoteRoute>,
@@ -207,9 +214,26 @@ class KeptPages(
         ): Boolean {
             val index = slotsOf(stack).indexOf(slot)
             return index >= 0 &&
-                stack[index] is RemoteRoute.Host &&
+                keeps(stack[index]) &&
                 stack.getOrNull(index + 1) is RemoteRoute.Destination
         }
+
+        /** Whether [route] is a page that keeps its state under a destination. */
+        fun keeps(route: RemoteRoute): Boolean =
+            route is RemoteRoute.Host ||
+                (route as? RemoteRoute.Destination)?.place?.destination in KEPT_DESTINATIONS
+
+        // The destinations that keep their state under another: what they read takes a while.
+        private val KEPT_DESTINATIONS = setOf(ExplorerDestination.id, GitDestination.id)
+
+        /**
+         * The pages of [before] no longer in [now], both by their place ([slotsOf]): what they saved
+         * goes, whether they left from the top or from under another.
+         */
+        fun leftBetween(
+            before: List<String>,
+            now: List<String>,
+        ): List<String> = before.filter { it !in now }
 
         /** Each page of [stack] by its place and route. */
         fun slotsOf(stack: List<RemoteRoute>): List<String> =
@@ -221,8 +245,9 @@ class KeptPages(
  * The remote screens over the workspace, from the Remote page down: one page at a time, the last
  * one opened on top. Back goes to the page before, and from the Remote page [onClose] closes them.
  * The stack is kept across a recreation of the activity; what a page shows is read again. A host
- * page under a destination keeps its saved state and its state ([PageKeep], [KeptPages]) until it
- * leaves the stack; under any other page it starts anew.
+ * page, Explorer or Git under a destination keeps its saved state and its state ([PageKeep], [KeptPages])
+ * until it leaves the stack; under any other page it starts anew. A page that leaves the stack, from
+ * the top or from under another, leaves no saved state for a page opened later at its place.
  *
  * A host page that ends, its host deleted, goes back to the Remote page with the band of what
  * happened ([RemotePage]'s `band`); leaving that page ends the band.
@@ -244,8 +269,14 @@ fun RemoteScreen(onClose: () -> Unit) {
     val keys = KeptPages.slotsOf(stack)
     val holder = rememberSaveableStateHolder()
     val kept = viewModel<HostPages>().kept
+    // The pages of the last composition; after a recreation there are none, so nothing goes then.
+    val shownBefore = remember { ArrayList<String>() }
     SideEffect {
         for (gone in kept.settle(keys)) holder.removeState(gone)
+        // A page closed on top is not kept: what it saved goes with it.
+        for (gone in KeptPages.leftBetween(shownBefore, keys)) holder.removeState(gone)
+        shownBefore.clear()
+        shownBefore.addAll(keys)
         // A page under another that is not kept shows anew when it comes back.
         for (slot in keys.dropLast(1)) if (!kept.holds(slot)) holder.removeState(slot)
     }
@@ -277,8 +308,8 @@ fun RemoteScreen(onClose: () -> Unit) {
             }
         }
     val top = stack.last()
-    // Only the host page keeps its saved state under a destination; the others start anew.
-    KeptPage(holder.takeIf { top is RemoteRoute.Host }, keys.last()) {
+    // Only the host page, Explorer and Git keep their saved state under a destination; the others start anew.
+    KeptPage(holder.takeIf { KeptPages.keeps(top) }, keys.last()) {
         when (top) {
             is RemoteRoute.Hosts -> {
                 RemotePage(
@@ -332,7 +363,9 @@ fun RemoteScreen(onClose: () -> Unit) {
             is RemoteRoute.Destination -> {
                 val destination = RemoteDestinations.find(top.place.destination)
                 if (destination != null) {
-                    destination.Page(top.place.profileId, top.place.path, navigator)
+                    val mine = keys.last()
+                    val keep = PageKeep({ KeptPages.keptUnder(stack, mine) }, mine)
+                    destination.Page(top.place.profileId, top.place.path, navigator, keep)
                 } else {
                     // A destination this build does not have, such as one kept from another build.
                     LaunchedEffect(top) { goBack() }

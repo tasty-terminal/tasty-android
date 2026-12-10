@@ -63,8 +63,9 @@ object ExplorerDestination : RemoteDestination {
         profileId: String,
         path: String?,
         navigator: RemoteNavigator,
+        keep: PageKeep,
     ) {
-        ExplorerPage(profileId, path, onClose = navigator::back, onGoToRemote = navigator::toHosts)
+        ExplorerPage(profileId, path, onClose = navigator::back, onGoToRemote = navigator::toHosts, keep = keep)
     }
 }
 
@@ -94,7 +95,8 @@ class ExplorerPages : ViewModel() {
  * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]) from Explorer and its viewer.
  *
  * The folders shown are kept across a recreation of the process, so the page comes back where it
- * was; the session opens again and the folder is read again.
+ * was; the session opens again and the folder is read again. With [keep], a page another
+ * destination covers keeps its model, its session and its folder until it leaves the stack.
  */
 @Composable
 fun ExplorerPage(
@@ -102,6 +104,7 @@ fun ExplorerPage(
     path: String?,
     onClose: () -> Unit,
     onGoToRemote: () -> Unit,
+    keep: PageKeep? = null,
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
@@ -116,8 +119,13 @@ fun ExplorerPage(
                 ExplorerModel(line, kept, viewers = { file -> ImageViewerModel(file, line) })
             }
         }
+    // The kept pages of the remote screens: a page a destination covers is released when it leaves the stack.
+    val keptPages = viewModel<HostPages>().kept
     DisposableEffect(model) {
-        onDispose { if (activity?.isChangingConfigurations != true) pages.drop(key) }
+        onDispose {
+            if (activity?.isChangingConfigurations == true) return@onDispose
+            if (keep?.held() == true) keptPages.keep(keep.slot, key, pages::drop) else pages.drop(key)
+        }
     }
     val state by model.state.collectAsState()
     LaunchedEffect(state.history) { kept = state.history }
