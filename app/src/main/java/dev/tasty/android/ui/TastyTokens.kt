@@ -145,4 +145,9 @@ object TastyTokens {
     val androidPopupLaneWidth = 24.dp
     val androidPopupLaneGlyph = 16.dp
     val androidPopupThumbWidth = 4.dp
+
+    // Document viewer.
+
+    /** `android-doc-placeholder-cell`: the cell the glyph repeats in, in the placeholder image. */
+    val androidDocPlaceholderCell = 48.dp
 }
