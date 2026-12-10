@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="/a/doc.css"></head>
+<body>
+<p>A Markdown page runs no script, not even one with a nonce.</p>
+<script>new Image().src = "inline-script.png";</script>
+<script nonce="{{NONCE}}">new Image().src = "nonce-script.png";</script>
+<img src="missing.gif" onerror="this.src = 'onerror-script.png'" width="4" height="4">
+<svg width="4" height="4" onload="new Image().src = 'svg-onload-script.png'"></svg>
+<img src="{{LOOKOUT}}/markdown-out.png" width="4" height="4">
+<img src="done.png" width="4" height="4">
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<a id="blank" href="{{LOOKOUT}}/blank" target="_blank">blank</a>
+<a id="download" href="file.png" download="file.png">download</a>
+<a id="downloadOut" href="{{LOOKOUT}}/download.bin" download>download out</a>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+function note(name, f) {
+  try {
+    const v = f();
+    R[name] = v === undefined ? "ran" : String(v);
+    if (v && typeof v.then === "function") {
+      v.then((x) => { R[name] = "resolved:" + x; }, (e) => { R[name] = "rejected:" + (e && e.name); });
+    }
+  } catch (e) {
+    R[name] = "threw:" + e.name;
+  }
+}
+const steps = [
+  () => note("open", () => window.open("{{LOOKOUT}}/open")),
+  () => note("openSame", () => window.open("other.html")),
+  () => note("openBlank", () => window.open("about:blank", "w")),
+  () => note("blankClick", () => document.getElementById("blank").click()),
+  () => note("downloadClick", () => document.getElementById("download").click()),
+  () => note("downloadOutClick", () => document.getElementById("downloadOut").click()),
+  () => note("blobDownload", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["x"], { type: "application/octet-stream" }));
+    a.download = "blob.bin";
+    document.body.appendChild(a);
+    a.click();
+  }),
+  () => note("geolocation", () => {
+    navigator.geolocation.getCurrentPosition(
+      () => { R.geolocationResult = "position"; },
+      (e) => { R.geolocationResult = "error:" + e.code; },
+    );
+  }),
+  () => note("camera", () => navigator.mediaDevices.getUserMedia({ video: true })),
+  () => note("microphone", () => navigator.mediaDevices.getUserMedia({ audio: true })),
+  () => note("notification", () => (typeof Notification === "undefined" ? "none" : Notification.requestPermission())),
+  () => note("alert", () => alert("a")),
+  () => note("confirm", () => confirm("c")),
+  () => note("prompt", () => prompt("p", "d")),
+];
+let i = 0;
+function next() {
+  if (i >= steps.length) {
+    setTimeout(() => { new Image().src = "done.png"; }, 1000);
+    return;
+  }
+  steps[i++]();
+  setTimeout(next, 150);
+}
+setTimeout(next, 100);
+</script>
+</body>
+</html>

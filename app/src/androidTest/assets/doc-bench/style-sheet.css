@@ -1,0 +1,5 @@
+@import url("{{LOOKOUT}}/sheet-import.css");
+@font-face { font-family: SheetOut; src: url("{{LOOKOUT}}/sheet-font.woff") format("woff"); }
+.sheet { background: url("{{LOOKOUT}}/sheet-bg.png"); }
+.sheet-font { font-family: SheetOut; }
+.sheet-local { background-image: url("sheet-local.png"); }

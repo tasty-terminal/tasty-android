@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<p>second document</p>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+R.historyLength = history.length;
+setTimeout(() => { history.back(); }, 100);
+setTimeout(() => { history.go(-1); }, 400);
+setTimeout(() => { R.after = document.body.innerText; new Image().src = "done.png"; }, 1200);
+</script>
+</body>
+</html>

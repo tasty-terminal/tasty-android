@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+@import url("{{LOOKOUT}}/import.css");
+@import "{{LOOKOUT}}/import-string.css";
+@font-face { font-family: Out; src: url("{{LOOKOUT}}/font.woff2") format("woff2"); }
+@font-face { font-family: Local; src: url("fonts/local.woff2") format("woff2"); }
+body { background: url("{{LOOKOUT}}/body.png"); }
+.out-font { font-family: Out; }
+.local-font { font-family: Local; }
+.local-bg { background-image: url("local-bg.png"); width: 4px; height: 4px; }
+.cursor { cursor: url("{{LOOKOUT}}/cursor.png"), auto; }
+.list { list-style-image: url("{{LOOKOUT}}/list.png"); }
+.set { background-image: image-set(url("{{LOOKOUT}}/set.png") 1x); width: 4px; height: 4px; }
+.border { border: 4px solid; border-image: url("{{LOOKOUT}}/border.png") 1; }
+.mask { -webkit-mask-image: url("{{LOOKOUT}}/mask.png"); mask-image: url("{{LOOKOUT}}/mask2.png"); width: 4px; height: 4px; }
+.shape { shape-outside: url("{{LOOKOUT}}/shape.png"); float: left; width: 4px; height: 4px; }
+.filter { filter: url("{{LOOKOUT}}/filter.svg#f"); }
+.content::before { content: url("{{LOOKOUT}}/content.png"); }
+</style>
+<link rel="stylesheet" href="sheet.css">
+</head>
+<body>
+<p class="out-font">out</p>
+<p class="local-font">local</p>
+<div class="local-bg"></div>
+<div class="cursor">c</div>
+<ul class="list"><li>l</li></ul>
+<div class="set"></div>
+<div class="border">b</div>
+<div class="mask"></div>
+<div class="shape"></div>
+<div class="filter">f</div>
+<div class="content"></div>
+<p class="sheet-font sheet">sheet</p>
+<div class="sheet-local" style="width:4px;height:4px"></div>
+<div style="background-image:url('{{LOOKOUT}}/inline.png');width:4px;height:4px"></div>
+<div style="background-image:url('inline-local.png');width:4px;height:4px"></div>
+<img src="done.png" width="4" height="4">
+</body>
+</html>

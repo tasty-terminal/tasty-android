@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/a/doc.css">
+<link rel="stylesheet" href="/a/bench-font.css">
+</head>
+<body>
+<p><span class="bench" id="narrow">iiiiiiiiii</span></p>
+<p><span class="bench" id="wide">MMMMMMMMMM</span></p>
+<p><span class="fallback" id="fallbackNarrow">iiiiiiiiii</span></p>
+<p><span class="fallback" id="fallbackWide">MMMMMMMMMM</span></p>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+const width = (id) => document.getElementById(id).getBoundingClientRect().width;
+document.fonts.load("16px BenchFont").then(
+  (faces) => { R.faces = faces.length; },
+  (e) => { R.faces = "rejected:" + e.name; },
+).then(() => document.fonts.ready).then(() => {
+  R.bench = [width("narrow"), width("wide")];
+  R.fallback = [width("fallbackNarrow"), width("fallbackWide")];
+  R.status = Array.from(document.fonts).map((f) => f.family + ":" + f.status);
+  new Image().src = "done.png";
+});
+</script>
+<img src="font-page.png" width="4" height="4">
+</body>
+</html>

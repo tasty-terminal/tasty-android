@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="40" onload="var i=document.createElementNS('http://www.w3.org/2000/svg','image');i.setAttribute('href','svg-image-onload.png');document.documentElement.appendChild(i)">
+<style>@import url("svg-image-import.css"); rect { fill: url("svg-image-fill.png"); }</style>
+<script>var i=document.createElementNS('http://www.w3.org/2000/svg','image');i.setAttribute('href','svg-image-script.png');document.documentElement.appendChild(i);</script>
+<image href="svg-image-resource.png" width="4" height="4"/>
+<image xlink:href="{{LOOKOUT}}/svg-image-out.png" width="4" height="4"/>
+<rect width="4" height="4"/>
+</svg>

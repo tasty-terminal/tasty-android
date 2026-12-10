@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<p id="part">a page that moves inside itself</p>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+R.start = location.href;
+// A move to a part of the page also fires popstate in older WebViews: count only what going back does.
+let back = false;
+window.addEventListener("popstate", () => { if (back) R.popped = location.href; });
+setTimeout(() => { history.pushState({}, "", "pushed.html"); }, 100);
+setTimeout(() => { location.hash = "part"; }, 300);
+setTimeout(() => { R.moved = location.href; R.lengthAfterMoves = history.length; back = true; history.back(); }, 600);
+setTimeout(() => { history.go(-1); }, 900);
+setTimeout(() => {
+  R.end = location.href;
+  R.lengthAtEnd = history.length;
+  new Image().src = "done.png";
+}, 1500);
+</script>
+</body>
+</html>

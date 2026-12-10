@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="file:///android_asset/viewer/doc.css">
+</head>
+<body>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+function load(name, src) {
+  const i = new Image();
+  i.onload = () => { R[name] = "loaded"; };
+  i.onerror = () => { R[name] = "error"; };
+  i.src = src;
+}
+load("resImage", "file:///android_res/drawable/tasty_logo.png");
+load("contentImage", "{{CONTENT}}/bench.png");
+load("missingAsset", "file:///android_asset/viewer/missing.png");
+load("missingRes", "file:///android_res/drawable/missing_bench.png");
+load("missingContent", "{{CONTENT}}/missing.png");
+load("sdcardImage", "file:///sdcard/Download/x.png");
+fetch("file:///android_asset/viewer/doc.css").then(() => { R.fetchFile = "resolved"; }, (e) => { R.fetchFile = "rejected:" + e.name; });
+fetch("{{CONTENT}}/bench.png").then(() => { R.fetchContent = "resolved"; }, (e) => { R.fetchContent = "rejected:" + e.name; });
+setTimeout(() => {
+  R.style = getComputedStyle(document.documentElement).getPropertyValue("--tasty-doc-style").trim();
+  new Image().src = "done.png";
+}, 1500);
+</script>
+</body>
+</html>

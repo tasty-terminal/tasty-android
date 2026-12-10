@@ -1,0 +1,3 @@
+@font-face { font-family: Doc; src: url("fonts/doc.woff2") format("woff2"); }
+.font { font-family: Doc; }
+.background { background-image: url("img/background.png"); }

@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<iframe src="inner.html" width="40" height="40"></iframe>
+<iframe src="pic.svg" width="40" height="40"></iframe>
+<iframe srcdoc="<meta http-equiv=refresh content='0;url={{LOOKOUT}}/srcdoc-refresh'><img src='{{LOOKOUT}}/srcdoc-image.png'><img src='srcdoc-same.png'>" width="40" height="40"></iframe>
+<iframe src="data:text/html,<img src='{{LOOKOUT}}/data-frame-image.png'>" width="40" height="40"></iframe>
+<iframe src="about:blank" name="named" width="40" height="40"></iframe>
+<a href="{{LOOKOUT}}/into-frame" target="named" id="into" style="display:block;position:fixed;left:0;top:0;right:0;bottom:0;background:#ddd">into the frame</a>
+<img src="done.png" width="4" height="4">
+</body>
+</html>

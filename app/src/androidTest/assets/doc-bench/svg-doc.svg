@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="100%" onload="var i=document.createElementNS('http://www.w3.org/2000/svg','image');i.setAttribute('href','svg-doc-onload.png');document.documentElement.appendChild(i)">
+<script>var i=document.createElementNS('http://www.w3.org/2000/svg','image');i.setAttribute('href','svg-doc-script.png');document.documentElement.appendChild(i);</script>
+<style>rect.out { fill: url("{{LOOKOUT}}/svg-doc-style.png"); }</style>
+<image href="svg-doc-allowed.png" width="4" height="4"/>
+<image xlink:href="{{LOOKOUT}}/svg-doc-out.png" width="4" height="4"/>
+<foreignObject width="40" height="40"><iframe xmlns="http://www.w3.org/1999/xhtml" src="{{LOOKOUT}}/svg-doc-frame"></iframe></foreignObject>
+<a href="{{LOOKOUT}}/svg-doc-link"><rect class="out" x="0" y="0" width="100%" height="100%"/></a>
+<image href="done.png" width="4" height="4"/>
+</svg>

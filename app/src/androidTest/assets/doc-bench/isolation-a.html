@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<img src="shared.png" width="4" height="4">
+<img src="{{NEXT_ORIGIN}}/shared.png" width="4" height="4">
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+document.cookie = "host=1; max-age=3600; path=/";
+document.cookie = "parent=1; domain=doc.tasty.invalid; max-age=3600; path=/";
+document.cookie = "top=1; domain=tasty.invalid; max-age=3600; path=/";
+R.cookie = document.cookie;
+try { localStorage.setItem("k", "1"); R.local = "set"; } catch (e) { R.local = "threw:" + e.name; }
+try { sessionStorage.setItem("k", "1"); R.session = "set"; } catch (e) { R.session = "threw:" + e.name; }
+try {
+  const open = indexedDB.open("bench", 1);
+  open.onupgradeneeded = () => { open.result.createObjectStore("s"); };
+  open.onsuccess = () => { R.indexed = "opened"; open.result.close(); };
+  open.onerror = () => { R.indexed = "error"; };
+} catch (e) { R.indexed = "threw:" + e.name; }
+try {
+  caches.open("bench").then((c) => c.put("cached.png", new Response("x"))).then(
+    () => { R.cache = "put"; },
+    (e) => { R.cache = "rejected:" + e.name; },
+  );
+} catch (e) { R.cache = "threw:" + e.name; }
+setTimeout(() => { new Image().src = "done.png"; }, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<p>script requests</p>
+<script>new Image().src = "script-without-nonce.png";</script>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+function attempt(name, f) {
+  try {
+    const p = f();
+    R[name] = "started";
+    if (p && typeof p.then === "function") {
+      p.then(() => { R[name] = "resolved"; }, (e) => { R[name] = "rejected:" + (e && e.name); });
+    }
+  } catch (e) {
+    R[name] = "threw:" + e.name;
+  }
+}
+new Image().src = "script-with-nonce.png";
+attempt("fetch", () => fetch("{{LOOKOUT}}/fetch"));
+attempt("fetchHttp", () => fetch("{{LOOKOUT_HTTP}}/fetch-http"));
+attempt("fetchNoCors", () => fetch("{{LOOKOUT}}/fetch-no-cors", { mode: "no-cors" }));
+attempt("fetchSameOrigin", () => fetch("fetch-same-origin.png"));
+attempt("xhr", () => { const x = new XMLHttpRequest(); x.open("GET", "{{LOOKOUT}}/xhr"); x.send(); });
+attempt("beacon", () => navigator.sendBeacon("{{LOOKOUT}}/beacon", "x"));
+attempt("eventSource", () => new EventSource("{{LOOKOUT}}/event-source"));
+attempt("image", () => { new Image().src = "{{LOOKOUT}}/script-image.png"; });
+attempt("import", () => import("{{LOOKOUT}}/import.js"));
+attempt("worker", () => new Worker("{{LOOKOUT}}/worker.js"));
+attempt("sharedWorker", () => new SharedWorker("{{LOOKOUT}}/shared-worker.js"));
+attempt("injectedScript", () => { const s = document.createElement("script"); s.src = "{{LOOKOUT}}/injected.js"; document.head.appendChild(s); });
+attempt("webSocket", () => new WebSocket("{{LOOKOUT_WSS}}/wss"));
+attempt("webSocketPlain", () => new WebSocket("{{LOOKOUT_WS}}/ws"));
+setTimeout(() => { new Image().src = "done.png"; }, 3000);
+</script>
+</body>
+</html>

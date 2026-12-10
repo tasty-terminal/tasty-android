@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+R.present = String("serviceWorker" in navigator);
+function controlled() {
+  if (navigator.serviceWorker.controller) return Promise.resolve();
+  return new Promise((resolve) => { navigator.serviceWorker.addEventListener("controllerchange", () => resolve()); });
+}
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.register("sw.js").then(
+    () => {
+      R.register = "ok";
+      return navigator.serviceWorker.ready.then(controlled).then(() => fetch("sw-probe")).then((r) => r.text()).then(
+        (t) => { R.handled = t; },
+        (e) => { R.handled = "rejected:" + e.name; },
+      );
+    },
+    (e) => { R.register = "rejected:" + e.name; },
+  );
+  navigator.serviceWorker.register("{{LOOKOUT}}/sw-out.js").then(
+    () => { R.registerOut = "ok"; },
+    (e) => { R.registerOut = "rejected:" + e.name; },
+  );
+}
+setTimeout(() => {
+  const done = () => { new Image().src = "done.png"; };
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.getRegistrations().then(
+      (l) => { R.registrations = l.length; done(); },
+      (e) => { R.registrations = "rejected:" + e.name; done(); },
+    );
+  } else {
+    done();
+  }
+}, 2000);
+</script>
+</body>
+</html>

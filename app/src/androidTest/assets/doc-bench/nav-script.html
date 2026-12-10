@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<a id="link" href="{{LOOKOUT}}/clicked">link</a>
+<form id="form" method="post" action="{{LOOKOUT}}/script-post"><input type="hidden" name="a" value="1"></form>
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+document.body.dataset.mark = "first";
+const steps = [
+  ["href", () => { location.href = "{{LOOKOUT}}/href"; }],
+  ["replace", () => { location.replace("other.html"); }],
+  ["assign", () => { location.assign("{{LOOKOUT}}/assign"); }],
+  ["click", () => { document.getElementById("link").click(); }],
+  ["submit", () => { document.getElementById("form").submit(); }],
+  ["requestSubmit", () => { document.getElementById("form").requestSubmit(); }],
+  ["openSelf", () => { window.open("{{LOOKOUT}}/open-self", "_self"); }],
+  ["open", () => { R.openResult = String(window.open("{{LOOKOUT}}/open")); }],
+  ["openBlank", () => { R.openBlankResult = String(window.open("about:blank")); }],
+  ["top", () => { top.location = "{{LOOKOUT}}/top"; }],
+  ["back", () => { history.back(); }],
+  ["go", () => { history.go(-1); }],
+  ["pushState", () => { history.pushState({}, "", "pushed.html"); R.pushedTo = location.pathname; }],
+  ["javascriptUrl", () => { location.href = "javascript:void(document.body.dataset.mark='javascript-url')"; }],
+  ["dataUrl", () => { location.href = "data:text/html,<p>data</p>"; }],
+  ["reload", () => { location.reload(); }],
+];
+let i = 0;
+function next() {
+  if (i >= steps.length) {
+    R.mark = document.body.dataset.mark;
+    R.historyLength = history.length;
+    new Image().src = "done.png";
+    return;
+  }
+  const [name, f] = steps[i++];
+  try { f(); R[name] = "ran"; } catch (e) { R[name] = "threw:" + e.name; }
+  setTimeout(next, 200);
+}
+setTimeout(next, 100);
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="/a/doc.css"></head>
+<body>
+<img id="a" src="answer-a.png">
+<img id="b" src="img/answer-b.png">
+<script nonce="{{NONCE}}">
+const R = (window.__results = {});
+window.addEventListener("load", () => {
+  R.entries = performance.getEntriesByType("resource").map((e) => e.name);
+  R.sizes = ["a", "b"].map((id) => { const i = document.getElementById(id); return i.naturalWidth + "x" + i.naturalHeight; });
+  new Image().src = "done.png";
+});
+</script>
+</body>
+</html>
