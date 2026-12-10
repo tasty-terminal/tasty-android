@@ -171,7 +171,9 @@ class DocBench : AutoCloseable {
 
     override fun close() {
         try {
-            onMain { frame.close() }
+            val closed = CountDownLatch(1)
+            onMain { frame.close { closed.countDown() } }
+            check(closed.await(WAIT_MS, TimeUnit.MILLISECONDS)) { "the frame did not close" }
         } finally {
             scenario.close()
         }

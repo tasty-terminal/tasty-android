@@ -69,6 +69,13 @@ class DocFrameIsolationTest {
                 val nextHost = DocAddress.of(next, "${Attempts.FOLDER}/isolation-b.html").host
                 val early = bench.requests(first).filter { it.url.contains(nextHost) }
                 assertTrue(early.toString(), early.all { it.route == DocRoute.Refused(Refusal.OtherOrigin) })
+                // What the page before kept went with it: a plain WebView at its origin finds
+                // neither its IndexedDB nor its Cache Storage.
+                val firstOrigin = DocAddress.of(first, firstPage.path).origin
+                val before = plainReadsAt(bench, lookout, firstOrigin, write = false)
+                bench.say("isolation", "before" to before)
+                assertEquals(before.toString(), EMPTY, before.getString("indexed"))
+                assertEquals(before.toString(), EMPTY, before.getString("cache"))
                 plainShares(bench, lookout)
             }
         }
@@ -91,14 +98,13 @@ class DocFrameIsolationTest {
                 assertTrue(waitFor { origin in storedOrigins(bench) })
             }
             DocBench().use { bench ->
-                // Closing the frame deleted its IndexedDB: a plain WebView at that origin finds none.
-                // WebStorage leaves Cache Storage: its read must work, and what it finds is logged,
-                // since no later page gets the origin.
+                // Closing the frame deleted its IndexedDB and its Cache Storage: a plain WebView at
+                // that origin finds neither.
                 bench.say("isolation-frames", "listed" to (origin in storedOrigins(bench)))
                 val left = plainReadsAt(bench, lookout, origin, write = false)
                 bench.say("isolation-frames", "left" to left)
                 assertEquals(left.toString(), EMPTY, left.getString("indexed"))
-                assertTrue(left.toString(), left.getString("cache").startsWith(EMPTY))
+                assertEquals(left.toString(), EMPTY, left.getString("cache"))
                 val page = page(DocKind.Diagram, "isolation-b.html", lookout)
                 val generation = bench.showAndWait(page)
                 settle()

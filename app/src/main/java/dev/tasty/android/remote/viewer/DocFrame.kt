@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.webkit.ClientCertRequest
@@ -182,8 +184,9 @@ fun interface BundledFiles {
  * download, grants no permission, keeps no cookie or cache, and lets no service worker run. Each
  * page gets an origin no other page gets (see [DocAddress]), and what [WebStorage] deletes of what
  * a page kept there (IndexedDB) is deleted when the next page starts and when the frame closes.
- * WebStorage does not delete Cache Storage: what a page put there stays, at an origin no later page
- * gets. Only a diagram page runs scripts, and only the app's (see [DocPolicy]).
+ * Only a diagram page runs scripts, and only the app's (see [DocPolicy]); what one put in Cache
+ * Storage, which WebStorage does not delete, the app's script deletes in the page before the next
+ * page loads and before the frame closes.
  *
  * Make it, use it and close it on the main thread.
  */
@@ -207,6 +210,9 @@ class DocFrame(
 
     private var generation = 0L
     private var closed = false
+
+    /** The kind of the page the view was last told to load, while its caches may hold something. */
+    private var loaded: DocKind? = null
 
     /** The origins of the pages shown whose storage is not deleted yet. */
     private val origins = mutableSetOf<String>()
@@ -244,10 +250,17 @@ class DocFrame(
             Shown(address, page, page.text.toByteArray(Charsets.UTF_8), DocPolicy.headers(page.kind, page.scriptNonce))
         origins += address.origin
         view.stopLoading()
-        // A diagram page runs the app's scripts; its policy lets only those with its nonce run.
-        view.settings.javaScriptEnabled = page.kind == DocKind.Diagram
-        look(page.kind)
-        view.loadUrl(address.documentUrl)
+        val next = shown
+        afterCaches {
+            // A later show or the close took over.
+            if (!closed && shown === next) {
+                // A diagram page runs the app's scripts; its policy lets only those with its nonce run.
+                view.settings.javaScriptEnabled = page.kind == DocKind.Diagram
+                look(page.kind)
+                loaded = page.kind
+                view.loadUrl(address.documentUrl)
+            }
+        }
         return generation
     }
 
@@ -282,16 +295,66 @@ class DocFrame(
         }
     }
 
-    /** Stops the page, lets the view go and deletes what its pages kept. */
+    /**
+     * Stops the page, lets the view go and deletes what its pages kept; then runs [done]. When the
+     * page shown is a diagram page, its caches are deleted first, which takes a moment: the view
+     * goes once that ended.
+     */
     @MainThread
-    fun close() {
-        if (closed) return
+    fun close(done: () -> Unit = {}) {
+        if (closed) {
+            done()
+            return
+        }
         closed = true
         shown = null
         ServiceWorkers.frames -= this
         view.stopLoading()
-        view.destroy()
-        deleteStorage(keep = null)
+        afterCaches {
+            view.destroy()
+            deleteStorage(keep = null)
+            done()
+        }
+    }
+
+    /**
+     * Runs [then] once what the page in the view put in Cache Storage is deleted, right away when
+     * the page could put nothing there: only a diagram page runs scripts. The page's own origin is
+     * the only one a script reaches, and WebStorage does not delete Cache Storage, so the app's
+     * script in the page deletes every cache of it. When that does not end in [CACHES_WAIT_MS] (the
+     * renderer is gone, a script failed), [then] runs anyway.
+     */
+    @MainThread
+    private fun afterCaches(then: () -> Unit) {
+        if (loaded != DocKind.Diagram) {
+            then()
+            return
+        }
+        loaded = null
+        val once = AtomicBoolean(false)
+        val main = Handler(Looper.getMainLooper())
+        val finish = Runnable { if (once.compareAndSet(false, true)) then() }
+        main.postDelayed(finish, CACHES_WAIT_MS)
+        view.evaluateJavascript(DELETE_CACHES) { started ->
+            if (started == "1") pollCaches(main, finish, once) else finish.run()
+        }
+    }
+
+    /** Asks the page whether its caches are deleted, until they are or [finish] ran. */
+    @MainThread
+    private fun pollCaches(
+        main: Handler,
+        finish: Runnable,
+        once: AtomicBoolean,
+    ) {
+        if (once.get()) return
+        view.evaluateJavascript(CACHES_DELETED) { state ->
+            if (state == "1" || state == "2") {
+                finish.run()
+            } else {
+                main.postDelayed({ pollCaches(main, finish, once) }, CACHES_POLL_MS)
+            }
+        }
     }
 
     /** Deletes the storage of the origins of the pages shown, but [keep]'s. */
@@ -598,6 +661,21 @@ class DocFrame(
 
     companion object {
         private const val FORBIDDEN = 403
+
+        /** How long the deleting of a diagram page's caches may take before the frame goes on. */
+        private const val CACHES_WAIT_MS = 3_000L
+        private const val CACHES_POLL_MS = 50L
+
+        /**
+         * Starts deleting every cache of the page's origin: `1` when it started, `0` when the page
+         * has no Cache Storage. [CACHES_DELETED] then reads `1` once all are deleted, `2` when one
+         * could not be.
+         */
+        private const val DELETE_CACHES =
+            "(function(){if(!self.caches)return 0;self.tastyCachesDeleted=0;" +
+                "caches.keys().then(function(k){return Promise.all(k.map(function(n){return caches.delete(n)}))})" +
+                ".then(function(){self.tastyCachesDeleted=1},function(){self.tastyCachesDeleted=2});return 1})()"
+        private const val CACHES_DELETED = "self.tastyCachesDeleted"
 
         /** The text zoom of text at the size the page sets. */
         private const val FULL_TEXT_ZOOM = 100
