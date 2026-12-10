@@ -242,6 +242,54 @@ class DocAddressTest {
     }
 
     @Test
+    fun aLinkOfThePageIsKnownByItsNumber() {
+        val address = DocAddress.of(3, "/home/dev/docs/README.md", RUN)
+        assertEquals("/l/7", DocAddress.linkPath(7))
+        assertEquals(0, address.linkOf(address.origin + "/l/0"))
+        assertEquals(7, address.linkOf(address.origin + DocAddress.linkPath(7)))
+        assertEquals(7, address.linkOf("HTTPS://G3-TEST.DOC.TASTY.INVALID:443/l/7"))
+        assertThrows(IllegalArgumentException::class.java) { DocAddress.linkPath(-1) }
+        for (url in listOf(
+            // Another origin, another generation, not a link path.
+            "https://example.com/l/7",
+            DocAddress.of(4, "/home/dev/docs/README.md", RUN).origin + "/l/7",
+            address.origin + "/l/",
+            address.origin + "/l/07",
+            address.origin + "/l/-1",
+            address.origin + "/l/7/x",
+            address.origin + "/l/7?x=1",
+            address.origin + "/l/7#part",
+            address.origin + "/l/9999999999",
+            address.origin + "/a/7",
+            "not an address",
+        )) {
+            assertNull(url, address.linkOf(url))
+        }
+    }
+
+    @Test
+    fun anAddressOfTheOriginGivesItsRemotePath() {
+        val address = DocAddress.of(3, "/home/dev/docs/README.md", RUN)
+        assertEquals("/home/dev/docs/README.md", address.remotePathOf(address.documentUrl))
+        assertEquals("/home/dev/docs/README.md", address.remotePathOf(address.documentUrl + "?q=1#part"))
+        assertEquals("/home/dev/docs/other.md", address.remotePathOf(address.origin + "/r/home/dev/docs/other.md#x"))
+        assertEquals("/etc/my file", address.remotePathOf(address.origin + "/r/etc/my%20file"))
+        val home = DocAddress.of(3, "notes/a.md", RUN)
+        assertEquals("notes/b.md", home.remotePathOf(home.origin + "/h/notes/b.md"))
+        for (url in listOf(
+            "https://example.com/r/home/dev/a.md",
+            address.origin + "/a/doc.css",
+            address.origin + "/l/1",
+            address.origin + "/h/notes/a.md",
+            address.origin + "/r",
+            address.origin + "/r/home/%2e%2e/etc",
+            address.origin + "/r/home/a%2Fb",
+        )) {
+            assertNull(url, address.remotePathOf(url))
+        }
+    }
+
+    @Test
     fun theAddressHelpersReadTheSchemeAndTheHost() {
         assertEquals("https", DocAddress.schemeOf("HTTPS://example.com/"))
         assertEquals("javascript", DocAddress.schemeOf("javascript:alert(1)"))

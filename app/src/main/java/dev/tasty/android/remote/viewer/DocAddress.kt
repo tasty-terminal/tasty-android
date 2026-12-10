@@ -141,6 +141,33 @@ class DocAddress private constructor(
         return DocRoute.Resource(remotePath(folder + rest), type)
     }
 
+    /**
+     * The number of the link at [url], when it is an app link of this origin (`/l/<number>`, see
+     * [LINKS]); null for any other address. The app writes every link of a page as one, and keeps
+     * what the page gave in its own table under that number.
+     */
+    fun linkOf(url: String): Int? {
+        val uri = sameOrigin(url) ?: return null
+        if (uri.rawQuery != null || uri.rawFragment != null) return null
+        val number = uri.rawPath?.removePrefix(LINKS)?.takeIf { it != uri.rawPath } ?: return null
+        if (!LINK_NUMBER.matches(number)) return null
+        return number.toIntOrNull()
+    }
+
+    /**
+     * The SFTP path an address of this origin names, when it is one of a remote file of this
+     * document's kind of path (absolute or under the home folder): the document's own address
+     * gives [documentPath]. Null for another origin, the app's files and links, and a path that
+     * does not read as one. The query and the fragment are left out.
+     */
+    fun remotePathOf(url: String): String? {
+        val uri = sameOrigin(url) ?: return null
+        val parts = decodePath(uri.rawPath ?: return null) ?: return null
+        val root = if (absolute) ABSOLUTE.trim('/') else HOME.trim('/')
+        if (parts.size < 2 || parts.first() != root) return null
+        return remotePath(parts.drop(1))
+    }
+
     private fun sameOrigin(url: String): URI? {
         val uri =
             try {
@@ -167,6 +194,18 @@ class DocAddress private constructor(
 
         /** Where the app's own files are. */
         const val BUNDLED = "/a/"
+
+        /**
+         * Where the links of a page are: `/l/<number>`, a number of the app's table of the page's
+         * links (see [linkOf]). A tap on one comes to the app as a navigation the frame refused.
+         */
+        const val LINKS = "/l/"
+
+        /** The address path of the link numbered [number]. */
+        fun linkPath(number: Int): String {
+            require(number >= 0) { "a link number counts up from 0" }
+            return "$LINKS$number"
+        }
 
         /** The scheme of [url], in lower case, or null when it has none or does not read as an address. */
         fun schemeOf(url: String): String? =
@@ -202,6 +241,7 @@ class DocAddress private constructor(
         private const val HOME = "/h"
         private const val HTTPS_PORT = 443
         private const val FAVICON = "/favicon.ico"
+        private val LINK_NUMBER = Regex("0|[1-9][0-9]{0,8}")
         private val BUNDLED_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
         private val RUN_LABEL = Regex("[a-z0-9]{1,40}")
         private const val RUN_LENGTH = 16
