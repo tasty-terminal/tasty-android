@@ -1,8 +1,9 @@
 name: Release
 
 # A release is a v<versionName> tag on a commit of main (docs/dev-guide/release.md). Pushing the
-# tag runs the checks that only matter in the build that is released. workflow_dispatch runs the
-# same checks on any branch without a tag; the tag checks are left out then.
+# tag runs the checks that only matter in the build that is released, signs the release APK and
+# publishes it in a GitHub Release. workflow_dispatch runs the same checks and the signing on any
+# branch without a tag; the tag checks and the GitHub Release are left out then.
 on:
   push:
     tags: ['v*']
@@ -198,7 +199,54 @@ jobs:
           cmp "$RUNNER_TEMP/apk-notice.txt" THIRD_PARTY_NOTICES.txt
           echo "assets/THIRD_PARTY_NOTICES.txt of ${apks[0]} is the committed file"
 
-      # Signing, store upload and a GitHub Release are not decided yet; they come here.
+      # Signs with the release key from the four ANDROID_* secrets (docs/dev-guide/release.md, section
+      # 서명과 배포). It runs on a run by hand too, so a check before the tag finds missing secrets. The
+      # passwords reach apksigner through env: and never stand on a command line, and the key file is
+      # removed when the step ends, failed or not.
+      - name: Sign the release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # The build-tools installed above, the same as buildToolsVersion in app/build.gradle.kts.
+          BUILD_TOOLS: build-tools/37.0.0
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "::error::Release signing secrets not set: ${missing[*]}. Add them as described in docs/dev-guide/release.md, section 서명과 배포"
+            exit 1
+          fi
+          tools="$ANDROID_HOME/$BUILD_TOOLS"
+          keystore="$RUNNER_TEMP/release-key.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+          aligned="$RUNNER_TEMP/app-release-aligned.apk"
+          mkdir -p "$RUNNER_TEMP/signed"
+          signed="$RUNNER_TEMP/signed/app-release.apk"
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
+          "$tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass env:ANDROID_KEY_PASSWORD --out "$signed" "$aligned"
+          rm -f "$aligned"
+          "$tools/apksigner" verify --verbose --print-certs "$signed"
+          cp THIRD_PARTY_NOTICES.txt "$RUNNER_TEMP/signed/"
+
+      # Only a tag push publishes, so only then is the signed APK handed to the release job.
+      - name: Keep the signed APK for the GitHub Release
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-release
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload reports
         if: failure()
@@ -207,3 +255,29 @@ jobs:
           name: release-reports
           path: app/build/reports/
           if-no-files-found: ignore
+
+  # The only job that writes to the repository: it makes the GitHub Release of the tag with the
+  # signed APK and the license notice that the APK carries.
+  github-release:
+    needs: release-checks
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed-release
+          path: signed
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          apk="tasty-android-$tag.apk"
+          mv signed/app-release.apk "$apk"
+          gh release create "$tag" --verify-tag --title "$tag" --generate-notes \
+            "$apk" signed/THIRD_PARTY_NOTICES.txt
