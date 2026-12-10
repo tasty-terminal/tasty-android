@@ -28,6 +28,10 @@
 #      app/src/main/java/dev/tasty/android/ui/TastyIcons.kt), with the Lucide license and the Feather
 #      license of the parts Lucide took from it (notices/icons/); texts of the Lucide release in
 #      notices/icons/VERSION
+#   8. the web files the app bundles for the documents it shows (notices/bundled.tsv, one row for each
+#      file of app/src/main/assets/viewer/ and rust/tasty-mobile-core/assets/ with its sha256), the
+#      libraries they come from and those bundled inside them (notices/bundled-libraries.tsv), and
+#      their license texts (notices/bundled/)
 # Nothing that changes between runs or machines (versions of tools, paths, dates) goes in.
 set -euo pipefail
 export LC_ALL=C
@@ -395,6 +399,139 @@ icons() {
     print_files icons/LICENSE-feather.txt
 }
 
+# The folders whose files the app bundles for its documents, from the repo root. A folder that is not
+# there has no files.
+bundled_dirs="app/src/main/assets/viewer rust/tasty-mobile-core/assets"
+
+# notices/bundled.tsv lists exactly the files of the bundled folders, each with the sha256 of the file
+# as it is; notices/bundled-libraries.tsv has a row for each library they name, each library inside
+# another names a library with files and text its file holds, and every text under notices/bundled/
+# is printed for some library. Fails when a file was added, taken out or changed without its row.
+check_bundled() {
+    rows "$notices/bundled.tsv" > "$tmp/bundled-rows"
+    rows "$notices/bundled-libraries.tsv" > "$tmp/library-rows"
+    awk -F'\t' '
+        NF != 4 || $1 == "" || $2 == "" || $3 == "" || $4 == "" || (($2 == "-") != ($3 == "-")) || ($3 != "-" && $3 !~ /^[0-9a-f]{64}$/) {
+            print "a row of notices/bundled.tsv it cannot read: " $0 > "/dev/stderr"
+            failed = 1
+        }
+        END { exit failed }
+    ' "$tmp/bundled-rows" || exit 1
+    awk -F'\t' '
+        NF != 7 || $1 == "" || $1 == "-" || $2 == "" || $3 == "" || $4 == "" || $7 == "" || (($5 == "-") != ($6 == "-")) || $5 == "" || $6 == "" {
+            print "a row of notices/bundled-libraries.tsv it cannot read: " $0 > "/dev/stderr"
+            failed = 1
+        }
+        seen[$1]++ { print "a library listed twice in notices/bundled-libraries.tsv: " $1 > "/dev/stderr"; failed = 1 }
+        END { exit failed }
+    ' "$tmp/library-rows" || exit 1
+    local dir
+    : > "$tmp/bundled-found"
+    for dir in $bundled_dirs; do
+        [ -d "$root/$dir" ] || continue
+        (cd "$root" && find "$dir" -type f) >> "$tmp/bundled-found"
+    done
+    sort "$tmp/bundled-found" > "$tmp/bundled-on-disk"
+    [ -s "$tmp/bundled-on-disk" ] || die "found no bundled file in $bundled_dirs"
+    cut -f1 "$tmp/bundled-rows" | sort > "$tmp/bundled-listed"
+    if ! cmp -s "$tmp/bundled-on-disk" "$tmp/bundled-listed"; then
+        echo "the bundled files and the rows of notices/bundled.tsv differ" >&2
+        echo "(< only on the disk, > only in the tsv, or listed twice):" >&2
+        diff "$tmp/bundled-on-disk" "$tmp/bundled-listed" >&2 || true
+        exit 1
+    fi
+    local path library sum note have
+    while IFS=$'\t' read -r path library sum note; do
+        [ "$sum" = "-" ] && continue
+        have=$(sha256sum < "$root/$path") || die "cannot hash $path"
+        have=${have%% *}
+        [ "$have" = "$sum" ] || die "$path has changed (sha256 $have, notices/bundled.tsv says $sum): check where it" \
+            "comes from and its license, then write its new sha256"
+    done < "$tmp/bundled-rows"
+    awk -F'\t' '
+        FILENAME == ARGV[1] { if ($2 != "-") used[$2] = 1; next }
+        { name[$1] = 1; within[$1] = $5 }
+        END {
+            for (l in used) if (!(l in name) || within[l] != "-") {
+                print "notices/bundled.tsv names a library with no row of its own in notices/bundled-libraries.tsv: " l > "/dev/stderr"
+                failed = 1
+            }
+            for (l in name) {
+                if (within[l] == "-" && !(l in used)) {
+                    print "a library of notices/bundled-libraries.tsv has no file: " l > "/dev/stderr"
+                    failed = 1
+                }
+                if (within[l] != "-" && (!(within[l] in used))) {
+                    print "a library of notices/bundled-libraries.tsv is inside one with no file: " l > "/dev/stderr"
+                    failed = 1
+                }
+            }
+            exit failed
+        }
+    ' "$tmp/bundled-rows" "$tmp/library-rows" || exit 1
+    local version license source inside marker files found f
+    while IFS=$'\t' read -r library version license source inside marker files; do
+        if [ "$inside" != "-" ]; then
+            found=0
+            while IFS=$'\t' read -r path f sum note; do
+                [ "$f" = "$inside" ] || continue
+                if grep -qF -- "$marker" "$root/$path"; then found=1; fi
+            done < "$tmp/bundled-rows"
+            [ "$found" = 1 ] || die "no file of $inside holds \"$marker\", which names $library in it: check what it" \
+                "bundles now and update notices/bundled-libraries.tsv"
+        fi
+        for f in $files; do
+            [ -f "$notices/$f" ] || die "notices/$f is missing"
+        done
+    done < "$tmp/library-rows"
+    (cd "$notices" && find bundled -type f) | sort > "$tmp/bundled-texts"
+    cut -f7 "$tmp/library-rows" | tr ' ' '\n' | awk '/^bundled\//' | sort -u > "$tmp/bundled-texts-used"
+    if ! cmp -s "$tmp/bundled-texts" "$tmp/bundled-texts-used"; then
+        echo "the texts in notices/bundled/ and those notices/bundled-libraries.tsv prints differ" >&2
+        echo "(< only in the folder, > only in the tsv):" >&2
+        diff "$tmp/bundled-texts" "$tmp/bundled-texts-used" >&2 || true
+        exit 1
+    fi
+}
+
+# One library of the bundled part: its name, version and license, where it comes from, its files
+# with their notes, and its texts.
+bundled_library() {
+    local library=$1 version=$2 license=$3 source=$4 files=$5
+    rule '-'
+    if [ "$version" = "-" ]; then
+        echo "$library ($license)"
+    else
+        echo "$library $version ($license)"
+    fi
+    echo "From: $source"
+    awk -F'\t' -v l="$library" '$2 == l { print ($4 == "-") ? "  " $1 : "  " $1 " (changed: " $4 ")" }' \
+        "$tmp/bundled-rows" > "$tmp/library-files"
+    if [ -s "$tmp/library-files" ]; then
+        echo "Files:"
+        cat "$tmp/library-files"
+    fi
+    print_files "$files"
+}
+
+bundled() {
+    echo "The app bundles these files and serves them to the documents it shows. Each is the file as its"
+    echo "library published it, unless a note says how it was changed."
+    echo
+    local library version license source inside marker files
+    while IFS=$'\t' read -r library version license source inside marker files; do
+        [ "$inside" = "-" ] || continue
+        bundled_library "$library" "$version" "$license" "$source" "$files"
+        awk -F'\t' -v l="$library" '$5 == l' "$tmp/library-rows" > "$tmp/inside-rows"
+        [ -s "$tmp/inside-rows" ] || continue
+        echo "$library includes these libraries, as the license comments in its file name them:"
+        echo
+        while IFS=$'\t' read -r library version license source inside marker files; do
+            bundled_library "$library" "$version" "$license" "$source" "$files"
+        done < "$tmp/inside-rows"
+    done < "$tmp/library-rows"
+}
+
 # Runs of empty lines become one, as cat -s does in GNU coreutils. Not cat -s itself: the uutils
 # coreutils of newer Ubuntu releases also drop a single empty line in some cases.
 squeeze_blank_lines() {
@@ -408,6 +545,7 @@ build() {
     check_text_versions
     map_coordinates
     check_icons
+    check_bundled
     {
         section "Tasty for Android"
         text_lines "$root/LICENSE"
@@ -429,6 +567,8 @@ build() {
         jna_libffi
         section "Icons"
         icons
+        section "Bundled web files"
+        bundled
     } | squeeze_blank_lines | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$1"
 }
 

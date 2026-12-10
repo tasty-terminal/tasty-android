@@ -1,0 +1,13 @@
+# The libraries of the files in notices/bundled.tsv, and the libraries bundled inside one of them, one
+# row each. within is the library whose file holds this one ("-" for a library with files of its own);
+# marker is text that file holds where it names this library, so that the check sees it is still
+# there ("-" for a library with files of its own). files are the texts under notices/ printed for it.
+# The libraries inside mermaid are the ones its file names in its "Bundled license information"
+# comments.
+# library	version	license	source	within	marker	files
+mermaid	11.16.1	MIT	https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist/mermaid.min.js	-	-	bundled/mermaid-LICENSE.txt
+KaTeX	0.18.4	MIT	https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/	-	-	bundled/katex-LICENSE.txt
+DOMPurify	3.4.0	Apache-2.0 OR MPL-2.0	https://github.com/cure53/DOMPurify	mermaid	DOMPurify 3.4.0	bundled/dompurify-LICENSE.txt
+js-yaml	4.1.1	MIT	https://github.com/nodeca/js-yaml	mermaid	js-yaml 4.1.1	bundled/js-yaml-LICENSE.txt
+lodash-es	4.18.1	MIT	https://github.com/lodash/lodash	mermaid	lodash/lodash#4.18.1	bundled/lodash-LICENSE.txt
+parts in cytoscape	-	MIT	https://github.com/cytoscape/cytoscape.js	mermaid	Runge-Kutta spring physics function generator	bundled/cytoscape-parts.txt MIT.txt
