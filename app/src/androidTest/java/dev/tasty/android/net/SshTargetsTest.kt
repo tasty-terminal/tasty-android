@@ -25,6 +25,7 @@ import uniffi.tasty_net.PortDiscoveryInput
 import uniffi.tasty_net.PortModeKind
 import uniffi.tasty_net.SshKey
 import uniffi.tasty_net.SshTargetFailure
+import uniffi.tasty_net.SshTargetRecord
 import uniffi.tasty_net.TastyNet
 import java.io.File
 import java.lang.reflect.Modifier
@@ -120,7 +121,20 @@ class SshTargetsTest {
         return "SHA256:" + Base64.encodeToString(digest, Base64.NO_PADDING or Base64.NO_WRAP)
     }
 
-    private fun registered() = entry.net.sshTargets().associateBy { it.alias }
+    /**
+     * The profiles' targets by alias. It checks that each target whose discovery names no remote
+     * file has its bare-port target, and that no other bare-port target is left.
+     */
+    private fun registered(): Map<String, SshTargetRecord> {
+        val (portOnly, own) = entry.net.sshTargets().partition { SshTargets.isPortOnlyAlias(it.alias) }
+        val expected =
+            own.filter { it.discovery?.explicitPortFile == null }.map { SshTargets.portOnlyAliasOf(it.alias) }.toSet()
+        assertEquals(expected, portOnly.map { it.alias }.toSet())
+        return own.associateBy { it.alias }
+    }
+
+    private fun portOnlyTarget(alias: String) =
+        entry.net.sshTargets().single { it.alias == SshTargets.portOnlyAliasOf(alias) }
 
     private fun registeredKeys(alias: String) = registered().getValue(alias).keys.map { it.fingerprint }
 
@@ -159,6 +173,44 @@ class SshTargetsTest {
         assertEquals(emptyList<Any>(), targets.ensure(profile).fingerprints)
         assertEquals(1, maker.made.size)
         assertEquals(listOf("box"), registered().keys.toList())
+    }
+
+    @Test
+    fun aBarePortTargetGoesWithTheRecordTargetUnlessTheProfileNamesItsFile() {
+        val line = keys.make("k", "phone key").publicLine!!
+        val profile = profiles.add("box", listOf("k"), TastyDiscovery(null, null, ".tasty-debug", null, null))
+        val made = targets.ensure(profile)
+        assertEquals(SshTargets.portOnlyAliasOf("box"), made.portOnlyAlias)
+        val portOnly = portOnlyTarget("box")
+        assertEquals("box", portOnly.destination)
+        assertEquals(
+            PortDiscoveryInput(PortModeKind.AUTO, "tasty", listOf("port"), ".tasty-debug", "tasty.port", null),
+            portOnly.discovery,
+        )
+        assertEquals(listOf(fingerprintOf(line)), portOnly.keys.map { it.fingerprint })
+        // Reused together.
+        assertEquals(made.portOnlyAlias, targets.ensure(profile).portOnlyAlias)
+        assertEquals(1, maker.made.size)
+
+        // Made again when the library lost only the bare-port target.
+        check(entry.net.removeSshTarget(SshTargets.portOnlyAliasOf("box")))
+        assertEquals(1, targets.ensure(profile).fingerprints.size)
+        assertEquals(setOf("box"), registered().keys)
+
+        // A profile that names its file has none, and its old one goes.
+        profile.discovery.explicitPortFile = "/run/tasty.port.record-v2"
+        check(profiles.update(profile) == ProfileSave.Published)
+        assertNull(targets.ensure(profile).portOnlyAlias)
+        assertEquals(setOf("box"), registered().keys)
+
+        // Removed together.
+        assertTrue(targets.forget(profile.id))
+        profile.discovery.explicitPortFile = null
+        check(profiles.update(profile) == ProfileSave.Published)
+        targets.ensure(profile)
+        assertTrue(targets.forget(profile.id))
+        assertEquals(emptyList<SshTargetRecord>(), entry.net.sshTargets())
+        maker.checkClosed()
     }
 
     @Test
