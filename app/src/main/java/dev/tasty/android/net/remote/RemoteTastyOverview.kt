@@ -160,6 +160,30 @@ class RemoteTastyOverview(
         runUnlocked(start)
     }
 
+    /**
+     * Whether a read would need a new channel: the repository is open, the app is in the foreground,
+     * and there is no channel (none was given, or the one given ended or was dropped).
+     */
+    fun needsChannel(): Boolean = synchronized(lock) { !closed && foreground && channel == null }
+
+    /**
+     * Ends the channel because the connection under it is gone (the network went away), and drops
+     * a read or a reopen still running (rule 4). The state is [ClosedCause.ChannelEnded]; the code
+     * that opens channels gives a new one when it can.
+     */
+    fun drop() {
+        val previous: OverviewChannel?
+        synchronized(lock) {
+            if (closed) return
+            generation++
+            previous = channel
+            channel = null
+            publishLocked(OverviewState.Closed(ClosedCause.ChannelEnded))
+        }
+        previous?.let(::finishLater)
+        runUnlocked()
+    }
+
     /** Ends the channel and stops following the app signals; the repository does nothing after this. */
     fun close() {
         val previous: OverviewChannel?

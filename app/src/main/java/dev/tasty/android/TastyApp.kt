@@ -14,12 +14,20 @@ import dev.tasty.android.net.NetEvents
 import dev.tasty.android.net.NetworkEntry
 import dev.tasty.android.net.NetworkSignalSource
 import dev.tasty.android.net.PassphraseRelay
+import dev.tasty.android.net.PeerKeys
 import dev.tasty.android.net.SshConnections
 import dev.tasty.android.net.SshFolder
 import dev.tasty.android.net.SshKeys
 import dev.tasty.android.net.SshOpenBackendNet
 import dev.tasty.android.net.SshProfiles
 import dev.tasty.android.net.SshPromptBroker
+import dev.tasty.android.net.remote.PeerKeyChange
+import dev.tasty.android.net.remote.RemoteTastyLinks
+import dev.tasty.android.net.remote.requestOpener
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import uniffi.tasty_net.SettingEntry
 import java.time.Duration
 
@@ -92,6 +100,18 @@ class AppNet private constructor(
 
     /** Applies the app signals; started by [TastyApp], started again by each activity start after a failure. */
     val hub = AppSignalHub(appSignals, prompts, gate, connections)
+
+    /**
+     * The links to the remote Tastys of the profiles, over [connections]. A key change the user
+     * accepts is recorded through the app's entry ([PeerKeys]). No screen opens one yet.
+     */
+    val remoteTasty =
+        RemoteTastyLinks(
+            connections.requestOpener(),
+            PeerKeyChange { peer, deviceId -> runBlocking { PeerKeys.forApp(context) }.reregister(peer, deviceId) },
+            signals,
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
 
     /**
      * The library's `sftp.request_timeout`: how long an SFTP request waits, for the words of one
