@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Message
 import android.view.View
 import android.webkit.ClientCertRequest
@@ -186,7 +188,7 @@ fun interface BundledFiles {
  * Make it, use it and close it on the main thread.
  */
 class DocFrame(
-    context: Context,
+    private val context: Context,
     private val listener: DocListener,
     private val bundled: BundledFiles = BundledFiles.of(context.assets),
 ) {
@@ -244,8 +246,40 @@ class DocFrame(
         view.stopLoading()
         // A diagram page runs the app's scripts; its policy lets only those with its nonce run.
         view.settings.javaScriptEnabled = page.kind == DocKind.Diagram
+        look(page.kind)
         view.loadUrl(address.documentUrl)
         return generation
+    }
+
+    /**
+     * Sets the view for a page of [kind]. A Markdown page (and a diagram page) has no pinch zoom,
+     * and its text follows the system font size; its ground is the document's. An HTML or SVG page
+     * wider than the screen opens fitted to the width and zooms with two fingers, with no zoom
+     * buttons; its text is as the page sets it, on the WebView's white. The WebView never darkens a
+     * page.
+     */
+    @MainThread
+    private fun look(kind: DocKind) {
+        val settings = view.settings
+        val fitted =
+            when (kind) {
+                DocKind.Markdown, DocKind.Diagram -> false
+                DocKind.Html, DocKind.Svg -> true
+            }
+        settings.setSupportZoom(fitted)
+        settings.builtInZoomControls = fitted
+        settings.displayZoomControls = false
+        settings.useWideViewPort = fitted
+        settings.loadWithOverviewMode = fitted
+        val fontScale = context.resources.configuration.fontScale
+        settings.textZoom = if (fitted) FULL_TEXT_ZOOM else Math.round(fontScale * FULL_TEXT_ZOOM)
+        view.setBackgroundColor(if (fitted) Color.WHITE else MARKDOWN_BED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            settings.isAlgorithmicDarkeningAllowed = false
+        } else {
+            @Suppress("DEPRECATION")
+            settings.forceDark = WebSettings.FORCE_DARK_OFF
+        }
     }
 
     /** Stops the page, lets the view go and deletes what its pages kept. */
@@ -555,6 +589,12 @@ class DocFrame(
 
     companion object {
         private const val FORBIDDEN = 403
+
+        /** The text zoom of text at the size the page sets. */
+        private const val FULL_TEXT_ZOOM = 100
+
+        /** The ground of a Markdown page (`md-doc-bg`), drawn before the page's own. */
+        private const val MARKDOWN_BED = 0xFF000000.toInt()
 
         /** The generations of all frames of the process. */
         private val generations = AtomicLong()
