@@ -5,7 +5,17 @@
 # list narrowed to what this graph uses.
 # Advisories are left out of the CI of every commit: a new advisory fails commits that changed
 # nothing. The release workflow (.github/workflows/release.yml) runs check advisories with the same
-# manifest path and config (docs/dev-guide/release.md).
+# manifest path and config (docs/dev-guide/release.md); [advisories] below lists what it ignores.
+
+[advisories]
+ignore = [
+  # pin-utils 0.1.1 is unmaintained; it is not a known vulnerability. It comes in through the
+  # default feature aio of nix 0.26, which termwiz 0.22 uses (a direct dependency in Cargo.toml and
+  # one of tasty-terminal). Inside nix it is used by sys/aio.rs, and the code of this repository does
+  # not use nix aio. Remove this entry when termwiz moves to a version that no longer uses nix 0.26
+  # (0.23). How the terminal behaves differently after that termwiz upgrade has not been measured.
+  "RUSTSEC-2026-0441", # pin-utils 0.1.1 unmaintained
+]
 
 [graph]
 # The two Android ABIs that the app ships. Dev dependencies are not linked into the app.
