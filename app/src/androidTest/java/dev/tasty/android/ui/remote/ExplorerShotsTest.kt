@@ -1,9 +1,12 @@
 package dev.tasty.android.ui.remote
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
+import android.util.DisplayMetrics
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +21,7 @@ import dev.tasty.android.remote.files.RemoteEntry
 import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.files.ViewerFailure
+import dev.tasty.android.remote.git.UnavailableReason
 import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.LanguageDevice
 import dev.tasty.android.ui.ScreenShots.shot
@@ -159,7 +163,53 @@ class ExplorerShotsTest {
         }
     }
 
+    // Each state of the Git row, by the name of its shot.
+    private val gitRows =
+        listOf(
+            "on" to FolderGit.On,
+            "unchecked" to FolderGit.NotChecked,
+            "shell" to FolderGit.Off(UnavailableReason.ShellUnknown),
+            "none" to FolderGit.Off(UnavailableReason.GitMissing),
+            "path-style" to FolderGit.Off(UnavailableReason.PathSchemeUnknown),
+            "target" to FolderGit.Off(UnavailableReason.SftpTargetDiffers),
+        )
+
+    /** The Git row in each of its states, over a listing and over an empty folder, named with [width]. */
+    private fun gitRowShots(width: String) {
+        for (language in AppLanguage.Listed.entries) {
+            LanguageDevice.launch()
+            LanguageDevice.choose(language)
+            LanguageDevice.awaitScreen(language.tag)
+            val tag = language.tag
+            for ((name, git) in gitRows) explorer("explorer-$tag-$width-git-$name", listing.copy(git = git))
+            val off = FolderGit.Off(UnavailableReason.PathSchemeUnknown)
+            val empty = listing.copy(body = ExplorerBody.Listing(emptyList()), git = off)
+            explorer("explorer-$tag-$width-git-empty", empty)
+        }
+    }
+
+    @Test
+    fun theGitRowInEachLanguage() = gitRowShots("phone")
+
+    @Test
+    fun theGitRowInEachLanguageAt320Dp() {
+        val width = Resources.getSystem().displayMetrics.widthPixels
+        shell("wm density ${width * DisplayMetrics.DENSITY_DEFAULT / PHONE_DP}")
+        try {
+            gitRowShots("320dp")
+        } finally {
+            shell("wm density reset")
+        }
+    }
+
+    private fun shell(command: String) {
+        instrumentation.uiAutomation.executeShellCommand(command).close()
+        SystemClock.sleep(SHELL_SETTLE_MS)
+    }
+
     private companion object {
+        const val PHONE_DP = 320
+        const val SHELL_SETTLE_MS = 1_500L
         const val ALIAS = "build-box"
         const val FOLDER = "/home/dev/work"
         val TIME: Instant = Instant.parse("2026-11-30T05:02:17Z")

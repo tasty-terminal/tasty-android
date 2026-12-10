@@ -10,10 +10,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -385,6 +387,95 @@ class GitPageShotsTest {
         waitForText(text(R.string.remote_title))
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText(text(R.string.conn_profile_gone_title)).fetchSemanticsNodes().isEmpty())
+    }
+
+    // Waits until a row of [label] can be pressed: the checks behind it have answered.
+    private fun waitForEnabled(label: String) {
+        rule.waitUntil(WAIT_MS) {
+            rule.onAllNodes(hasText(label) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // The folder Explorer shows, in its title row.
+    private fun waitForFolder(folder: String) = waitForText(folder)
+
+    @Test
+    fun explorerAndGitOpenEachOtherAndBackKeepsTheFolder() {
+        remotePage(AppLanguage.Listed.English)
+        openHost(ALIAS)
+        openGit("$root/page")
+        waitForText("new file.txt")
+        tap(text(R.string.git_view_worktrees))
+        // A worktree row opens Explorer at its path once its folder was found.
+        waitForEnabled("$root/page-side")
+        shot("cross-en-worktrees")
+        tap("$root/page-side")
+        waitForFolder("$root/page-side")
+        waitForText(text(R.string.explorer_open_git))
+        waitForText("a.txt")
+        // The Git row of the folder turns on once the host is checked.
+        waitForEnabled(text(R.string.explorer_open_git))
+        shot("cross-en-explorer-worktree")
+
+        // Up, then into a folder below: one more step for Back.
+        click(rule.onNodeWithContentDescription(text(R.string.explorer_up)))
+        waitForFolder(checkNotNull(root))
+        // The title moves first; the row shows once the folder was read.
+        waitForEnabled("page")
+        tap("page")
+        waitForFolder("$root/page")
+        waitForText("new file.txt")
+        waitForEnabled(text(R.string.explorer_open_git))
+        tap(text(R.string.explorer_open_git))
+        // The Git page of the same host at that folder.
+        waitForText(text(R.string.git_view_worktrees))
+        waitForText("new file.txt")
+        shot("cross-en-git-from-explorer")
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText(text(R.string.explorer_open_git)).fetchSemanticsNodes().isEmpty())
+
+        // Back: Explorer shows the folder it showed, not its first one.
+        back()
+        waitForText(text(R.string.explorer_open_git))
+        waitForFolder("$root/page")
+        waitForText("new file.txt")
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("$root/page-side").fetchSemanticsNodes().isEmpty())
+        shot("cross-en-explorer-back")
+        // Back again goes through the folders it showed, then to the Git page it came from.
+        back()
+        waitForFolder(checkNotNull(root))
+        back()
+        waitForFolder("$root/page-side")
+        back()
+        // The Git page shows as it was: its Worktrees view with the rows checked, not its status read anew.
+        waitForText(text(R.string.git_view_worktrees))
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodes(hasText("$root/page-side") and isEnabled()).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(rule.onAllNodesWithText("new file.txt").fetchSemanticsNodes().isEmpty())
+
+        // Explorer closed, the same row opens a new one at the worktree, not a folder shown before.
+        tap("$root/page-side")
+        waitForFolder("$root/page-side")
+        waitForText("a.txt")
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("new file.txt").fetchSemanticsNodes().isEmpty())
+        back()
+        waitForText(text(R.string.git_view_worktrees))
+    }
+
+    @Test
+    fun explorerSaysWhyItsFolderDoesNotOpenInGit() {
+        assumeTrue("no port without Git given", noGitPort != null)
+        remotePage(AppLanguage.Listed.English)
+        openHost(NO_GIT)
+        tap(text(R.string.host_open_explorer))
+        waitForText(text(R.string.explorer_open_git))
+        // The host was checked: its shell finds no Git.
+        waitForText(text(R.string.cross_no_git))
+        shot("cross-en-explorer-no-git")
+        rule.waitForIdle()
+        rule.onNode(hasText(text(R.string.explorer_open_git)) and hasClickAction()).assertIsNotEnabled()
     }
 
     /** Counts the longest wait between two frames while it runs: how long the main thread was held. */
