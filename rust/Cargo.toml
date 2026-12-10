@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["tasty-mobile-core", "uniffi-bindgen"]
+# Copies of crates.io crates the app patches (vendor/README.md); not members of the workspace.
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"
@@ -32,3 +34,8 @@ tasty-attach-protocol = { git = "https://github.com/tasty-terminal/tasty", rev =
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+[patch.crates-io]
+# rquickjs-sys with QuickJS bindings for the two Android targets, which the published crate does
+# not ship; otherwise the published 0.15.0 as it is (vendor/README.md).
+rquickjs-sys = { path = "vendor/rquickjs-sys" }

@@ -44,3 +44,7 @@ tiff = "=0.11.3"
 # memory is counted from: the frame of each JPEG chunk is read with it before any pixel. With
 # tiff's features; no package is added.
 zune-jpeg = "=0.5.15"
+# Runs the bundled KaTeX and highlight.js on a remote document outside the WebView, so the
+# document's WebView needs no script. QuickJS has no network, DOM or file access. Its rquickjs-sys
+# is patched with the QuickJS bindings of the Android targets (../vendor/README.md).
+rquickjs = "=0.15.0"

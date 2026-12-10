@@ -14,6 +14,7 @@
 
 #[cfg(test)]
 mod device;
+mod doc_render;
 mod file_change;
 mod image_decode;
 mod overview;
