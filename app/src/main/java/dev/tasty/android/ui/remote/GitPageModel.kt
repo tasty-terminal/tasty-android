@@ -50,6 +50,7 @@ import dev.tasty.android.remote.git.WorktreeEntry
 import dev.tasty.android.remote.git.WorktreeValidity
 import dev.tasty.android.remote.git.allows
 import dev.tasty.android.remote.git.gitPathOf
+import dev.tasty.android.remote.git.sftpPathOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -391,6 +392,19 @@ class GitPageModel(
     /** Runs the diff page's command again: Try again or Reconnect on it. */
     fun retryDiff() {
         shown.value.diff?.let { openDiff(it.target) }
+    }
+
+    /**
+     * The SFTP path at which Explorer opens the worktree row [index] of the view shown: only while
+     * the shared conditions hold and the check found a folder at its path; null otherwise.
+     */
+    fun explorerPath(index: Int): String? {
+        val shownList = shown.value.content as? ViewContent.Worktrees ?: return null
+        val validity = (shownList.way as? WorktreeWay.On)?.validity?.getOrNull(index)
+        if (validity != WorktreeValidity.Folder) return null
+        val entry = shownList.worktrees.entries.getOrNull(index) ?: return null
+        val scheme = (synchronized(this) { probe }?.finding?.path as? Probed.Known)?.value
+        return sftpPathOf(entry.path, scheme, entry.pathIsUtf8)
     }
 
     /** Leaves the diff page; what it runs stops. */

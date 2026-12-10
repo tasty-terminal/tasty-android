@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.ExecFailure
@@ -481,6 +482,32 @@ class GitPageModelTest {
         waitFor { (it.content as? ViewContent.Worktrees)?.way is WorktreeWay.Off && !it.rerunning }
         val off = (page.state.value.content as ViewContent.Worktrees).way
         assertEquals(WorktreeWay.Off(UnavailableReason.SftpTargetDiffers), off)
+    }
+
+    @Test
+    fun aWorktreeOpensInExplorerOnlyAtAFolderTheCheckFound() {
+        aWorkTree()
+        backend.reply(" status ") { ran(bytes("status.out")) }
+        backend.reply(" worktree ") { ran(bytes("worktrees-z.out")) }
+        line.validity = { entries ->
+            entries.map { if (it.path.endsWith("wt-gone")) WorktreeValidity.Missing else WorktreeValidity.Folder }
+        }
+        page.start()
+        waitFor { it.content is ViewContent.Status }
+        // No worktree list shown: nothing opens.
+        assertNull(page.explorerPath(0))
+        page.select(GitView.Worktrees)
+        waitFor { ((it.content as? ViewContent.Worktrees)?.way as? WorktreeWay.On)?.validity != null }
+        assertEquals("/srv/work/repo", page.explorerPath(0))
+        assertEquals("/srv/work/wt 한글", page.explorerPath(1))
+        assertNull(page.explorerPath(3))
+        assertNull(page.explorerPath(99))
+
+        // SFTP reaches another host: no row opens, whatever the folders.
+        line.sftp = here.copy(jumps = listOf(HostHop("jump.example", 22, "j")))
+        page.runAgain()
+        waitFor { (it.content as? ViewContent.Worktrees)?.way is WorktreeWay.Off && !it.rerunning }
+        assertNull(page.explorerPath(0))
     }
 
     @Test

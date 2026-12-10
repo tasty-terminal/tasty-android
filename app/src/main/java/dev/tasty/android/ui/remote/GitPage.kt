@@ -220,7 +220,12 @@ fun GitPage(
     if (diff != null) {
         GitDiffPage(diff, state, place, model::closeDiff, onAction)
     } else {
-        GitViews(alias, path, state, place, model, navigator::back, onAction, diagnose)
+        // A worktree row opens Explorer at its path over this page.
+        val openExplorer = { index: Int ->
+            model.explorerPath(index)?.let { folder -> navigator.open(ExplorerDestination.id, profileId, folder) }
+            Unit
+        }
+        GitViews(alias, path, state, place, model, navigator::back, onAction, diagnose, openExplorer)
     }
 }
 
@@ -266,6 +271,7 @@ private fun GitViews(
     onBack: () -> Unit,
     onAction: (FeedbackAction) -> Unit,
     onDiagnose: (() -> Unit)?,
+    onOpenExplorer: (Int) -> Unit,
 ) {
     val actions =
         listOf(
@@ -290,7 +296,7 @@ private fun GitViews(
             }
 
             is GitStage.Ready -> {
-                ReadyViews(state, place, model, onAction)
+                ReadyViews(state, place, model, onAction, onOpenExplorer)
             }
         }
     }
@@ -371,6 +377,7 @@ private fun ColumnScope.ReadyViews(
     place: FeedbackPlace,
     model: GitPageModel,
     onAction: (FeedbackAction) -> Unit,
+    onOpenExplorer: (Int) -> Unit,
 ) {
     val labels = SWITCH_VIEWS.associateWith { stringResource(viewLabel(it)) }
     val views = SWITCH_VIEWS.map { SwitchView(it, labels.getValue(it), enabled = it !in state.off) }
@@ -407,7 +414,7 @@ private fun ColumnScope.ReadyViews(
         }
 
         is ViewContent.Worktrees -> {
-            WorktreesView(content.worktrees, content.way)
+            WorktreesView(content.worktrees, content.way, onOpenExplorer)
         }
     }
 }
@@ -626,6 +633,7 @@ private fun LogRow(
 private fun WorktreesView(
     worktrees: GitWorktrees,
     way: WorktreeWay,
+    onOpen: (Int) -> Unit,
 ) {
     val shared =
         when (way) {
@@ -656,7 +664,7 @@ private fun WorktreesView(
             }
         }
         itemsIndexed(worktrees.entries) { index, entry ->
-            WorktreeRow(entry, shared != null, validity?.getOrNull(index))
+            WorktreeRow(entry, shared != null, validity?.getOrNull(index)) { onOpen(index) }
         }
     }
 }
@@ -707,6 +715,7 @@ private fun WorktreeRow(
     entry: WorktreeEntry,
     sharedOff: Boolean,
     validity: WorktreeValidity?,
+    onOpen: () -> Unit,
 ) {
     val own = ownMark(entry, sharedOff, validity)
     val off = sharedOff || own != null || validity == null
@@ -741,6 +750,7 @@ private fun WorktreeRow(
         detail = detail,
         chevron = !off,
         enabled = !off,
+        onClick = onOpen,
     )
 }
 
