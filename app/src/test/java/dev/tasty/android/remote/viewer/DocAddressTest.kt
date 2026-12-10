@@ -1,6 +1,7 @@
 package dev.tasty.android.remote.viewer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -238,6 +239,23 @@ class DocAddressTest {
         assertEquals(listOf<String>(), DocAddress.decodePath("/"))
         assertNull(DocAddress.decodePath("a/b"))
         assertNull(DocAddress.decodePath("/a\\b"))
+    }
+
+    @Test
+    fun theAddressHelpersReadTheSchemeAndTheHost() {
+        assertEquals("https", DocAddress.schemeOf("HTTPS://example.com/"))
+        assertEquals("javascript", DocAddress.schemeOf("javascript:alert(1)"))
+        assertNull(DocAddress.schemeOf("relative/path"))
+        assertNull(DocAddress.schemeOf("a b:c"))
+        val origin = DocAddress.of(9, "/a.md", RUN).origin
+        assertTrue(DocAddress.isDocumentHost("$origin/x.png"))
+        assertTrue(DocAddress.isDocumentHost("https://G1-OTHER.DOC.TASTY.INVALID/"))
+        assertFalse(DocAddress.isDocumentHost("http://g1-test.doc.tasty.invalid/"))
+        assertFalse(DocAddress.isDocumentHost("https://doc.tasty.invalid.example.com/"))
+        assertTrue(DocAddress.isFavicon("$origin/favicon.ico"))
+        assertFalse(DocAddress.isFavicon("$origin/favicon.ico?x"))
+        assertFalse(DocAddress.isFavicon("$origin/r/favicon.ico"))
+        assertFalse(DocAddress.isFavicon("https://example.com/favicon.ico"))
     }
 
     private companion object {

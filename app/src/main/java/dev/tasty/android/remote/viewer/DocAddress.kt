@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.security.SecureRandom
+import java.util.Locale
 
 /** What the document frame does with one request of the page it shows. */
 sealed interface DocRoute {
@@ -110,12 +111,7 @@ class DocAddress private constructor(
             } catch (_: URISyntaxException) {
                 return DocRoute.Refused(Refusal.BadPath)
             }
-        val sameOrigin =
-            uri.scheme.equals("https", ignoreCase = true) &&
-                uri.host.equals(host, ignoreCase = true) &&
-                (uri.port == -1 || uri.port == HTTPS_PORT) &&
-                uri.rawUserInfo == null
-        if (!sameOrigin) return DocRoute.Refused(Refusal.OtherOrigin)
+        if (sameOrigin(url) == null) return DocRoute.Refused(Refusal.OtherOrigin)
         if (!method.equals("GET", ignoreCase = true)) return DocRoute.Refused(Refusal.NotGet)
         val rawPath = uri.rawPath ?: return DocRoute.Refused(Refusal.BadPath)
         if (mainFrame) {
@@ -145,6 +141,21 @@ class DocAddress private constructor(
         return DocRoute.Resource(remotePath(folder + rest), type)
     }
 
+    private fun sameOrigin(url: String): URI? {
+        val uri =
+            try {
+                URI(url)
+            } catch (_: URISyntaxException) {
+                return null
+            }
+        val same =
+            uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals(host, ignoreCase = true) &&
+                (uri.port == -1 || uri.port == HTTPS_PORT) &&
+                uri.rawUserInfo == null
+        return uri.takeIf { same }
+    }
+
     private fun remotePath(parts: List<String>): String {
         val joined = parts.joinToString("/")
         return if (absolute) SftpPath.ROOT + joined else joined
@@ -157,9 +168,40 @@ class DocAddress private constructor(
         /** Where the app's own files are. */
         const val BUNDLED = "/a/"
 
+        /** The scheme of [url], in lower case, or null when it has none or does not read as an address. */
+        fun schemeOf(url: String): String? =
+            try {
+                URI(url).scheme?.lowercase(Locale.ROOT)
+            } catch (_: URISyntaxException) {
+                null
+            }
+
+        /** Whether [url] is an https address of a document's origin, of any generation or run. */
+        fun isDocumentHost(url: String): Boolean =
+            try {
+                val uri = URI(url)
+                uri.scheme.equals("https", ignoreCase = true) &&
+                    uri.host?.lowercase(Locale.ROOT)?.endsWith(HOST_SUFFIX) == true
+            } catch (_: URISyntaxException) {
+                false
+            }
+
+        /**
+         * Whether [url] is the icon request a WebView makes on its own after a page loads: `/favicon.ico` of
+         * a document's origin, with nothing after it.
+         */
+        fun isFavicon(url: String): Boolean =
+            try {
+                val uri = URI(url)
+                isDocumentHost(url) && uri.rawPath == FAVICON && uri.rawQuery == null
+            } catch (_: URISyntaxException) {
+                false
+            }
+
         private const val ABSOLUTE = "/r"
         private const val HOME = "/h"
         private const val HTTPS_PORT = 443
+        private const val FAVICON = "/favicon.ico"
         private val BUNDLED_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
         private val RUN_LABEL = Regex("[a-z0-9]{1,40}")
         private const val RUN_LENGTH = 16
