@@ -1,12 +1,13 @@
 # 릴리스 절차 (초안)
 
-이 문서는 초안이다. 서명 키와 배포처가 정해지면(아래 "미정") 그 단계를 더해 고친다.
+이 문서는 초안이다. 아래 "미정"이 정해지면 그 내용을 더해 고친다.
 
 ## 원칙
 
 - 릴리스는 `main`의 커밋에 붙인 **Git 태그 push**로 트리거된다(`.github/workflows/release.yml`). 태그 이름은 `v<versionName>`이다(예: `v0.1.0`).
 - 브랜치는 `develop`·`release`·`main` 세 가지다. 작업은 `develop`에 쌓이고, 릴리스 후보는 `release`에서 다듬고, `main`은 릴리스한 커밋만 가진다.
 - 릴리스 때만 문제가 되는 검사(고지 파일, 보안 권고, release 변형 빌드, 판 번호)는 태그 push로 도는 `release.yml`에 있다. 커밋마다 도는 검사는 `ci.yml`에 있다.
+- release APK는 `release.yml`이 CI에서 서명하고, 배포는 그 태그의 GitHub Release에 APK를 첨부하는 것뿐이다(아래 "서명과 배포").
 
 ## 버전 정책
 
@@ -24,6 +25,7 @@
 | `ci.yml` `build` | `develop`·`release`·`main` push와 그 셋으로 가는 pull request | 커밋을 만들 때 잡아야 하는 문제: 번역 폴더·키, Rust 포맷·Clippy(호스트·Android)·시험, 모바일 금지 의존, `cargo deny` 라이선스·금지 크레이트·출처, Gradle wrapper, 아이콘 출처 표(`scripts/notices.sh icons`), Kotlin 포맷, Lint, 단위 시험, debug APK |
 | `release.yml` `verify-version` | `v*` 태그 push, 손으로 돌릴 때(workflow_dispatch) | 태그 커밋이 `main`에 있는지, 태그와 `versionName`이 같은지(이 둘은 태그 push 때만), `versionCode`가 `main` 이력에 있는 앞 `v*` 태그보다 큰지(태그 push 때는 그 태그 자신을 뺀다) |
 | `release.yml` `release-checks` | `verify-version`이 통과한 뒤 | 아래 표 |
+| `release.yml` `github-release` | `v*` 태그 push 때 `release-checks`가 통과한 뒤 | 검사가 아니라 배포다. 그 태그의 GitHub Release를 만든다(아래 "서명과 배포") |
 
 `release-checks`의 단계와 각 단계가 잡는 것:
 
@@ -33,6 +35,7 @@
 | License notice is up to date | 커밋된 `THIRD_PARTY_NOTICES.txt`가 지금 의존·원문 파일·아이콘으로 다시 만든 고지와 다른 것. 라이선스 목록 일치, 원문 없는 크레이트 목록, 원문 판(Rust 표준 라이브러리·JNA)도 여기서 본다(`scripts/notices.sh check`) |
 | Build and lint the release APK | release 변형만의 컴파일 실패와 release Lint 오류(`assembleRelease lintRelease`, 서명 없음) |
 | License notice in the release APK is the committed file | release APK 안 `assets/THIRD_PARTY_NOTICES.txt`가 커밋된 고지 파일과 다른 것 |
+| Sign the release APK | 서명 비밀값이 없거나 틀린 것(키 파일이 깨졌거나, 암호·alias가 키와 맞지 않는 것). 서명한 APK를 `apksigner verify --print-certs`로 확인한다 |
 
 각 단계의 정확한 조건은 워크플로의 그 단계와 `scripts/notices.sh`가 정본이다.
 
@@ -56,11 +59,12 @@ git push origin release
 
 ### 3. 릴리스 검사를 미리 돌리기
 
-태그를 찍기 전에 Actions → Release → Run workflow에서 `release`를 고르거나 `gh workflow run release.yml --ref release`로 `release.yml`을 돌린다. 태그가 없으므로 태그 확인 두 단계는 건너뛰고 나머지는 태그 push 때와 같다. 실패하면 `release`에서 고쳐 커밋하고 push한 뒤 다시 돌린다. 4의 태그는 이 실행이 통과한 커밋에 찍는다. 그 뒤 `release`에 커밋을 더했으면 다시 돌려 통과한 커밋에 찍는다.
+태그를 찍기 전에 Actions → Release → Run workflow에서 `release`를 고르거나 `gh workflow run release.yml --ref release`로 `release.yml`을 돌린다. 태그가 없으므로 태그 확인 두 단계와 GitHub Release 만들기는 건너뛰고 나머지는 서명까지 태그 push 때와 같다. 실패하면 `release`에서 고쳐 커밋하고 push한 뒤 다시 돌린다. 4의 태그는 이 실행이 통과한 커밋에 찍는다. 그 뒤 `release`에 커밋을 더했으면 다시 돌려 통과한 커밋에 찍는다.
 
 - 고지가 낡았으면 `scripts/notices.sh generate`로 다시 만들어 커밋한다. 원문 없는 크레이트나 낡은 원문 판 때문에 실패하면 `notices/`의 그 파일을 고친 뒤 다시 만든다.
 - 보안 권고가 걸리면 그 의존을 고친 판으로 올린다. 올릴 판이 없으면 릴리스를 멈추고 어떻게 할지 정한다.
 - release 빌드·Lint 오류는 원인을 고친다.
+- 서명 단계가 비밀값이 없다고 실패하면 아래 "서명과 배포"의 키 등록을 한다. 키 파일·암호·alias가 맞지 않아 실패하면 오프라인 사본과 등록한 비밀값을 맞춘다.
 
 로컬에서 같은 검사를 돌릴 때는 `rust/`에서 `cargo deny --locked --manifest-path tasty-mobile-core/Cargo.toml --config deny.toml check advisories`, 레포 루트에서 `scripts/notices.sh check`와 `./gradlew assembleRelease lintRelease`를 돌린다.
 
@@ -76,7 +80,7 @@ git tag vX.Y.Z          # 'v' 접두사 + versionName과 정확히 같게
 git push --atomic origin release main vX.Y.Z
 ```
 
-태그 push가 `release.yml`을 시작한다. `verify-version`은 태그 커밋이 `origin/main`의 조상이 아니거나, 태그와 `versionName`이 다르거나, `versionCode`가 `main` 이력에 있는 앞 `v*` 태그보다 크지 않으면 실패한다. 실행 결과는 `gh run list --workflow=release.yml --limit 1`이나 `gh run watch <run-id>`로 본다.
+태그 push가 `release.yml`을 시작한다. `verify-version`은 태그 커밋이 `origin/main`의 조상이 아니거나, 태그와 `versionName`이 다르거나, `versionCode`가 `main` 이력에 있는 앞 `v*` 태그보다 크지 않으면 실패한다. 검사가 통과하면 `release-checks`가 APK에 서명하고, `github-release`가 그 태그로 GitHub Release를 만들어 서명한 APK(`tasty-android-vX.Y.Z.apk`)와 `THIRD_PARTY_NOTICES.txt`를 첨부한다. 릴리스 노트는 GitHub가 앞 태그 이후의 변경으로 만든다(`--generate-notes`). 실행 결과는 `gh run list --workflow=release.yml --limit 1`이나 `gh run watch <run-id>`로 본다.
 
 `release.yml`이 실패했을 때 그 태그를 어떻게 할지는 아래 "미정"에 있다.
 
@@ -91,9 +95,50 @@ git merge release
 git push origin develop
 ```
 
+## 서명과 배포
+
+- **배포처**: GitHub Release뿐이다. 태그 push로 도는 `release.yml`의 `github-release`가 그 태그의 Release를 만들고 서명한 APK와 고지 파일을 첨부한다. 스토어 업로드는 하지 않는다.
+- **서명**: CI가 자동으로 한다. `release-checks`의 "Sign the release APK" 단계가 서명 없는 release APK를 Android SDK build-tools의 `zipalign`으로 정렬하고 `apksigner`로 서명한 뒤 `apksigner verify --print-certs`로 확인한다. 서명 체계는 apksigner 기본값대로 앱의 minSdk에 필요한 것만 넣는다(minSdk가 28 이상이면 v3 서명 하나). Gradle의 `signingConfig`는 쓰지 않는다. 이 단계는 손으로 돌릴 때도 돌므로 3의 미리 검사가 비밀값을 확인한다.
+- **키**: PKCS12 keystore 하나다. 저장소 관리자가 한 번 만들어 GitHub Actions 비밀값으로 등록하고, 원본은 오프라인에 보관한다.
+
+`release.yml`이 읽는 저장소 비밀값:
+
+| 비밀값 | 뜻 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | PKCS12 keystore 파일을 base64로 바꾼 것(줄바꿈 없이) |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 암호 |
+| `ANDROID_KEY_ALIAS` | keystore 안 서명 키의 alias |
+| `ANDROID_KEY_PASSWORD` | 서명 키의 암호. PKCS12에서는 keystore 암호와 같다 |
+
+하나라도 없으면 서명 단계가 없는 비밀값 이름을 적은 오류로 실패하고, 태그 push면 Release도 만들지 않는다. 암호는 환경 변수로만 넘기고(`apksigner`의 `env:` 방식) 명령줄에 쓰지 않는다. 키 파일은 러너 임시 폴더에 풀었다가 단계가 끝나면 지운다.
+
+**키를 잃으면 이미 설치된 앱 위에 같은 앱으로 업데이트할 수 없다.** Android는 같은 키로 서명한 APK만 업데이트로 받는다. 그래서 keystore 파일과 암호의 오프라인 사본을 반드시 둔다. GitHub 비밀값은 다시 읽을 수 없으므로 사본이 될 수 없다.
+
+### 키 만들기와 등록 (저장소 관리자, 한 번)
+
+keytool은 JDK에 들어 있다. 암호는 명령줄에 쓰지 않고 프롬프트에 입력한다. PKCS12는 키 암호를 keystore 암호와 같게 둔다.
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore tasty-android-release.p12 \
+  -alias tasty-release-signing -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=Tasty Android"
+```
+
+keystore 파일과 암호를 오프라인에 보관한 뒤, base64로 바꿔 네 비밀값을 등록한다. 값을 명령줄에 쓰지 않도록 파일은 표준 입력으로 넘기고, 암호는 `gh`의 프롬프트에 붙여 넣는다.
+
+```bash
+base64 -w0 tasty-android-release.p12 > release-key.b64        # macOS: base64 -i tasty-android-release.p12 -o release-key.b64
+gh secret set ANDROID_KEYSTORE_BASE64 -R tasty-terminal/tasty-android < release-key.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD -R tasty-terminal/tasty-android
+gh secret set ANDROID_KEY_ALIAS -R tasty-terminal/tasty-android
+gh secret set ANDROID_KEY_PASSWORD -R tasty-terminal/tasty-android
+gh secret list -R tasty-terminal/tasty-android
+rm release-key.b64
+```
+
+등록한 뒤 3처럼 `release.yml`을 손으로 돌려 "Sign the release APK" 단계가 통과하는지 본다.
+
 ## 미정
 
-- **서명 키**: release APK는 지금 서명하지 않는다. 서명 키와 그 보관 방법이 정해지면 `release.yml`의 `release-checks` 끝("Signing, store upload and a GitHub Release" 주석 자리)에 서명 단계를 더한다.
-- **배포처**: 스토어 업로드, GitHub Release 생성과 APK·고지 파일 첨부는 배포 경로가 정해지면 더한다. 고지 파일은 앱 안과 같은 `THIRD_PARTY_NOTICES.txt`를 첨부한다.
 - **실패한 태그**: 태그 뒤 `release.yml`이 실패했을 때 그 태그를 지우고 다시 찍을지, 판을 올려 새 태그로 할지 정하지 않았다. `versionCode` 확인은 `main` 이력에 있는 `v*` 태그만 비교에 쓴다. 그래서 `main`에 없어 거부된 태그는 남아도 비교에 들지 않고, `main`에 있는 채 실패한 태그를 남기면 다음 태그는 그 태그보다 `versionCode`를 올려야 한다.
 - **태그 전 강제**: 태그 push 전에 3의 통과를 강제하는 GitHub 설정은 없다. 4의 `release.yml`이 태그 뒤에 같은 검사를 다시 한다.
