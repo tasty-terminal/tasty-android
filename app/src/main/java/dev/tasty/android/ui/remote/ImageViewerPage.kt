@@ -102,7 +102,7 @@ fun ImageViewerContent(
         }
         when (body) {
             is ImageBody.Receiving -> {
-                ReceivingBlock(body, onAction)
+                ReceivingBlock(body.received, body.size, onAction)
             }
 
             is ImageBody.Queued -> {
@@ -142,21 +142,24 @@ fun ImageViewerContent(
     }
 }
 
-/** The receiving block: the share and the amount when the size is known, the amount alone when not, and Cancel. */
+/**
+ * The receiving block of a viewer: [received] bytes of [size] as the share and the amount when the
+ * size is known, the amount alone when not, and Cancel.
+ */
 @Composable
-private fun ReceivingBlock(
-    body: ImageBody.Receiving,
+internal fun ReceivingBlock(
+    received: Long,
+    size: ULong?,
     onAction: (FeedbackAction) -> Unit,
 ) {
-    val size = body.size
     val amount =
         if (size != null) {
-            stringResource(R.string.recv_amount_known, FileValues.size(body.received), FileValues.size(size))
+            stringResource(R.string.recv_amount_known, FileValues.size(received), FileValues.size(size))
         } else {
-            stringResource(R.string.recv_amount_unknown, FileValues.size(body.received))
+            stringResource(R.string.recv_amount_unknown, FileValues.size(received))
         }
     val share =
-        size?.takeIf { it > 0u }?.let { (body.received.toDouble() / it.toDouble()).coerceIn(0.0, 1.0).toFloat() }
+        size?.takeIf { it > 0u }?.let { (received.toDouble() / it.toDouble()).coerceIn(0.0, 1.0).toFloat() }
     ProgressBlock(
         stringResource(R.string.recv_title),
         body = amount,
