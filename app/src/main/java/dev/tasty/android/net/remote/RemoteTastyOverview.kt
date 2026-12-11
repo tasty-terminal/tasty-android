@@ -417,9 +417,9 @@ class RemoteTastyOverview(
         const val METHOD = "workspace.overview"
 
         /**
-         * The parameters of [METHOD]. The method takes none: the remote reads `{}` (or no params)
-         * and answers other keys with -32602 (invalid params). The binding always takes parameter
-         * text and refuses text that is not JSON, so the app sends the empty object.
+         * The parameters of [METHOD]. The method takes none: the remote does not read its params,
+         * so other keys are ignored rather than refused. The binding always takes parameter text
+         * and refuses text that is not JSON, so the app sends the empty object.
          */
         const val PARAMS = "{}"
 
