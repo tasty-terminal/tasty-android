@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the remote document viewer and the size of a document before it opens. -->
+
+  <!-- Size before a document opens -->
+  <string name="size_confirm_body_doc">%1$s 的大小为 %2$s。Tasty 在打开超过 %3$s 的文档前会请求确认。</string>
+  <string name="size_over_body_doc">%1$s 的大小为 %2$s。Tasty 可打开最大 %3$s 的文档。</string>
+
+  <!-- Receiving a document -->
+  <string name="recv_over_body_doc">已接收的数据量超过了 Tasty 的单个文档接收上限 %1$s。</string>
+
+  <!-- A document that cannot be shown -->
+  <string name="doc_failed_title">无法显示此文档</string>
+  <string name="doc_failed_body">文档内容已损坏，或与扩展名 .%1$s 不匹配。</string>
+
+  <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
+  <string name="doc_blocked_title">Tasty 已阻止此文档加载部分内容</string>
+  <string name="doc_blocked_body">文档已显示，以下内容已被阻止：</string>
+  <string name="doc_blocked_web">网页地址</string>
+  <string name="doc_blocked_scheme">其他类型的地址</string>
+  <string name="doc_blocked_outside">文档所在文件夹之外的文件</string>
+  <string name="doc_blocked_unverified">Tasty 无法确认位于文档所在文件夹内的文件</string>
+  <string name="doc_blocked_type">图像、样式表和字体以外的文件</string>
+  <string name="doc_blocked_read">无法读取的文件</string>
+  <string name="doc_emptied_title">Tasty 已停止加载此文档引用的文件</string>
+  <plurals name="doc_emptied_body">
+    <item quantity="other">每个文档最多加载 %1$d 个文件，总大小不得超过 %2$s。超出上限的文件将留空。</item>
+  </plurals>
+
+  <!-- Drawn inside a document in place of an image that did not load -->
+  <string name="doc_image_failed">图像加载失败</string>
+</resources>

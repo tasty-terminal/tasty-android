@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the remote document viewer and the size of a document before it opens. -->
+
+  <!-- Size before a document opens -->
+  <string name="size_confirm_body_doc">%1$s is %2$s. Tasty asks before it opens a document over %3$s.</string>
+  <string name="size_over_body_doc">%1$s is %2$s. Tasty opens documents up to %3$s.</string>
+
+  <!-- Receiving a document -->
+  <string name="recv_over_body_doc">The file passed %1$s, the most Tasty receives for a document.</string>
+
+  <!-- A document that cannot be shown -->
+  <string name="doc_failed_title">Can\'t show this document</string>
+  <string name="doc_failed_body">Its content is damaged or does not match the .%1$s extension.</string>
+
+  <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
+  <string name="doc_blocked_title">Tasty blocked some of what this document loads</string>
+  <string name="doc_blocked_body">The document is shown without it. Blocked:</string>
+  <string name="doc_blocked_web">Addresses on the web</string>
+  <string name="doc_blocked_scheme">Other kinds of address</string>
+  <string name="doc_blocked_outside">Files outside the document\'s folder</string>
+  <string name="doc_blocked_unverified">Files Tasty could not confirm are in the folder</string>
+  <string name="doc_blocked_type">Files other than images, styles and fonts</string>
+  <string name="doc_blocked_read">Files that could not be read</string>
+  <string name="doc_emptied_title">Tasty stopped loading files for this document</string>
+  <plurals name="doc_emptied_body">
+    <item quantity="one">It loads up to %1$d file or %2$s for one document. The rest are left empty.</item>
+    <item quantity="other">It loads up to %1$d files or %2$s for one document. The rest are left empty.</item>
+  </plurals>
+
+  <!-- Drawn inside a document in place of an image that did not load -->
+  <string name="doc_image_failed">Failed to load image</string>
+</resources>

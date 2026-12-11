@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the remote document viewer and the size of a document before it opens. -->
+
+  <!-- Size before a document opens -->
+  <string name="size_confirm_body_doc">%1$s のサイズは %2$s です。Tasty では、%3$s を超えるドキュメントを開く前に確認します。</string>
+  <string name="size_over_body_doc">%1$s のサイズは %2$s です。Tasty で開けるドキュメントのサイズは %3$s までです。</string>
+
+  <!-- Receiving a document -->
+  <string name="recv_over_body_doc">受信したデータが、Tasty で受信できるドキュメントの上限である %1$s を超えました。</string>
+
+  <!-- A document that cannot be shown -->
+  <string name="doc_failed_title">このドキュメントを表示できません</string>
+  <string name="doc_failed_body">ドキュメントの内容が破損しているか、拡張子 .%1$s と一致しません。</string>
+
+  <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
+  <string name="doc_blocked_title">Tasty がこのドキュメントの読み込み対象の一部をブロックしました</string>
+  <string name="doc_blocked_body">ブロックした項目を除いてドキュメントを表示しています。ブロックした項目：</string>
+  <string name="doc_blocked_web">ウェブ上のアドレス</string>
+  <string name="doc_blocked_scheme">その他の種類のアドレス</string>
+  <string name="doc_blocked_outside">ドキュメントのフォルダー外にあるファイル</string>
+  <string name="doc_blocked_unverified">ドキュメントのフォルダー内にあることを Tasty が確認できなかったファイル</string>
+  <string name="doc_blocked_type">画像、スタイルシート、フォント以外のファイル</string>
+  <string name="doc_blocked_read">読み取れなかったファイル</string>
+  <string name="doc_emptied_title">Tasty がこのドキュメントのファイルの読み込みを中止しました</string>
+  <plurals name="doc_emptied_body">
+    <item quantity="other">1 つのドキュメントで読み込めるファイルは最大 %1$d 個、合計 %2$s までです。上限を超えた分は空欄のままになります。</item>
+  </plurals>
+
+  <!-- Drawn inside a document in place of an image that did not load -->
+  <string name="doc_image_failed">画像を読み込めませんでした</string>
+</resources>

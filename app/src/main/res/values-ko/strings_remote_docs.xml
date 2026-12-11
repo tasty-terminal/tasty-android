@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Words of the remote document viewer and the size of a document before it opens. -->
+
+  <!-- Size before a document opens -->
+  <string name="size_confirm_body_doc">%1$s의 크기는 %2$s입니다. Tasty는 %3$s를 넘는 문서를 열기 전에 확인을 요청합니다.</string>
+  <string name="size_over_body_doc">%1$s의 크기는 %2$s입니다. Tasty에서 열 수 있는 문서의 최대 크기는 %3$s입니다.</string>
+
+  <!-- Receiving a document -->
+  <string name="recv_over_body_doc">받은 데이터가 Tasty에서 문서 하나를 받을 때의 한도인 %1$s를 넘었습니다.</string>
+
+  <!-- A document that cannot be shown -->
+  <string name="doc_failed_title">이 문서를 표시할 수 없습니다</string>
+  <string name="doc_failed_body">문서 내용이 손상되었거나 .%1$s 확장자와 일치하지 않습니다.</string>
+
+  <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
+  <string name="doc_blocked_title">Tasty에서 이 문서가 불러오는 항목 일부를 차단했습니다</string>
+  <string name="doc_blocked_body">차단한 항목을 제외하고 문서를 표시합니다. 차단한 항목:</string>
+  <string name="doc_blocked_web">웹 주소</string>
+  <string name="doc_blocked_scheme">그 밖의 주소 유형</string>
+  <string name="doc_blocked_outside">문서가 있는 폴더 밖의 파일</string>
+  <string name="doc_blocked_unverified">문서가 있는 폴더 안에 있는지 Tasty에서 확인하지 못한 파일</string>
+  <string name="doc_blocked_type">이미지, 스타일시트, 글꼴 이외의 파일</string>
+  <string name="doc_blocked_read">읽을 수 없었던 파일</string>
+  <string name="doc_emptied_title">Tasty에서 이 문서의 파일을 불러오다가 중단했습니다</string>
+  <plurals name="doc_emptied_body">
+    <item quantity="other">문서 하나당 최대 %1$d개의 파일을 합계 %2$s까지 불러옵니다. 한도를 넘은 파일은 비워 둡니다.</item>
+  </plurals>
+
+  <!-- Drawn inside a document in place of an image that did not load -->
+  <string name="doc_image_failed">이미지를 불러오지 못했습니다</string>
+</resources>
