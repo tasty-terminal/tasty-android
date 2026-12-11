@@ -53,7 +53,7 @@ import java.time.Duration
  * the images `small.png` (40 × 30), `wide.png` (8193 × 8), `many.png` (8000 × 6000: each side
  * within the limit, more pixels than it), `bad.png` (not an image),
  * `secret.png` (no permissions), `confirm.png` (10 MiB + 1 bytes) and `huge.png` (50 MiB + 1
- * bytes); `notes.md`; a file whose name is "caf" and the byte E9 then ".txt"; and the links
+ * bytes); `notes.md` (a document); a file whose name is "caf" and the byte E9 then ".txt"; and the links
  * `to-dir` (to `sub`), `to-file` (to `small.png`), `photo-link.png` (to `small.png`), `broken`
  * (to `nowhere`) and `to-denied` (to `locked/inner`). A link opens by its own name, so `to-file` has
  * no viewer and `photo-link.png` has the image viewer.
@@ -206,7 +206,7 @@ class ExplorerLiveTest {
         assertTrue(replaced.closed)
         assertNotNull(closedRowReason(replaced, PLACE))
         assertTrue(model.row("small.png").opensViewer)
-        assertFalse(model.row("notes.md").opensViewer)
+        assertTrue(model.row("notes.md").opensViewer)
     }
 
     @Test
@@ -266,8 +266,8 @@ class ExplorerLiveTest {
         )
         model.answer(open = false)
 
-        model.tap(model.row("notes.md"))
-        assertEquals(ExplorerBand.Unsupported("notes.md"), model.state.value.band)
+        model.tap(model.row("to-file"))
+        assertEquals(ExplorerBand.Unsupported("to-file"), model.state.value.band)
 
         model.tap(model.row("photo-link.png"))
         waitFor("viewer") { model.state.value.viewer != null }

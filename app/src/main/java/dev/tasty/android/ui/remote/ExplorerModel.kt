@@ -54,7 +54,7 @@ data class ShownEntry(
     val opensViewer: Boolean
         get() {
             val file = entry.kind == SftpFileKindRecord.FILE || (entry.isLink && link is LinkTarget.File)
-            return file && viewer is Viewer.Image
+            return file && (viewer is Viewer.Image || viewer is Viewer.Document)
         }
 
     /** Whether the row cannot be opened: a name that was not UTF-8, or a link that cannot be followed. */
@@ -137,6 +137,16 @@ data class ViewerFile(
     val size: ULong?,
 )
 
+/** A viewer Explorer opens over its listing: started when its file opens, ended after it closes. */
+interface FileViewer {
+    /** Starts receiving the file. */
+    fun start()
+
+    /** Ends the viewer and releases what it holds. Off the main thread. */
+    @WorkerThread
+    fun end()
+}
+
 /** A file over the confirm size within the hard limit: asked before it opens. [pick] is the tap it answers. */
 data class SizeAsk(
     val file: ViewerFile,
@@ -149,8 +159,9 @@ data class SizeAsk(
  * What Explorer shows: the folders shown in order ([history], the last is the folder shown, empty
  * until the first is known), the listing or what takes its place ([body]), the band of a connection
  * that waits for a network ([noNetwork]), a band of a tapped file ([band]), a size question ([ask])
- * and the file shown in the viewer ([viewer]). [opens] counts the sessions opened, so a hint about
- * other connections can start from each. [git] says whether the folder can open in Git.
+ * and the files shown in viewers over it ([viewers], the last on top). [opens] counts the sessions
+ * opened, so a hint about other connections can start from each. [git] says whether the folder can
+ * open in Git.
  */
 data class ExplorerState(
     val history: List<String> = emptyList(),
@@ -159,9 +170,12 @@ data class ExplorerState(
     val noNetwork: Boolean = false,
     val band: ExplorerBand? = null,
     val ask: SizeAsk? = null,
-    val viewer: ViewerFile? = null,
+    val viewers: List<ViewerFile> = emptyList(),
     val git: FolderGit = FolderGit.NotChecked,
 ) {
+    /** The file of the viewer on top, or null when the listing shows. */
+    val viewer: ViewerFile? get() = viewers.lastOrNull()
+
     /** The folder shown, once one is known. */
     val folder: String? get() = history.lastOrNull()
 
@@ -197,6 +211,9 @@ data class ExplorerState(
  *
  * Of the files tapped, only the last one looked at counts: an older answer opens nothing.
  *
+ * Viewers stack over the listing: the one on top shows, the ones under it stay as they were, and
+ * Back closes the top one. A viewer is made by [viewers] and started when its file opens.
+ *
  * Whether the folder can open in Git ([ExplorerState.git]) is checked with [git] after each session
  * opens, behind the listing; until its answer comes it is not checked yet, and only the answer of
  * the last check counts.
@@ -204,7 +221,7 @@ data class ExplorerState(
 class ExplorerModel(
     private val line: FilesLine,
     history: List<String> = emptyList(),
-    private val viewers: ((ViewerFile) -> ImageViewerModel)? = null,
+    viewers: ((ViewerFile) -> FileViewer)? = null,
     private val git: FolderGitCheck? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : ScreenOwner {
@@ -215,10 +232,12 @@ class ExplorerModel(
     /** What the page shows now. */
     val state: StateFlow<ExplorerState> = shown.asStateFlow()
 
-    private val viewing = MutableStateFlow<ImageViewerModel?>(null)
+    private val makeViewer = viewers
 
-    /** The viewer of [ExplorerState.viewer], made by [viewers] and started when the file opened. */
-    val viewer: StateFlow<ImageViewerModel?> = viewing.asStateFlow()
+    private val viewing = MutableStateFlow<List<FileViewer>>(emptyList())
+
+    /** The viewers of [ExplorerState.viewers], in the same order, the last on top. */
+    val stack: StateFlow<List<FileViewer>> = viewing.asStateFlow()
 
     private val closing = MutableStateFlow(false)
 
@@ -244,7 +263,7 @@ class ExplorerModel(
     private var gitCheck = 0L
 
     // Viewers closed whose end has not run yet; Explorer's end ends them. Guarded by this.
-    private val leaving = mutableListOf<ImageViewerModel>()
+    private val leaving = mutableListOf<FileViewer>()
 
     private val reads = Mutex()
 
@@ -702,7 +721,7 @@ class ExplorerModel(
                 Triple(turn, session, pick)
             }
         open ?: return
-        val limit = SizeLimit.IMAGE
+        val limit = if (ViewerDispatch.viewerOf(entry.name) is Viewer.Document) SizeLimit.DOCUMENT else SizeLimit.IMAGE
         scope.launch {
             when (val sized = open.files.sizeOf(entry.path, limit)) {
                 is SftpResult.Ok -> {
@@ -766,15 +785,13 @@ class ExplorerModel(
     ) = synchronized(this) { !ended && mine == turn && pick == looking } && shown.value.viewer == null
 
     private fun showViewer(file: ViewerFile) {
-        shown.update { it.copy(viewer = file, band = null, ask = null) }
-        val made = viewers?.invoke(file) ?: return
-        val before =
-            synchronized(this) {
-                if (ended) return
-                viewing.getAndUpdate { made }?.also { leaving += it }
-            }
+        shown.update { it.copy(viewers = it.viewers + file, band = null, ask = null) }
+        val made = makeViewer?.invoke(file) ?: return
+        synchronized(this) {
+            if (ended) return
+            viewing.update { it + made }
+        }
         made.start()
-        before?.let(::endLater)
     }
 
     /** The answer to the size question: open the file, or leave the listing as it was. */
@@ -787,14 +804,21 @@ class ExplorerModel(
         }
     }
 
-    /** Closes the viewer; Explorer shows its folder as it was. */
+    /** Closes the viewer on top; the one under it, or Explorer's folder, shows as it was. */
     fun closeViewer() {
-        shown.update { it.copy(viewer = null) }
-        synchronized(this) { viewing.getAndUpdate { null }?.also { leaving += it } }?.let(::endLater)
+        shown.update { it.copy(viewers = it.viewers.dropLast(1)) }
+        val top =
+            synchronized(this) {
+                val top = viewing.value.lastOrNull() ?: return
+                viewing.update { it.dropLast(1) }
+                leaving += top
+                top
+            }
+        endLater(top)
     }
 
     /** Ends the closed viewer [closed] off the main thread, unless Explorer's end ended it first. */
-    private fun endLater(closed: ImageViewerModel) {
+    private fun endLater(closed: FileViewer) {
         scope.launch {
             val mine = synchronized(this@ExplorerModel) { leaving.remove(closed) }
             if (mine) closed.end()
@@ -877,11 +901,11 @@ class ExplorerModel(
             synchronized(this) {
                 ended = true
                 reopen = false
-                val all = listOfNotNull(viewing.getAndUpdate { null }) + leaving
+                val all = viewing.getAndUpdate { emptyList() }.asReversed() + leaving
                 leaving.clear()
                 all
             }
-        left.forEach(ImageViewerModel::end)
+        left.forEach(FileViewer::end)
         git?.release()
         line.release(this)
         scope.cancel()

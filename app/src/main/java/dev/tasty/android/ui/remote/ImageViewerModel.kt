@@ -11,6 +11,7 @@ import dev.tasty.android.net.ReopenReason
 import dev.tasty.android.net.SshNotice
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.remote.files.DecodeTarget
+import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.ImageDecode
 import dev.tasty.android.remote.files.ImageResult
 import dev.tasty.android.remote.files.ReadMode
@@ -118,7 +119,8 @@ class ImageViewerModel(
         ImageDecoding { bytes, viewer, target -> ImageDecode.decode(bytes, viewer, target = target) },
     private val textureSide: () -> Int? = { TextureLimit.maxSide },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) : ScreenOwner {
+) : ScreenOwner,
+    FileViewer {
     override val kind = OwnerKind.Viewer
 
     private val shown = MutableStateFlow(ImageViewerState(ImageBody.Receiving(0, file.size)))
@@ -141,7 +143,7 @@ class ImageViewerModel(
     private var watch: Job? = null
 
     /** Opens, receives and decodes the file. */
-    fun start() {
+    override fun start() {
         val mine =
             synchronized(this) {
                 if (ended) return
@@ -250,7 +252,7 @@ class ImageViewerModel(
     ) {
         val viewer = ViewerDispatch.viewerOf(file.name) as? Viewer.Image
         if (viewer == null) {
-            val format = (ViewerDispatch.viewerOf(file.name) as? Viewer.None)?.format
+            val format = FileFormat.of(file.name)
             fault(ImageFault.File(ViewerFailure.Unsupported(format)))
             return
         }
@@ -402,7 +404,7 @@ class ImageViewerModel(
 
     /** Ends the viewer: what runs stops and the session closes. Off the main thread. */
     @WorkerThread
-    fun end() {
+    override fun end() {
         val reading =
             synchronized(this) {
                 ended = true

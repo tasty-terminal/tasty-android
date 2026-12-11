@@ -59,6 +59,14 @@ sealed interface Viewer {
     ) : Viewer
 
     /**
+     * The document viewer: Markdown, HTML and SVG, received whole with the size limit of a
+     * document body ([SizeLimit.DOCUMENT]) and shown in a web frame.
+     */
+    data class Document(
+        val format: FileFormat,
+    ) : Viewer
+
+    /**
      * No viewer: [format] is null for a name the table does not know, and set for a format of the
      * table that no viewer of this build opens yet.
      */
@@ -80,10 +88,9 @@ enum class ImageDecoderKind {
  * Picks the viewer of a file by its name. A link is judged by its own name, not by its target's:
  * the name is what the list shows, and the file is read through the link.
  *
- * Markdown, HTML and SVG have no viewer here yet, so they come as [Viewer.None] with their format.
- * The document viewer adds its branch in [viewerOf] when it comes; it also gets the size limit of a
- * document body ([SizeLimit.DOCUMENT]) and reads the body through [RemoteFiles.receive] with
- * [ReadMode.Pieces], which hands over the bytes it received and keeps no reader open.
+ * Markdown, HTML and SVG open in the document viewer, which reads the body through
+ * [RemoteFiles.receive] with [ReadMode.Pieces]: it hands over the bytes it received and keeps no
+ * reader open.
  */
 object ViewerDispatch {
     /** The viewer of a file named [name]. */
@@ -97,8 +104,8 @@ object ViewerDispatch {
             FileFormat.Bmp -> Viewer.Image(format, ImageDecoderKind.Platform)
             FileFormat.Ico -> Viewer.Image(format, ImageDecoderKind.Platform)
             FileFormat.Tiff -> Viewer.Image(format, ImageDecoderKind.App)
-            FileFormat.Markdown -> Viewer.None(format)
-            FileFormat.Html -> Viewer.None(format)
-            FileFormat.Svg -> Viewer.None(format)
+            FileFormat.Markdown -> Viewer.Document(format)
+            FileFormat.Html -> Viewer.Document(format)
+            FileFormat.Svg -> Viewer.Document(format)
         }
 }

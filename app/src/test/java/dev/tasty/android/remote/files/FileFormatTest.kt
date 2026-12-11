@@ -59,14 +59,14 @@ class FileFormatTest {
     }
 
     @Test
-    fun imagesGoToAnImageViewerAndDocumentsToNoneYet() {
+    fun imagesGoToTheImageViewerAndDocumentsToTheDocumentViewer() {
         val platform =
             setOf(FileFormat.Png, FileFormat.Jpeg, FileFormat.Gif, FileFormat.Webp, FileFormat.Bmp, FileFormat.Ico)
         for (format in FileFormat.entries) {
             val viewer = ViewerDispatch.viewerOf("a.${format.extensions.first()}")
             val expected =
                 when (format) {
-                    FileFormat.Markdown, FileFormat.Html, FileFormat.Svg -> Viewer.None(format)
+                    FileFormat.Markdown, FileFormat.Html, FileFormat.Svg -> Viewer.Document(format)
                     FileFormat.Tiff -> Viewer.Image(format, ImageDecoderKind.App)
                     else -> Viewer.Image(format, ImageDecoderKind.Platform)
                 }

@@ -349,7 +349,7 @@ class RemoteFilesLiveTest {
             assertEquals(name, expected, outcome)
         }
         assertEquals(Viewer.None(null), ViewerDispatch.viewerOf("notes.xyz"))
-        assertEquals(Viewer.None(FileFormat.Markdown), ViewerDispatch.viewerOf("doc.md"))
+        assertEquals(Viewer.Document(FileFormat.Markdown), ViewerDispatch.viewerOf("doc.md"))
     }
 
     @Test

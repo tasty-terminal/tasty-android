@@ -150,7 +150,7 @@ class ExplorerModelTest {
                 listOf(
                     entry("src", SftpFileKindRecord.DIR),
                     entry("photo.png", size = 2048u),
-                    entry("notes.md"),
+                    entry("notes.txt"),
                 )
             folders["/home/dev/src"] = listOf(entry("main.rs"))
         }
@@ -191,7 +191,7 @@ class ExplorerModelTest {
     fun theHomeFolderShowsFirst() {
         opened()
         assertEquals(listOf("/home/dev"), state.history)
-        assertEquals(listOf("src", "notes.md", "photo.png"), names())
+        assertEquals(listOf("src", "notes.txt", "photo.png"), names())
         assertEquals(1, state.opens)
         assertTrue(state.connected)
         assertTrue(state.canGoUp)
@@ -387,8 +387,8 @@ class ExplorerModelTest {
     @Test
     fun aFileWithNoViewerShowsABand() {
         opened()
-        model.tap(shown("notes.md"))
-        assertEquals(ExplorerBand.Unsupported("notes.md"), state.band)
+        model.tap(shown("notes.txt"))
+        assertEquals(ExplorerBand.Unsupported("notes.txt"), state.band)
         model.closeBand()
         assertNull(state.band)
     }
@@ -431,6 +431,63 @@ class ExplorerModelTest {
         waitFor { state.ask != null }
         model.answer(open = true)
         assertEquals(file, state.viewer)
+    }
+
+    @Test
+    fun aDocumentOpensByTheLimitOfADocument() {
+        val mib = 1024uL * 1024uL
+        source.folders["/home/dev"] = listOf(entry("README.md"), entry("big.html"), entry("huge.svg"))
+        source.metadata["/home/dev/README.md"] = meta(SftpFileKindRecord.FILE, 2048u)
+        source.metadata["/home/dev/big.html"] = meta(SftpFileKindRecord.FILE, 2u * mib)
+        source.metadata["/home/dev/huge.svg"] = meta(SftpFileKindRecord.FILE, 9u * mib)
+        opened()
+        assertTrue(shown("README.md").opensViewer)
+
+        model.tap(shown("README.md"))
+        waitFor { state.viewer != null }
+        assertEquals(ViewerFile("/home/dev/README.md", "README.md", 2048u), state.viewer)
+        model.back()
+        assertNull(state.viewer)
+
+        // 9 MiB is over a document's 8 MiB, which an image's 50 MiB would let open.
+        model.tap(shown("huge.svg"))
+        waitFor { state.band != null }
+        assertEquals(ExplorerBand.TooLarge("huge.svg", 9u * mib, SizeLimit.DOCUMENT), state.band)
+
+        model.tap(shown("big.html"))
+        waitFor { state.ask != null }
+        val file = ViewerFile("/home/dev/big.html", "big.html", 2u * mib)
+        assertEquals(SizeAsk(file, 2u * mib, SizeLimit.DOCUMENT), state.ask?.copy(pick = 0L))
+    }
+
+    @Test
+    fun theViewerOfAFileStartsOnTopAndBackEndsIt() {
+        class Recorded : FileViewer {
+            val calls = CopyOnWriteArrayList<String>()
+
+            override fun start() {
+                calls += "start"
+            }
+
+            override fun end() {
+                calls += "end"
+            }
+        }
+        val made = CopyOnWriteArrayList<Recorded>()
+        source.metadata["/home/dev/photo.png"] = meta(SftpFileKindRecord.FILE, 2048u)
+        model = ExplorerModel(line, viewers = { Recorded().also { made += it } })
+        opened()
+        model.tap(shown("photo.png"))
+        waitFor { model.stack.value.isNotEmpty() }
+        val viewer = made.single()
+        assertEquals(listOf<FileViewer>(viewer), model.stack.value)
+        assertEquals(listOf("start"), viewer.calls)
+
+        model.back()
+        waitFor { "end" in viewer.calls }
+        assertTrue(model.stack.value.isEmpty())
+        assertNull(state.viewer)
+        assertEquals(listOf("/home/dev"), state.history)
     }
 
     @Test
@@ -587,7 +644,7 @@ class ExplorerModelTest {
         home.countDown()
         waitFor { listed() }
         assertEquals("/home/dev", state.folder)
-        assertEquals(listOf("src", "notes.md", "photo.png"), names())
+        assertEquals(listOf("src", "notes.txt", "photo.png"), names())
     }
 
     @Test
@@ -630,7 +687,7 @@ class ExplorerModelTest {
 
     @Test
     fun aTapOnAFileWithNoViewerDropsTheLookBeforeIt() {
-        source.folders["/home/dev"] = listOf(entry("small.png"), entry("notes.md"))
+        source.folders["/home/dev"] = listOf(entry("small.png"), entry("notes.txt"))
         source.metadata["/home/dev/small.png"] = meta(SftpFileKindRecord.FILE, 2048u)
         val gated = Gated(source)
         val gate = CountDownLatch(1)
@@ -639,13 +696,13 @@ class ExplorerModelTest {
         nextOpen().result.complete(OpenResult.Opened(Session(gated)))
         waitFor { listed() }
         model.tap(shown("small.png"))
-        model.tap(shown("notes.md"))
-        assertEquals(ExplorerBand.Unsupported("notes.md"), state.band)
+        model.tap(shown("notes.txt"))
+        assertEquals(ExplorerBand.Unsupported("notes.txt"), state.band)
         gate.countDown()
         waitFor { "stat /home/dev/small.png" in synchronized(source) { source.calls.toList() } }
         Thread.sleep(200)
         assertNull(state.viewer)
-        assertEquals(ExplorerBand.Unsupported("notes.md"), state.band)
+        assertEquals(ExplorerBand.Unsupported("notes.txt"), state.band)
     }
 
     @Test

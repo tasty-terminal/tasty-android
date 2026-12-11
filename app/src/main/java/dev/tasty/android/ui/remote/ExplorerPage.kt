@@ -1,5 +1,6 @@
 package dev.tasty.android.ui.remote
 
+import android.content.Context
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -28,7 +30,11 @@ import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.Viewer
+import dev.tasty.android.remote.files.ViewerDispatch
 import dev.tasty.android.remote.git.UnavailableReason
+import dev.tasty.android.remote.viewer.AppDiagramDrawer
+import dev.tasty.android.remote.viewer.AppDocRenderer
+import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.FeedbackTone
@@ -99,8 +105,9 @@ class ExplorerPages : ViewModel() {
 /**
  * Explorer of the profile [profileId]: the home folder first, or [path] when it opens at one. Back
  * goes to the folder shown before and from the first one closes it ([onClose]), as does a cancel
- * while it opens. A file with a viewer opens over it, after a size question when it is large. Go to
- * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]) from Explorer and its viewer.
+ * while it opens. A file with a viewer opens over it, after a size question when it is large: an
+ * image in the image viewer, Markdown, HTML and SVG in the document viewer. Go to Remote, of a host
+ * deleted, goes to the list of hosts ([onGoToRemote]) from Explorer and its viewers.
  *
  * The folders shown are kept across a recreation of the process, so the page comes back where it
  * was; the session opens again and the folder is read again. With [keep], a page another
@@ -120,6 +127,7 @@ fun ExplorerPage(
 ) {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
+    val app = context.applicationContext
     val activity = LocalActivity.current
     val pages: ExplorerPages = viewModel()
     val key = rememberSaveable { UUID.randomUUID().toString() }
@@ -131,7 +139,7 @@ fun ExplorerPage(
                 ExplorerModel(
                     line,
                     kept,
-                    viewers = { file -> ImageViewerModel(file, line) },
+                    viewers = { file -> viewerOf(file, line, app) },
                     git = AppFolderGitCheck(net, profileId),
                 )
             }
@@ -165,7 +173,7 @@ fun ExplorerPage(
             }
         }
     val maybeLost = rememberMaybeLost(net, profileId, state.opens)
-    val viewer by model.viewer.collectAsState()
+    val stack by model.stack.collectAsState()
     Box(Modifier.fillMaxSize()) {
         ExplorerContent(
             alias = alias,
@@ -188,21 +196,42 @@ fun ExplorerPage(
             },
         )
         state.ask?.let { ask -> SizeQuestion(ask, onAnswer = model::answer) }
-        val file = state.viewer
-        val shownViewer = viewer
-        if (file != null && shownViewer != null) {
-            ImageViewer(
-                shownViewer,
-                file,
-                place,
-                net,
-                profileId,
-                onClose = model::closeViewer,
-                onGoToRemote = onGoToRemote,
-            )
+        // Every viewer of the stack stays composed, so a covered document keeps its frame and its
+        // place; the one on top is drawn last and takes Back.
+        stack.zip(state.viewers).forEach { (viewer, file) ->
+            key(viewer) {
+                when (viewer) {
+                    is ImageViewerModel -> {
+                        ImageViewer(viewer, file, place, net, profileId, model::closeViewer, onGoToRemote)
+                    }
+
+                    is DocViewerModel -> {
+                        DocViewer(viewer, file, place, net, profileId, model::closeViewer, onGoToRemote)
+                    }
+                }
+            }
         }
     }
 }
+
+/** The viewer of [file]: the document viewer for Markdown, HTML and SVG, the image viewer otherwise. */
+private fun viewerOf(
+    file: ViewerFile,
+    line: FilesLine,
+    app: Context,
+): FileViewer =
+    when (val viewer = ViewerDispatch.viewerOf(file.name)) {
+        is Viewer.Document -> {
+            // Read when the viewer is made, in the language the app shows now.
+            val words = LanguageSetting.localized(app).getString(R.string.doc_image_failed)
+            val diagrams = AppDiagramDrawer(app)
+            DocViewerModel(file, viewer.format, line, AppDocRenderer(words, diagrams), words, onEnd = diagrams::close)
+        }
+
+        is Viewer.Image, is Viewer.None -> {
+            ImageViewerModel(file, line)
+        }
+    }
 
 private fun aliasOf(
     net: AppNet,
@@ -398,6 +427,7 @@ internal fun OpeningBlock(
 internal fun queuedWords(ahead: AttemptInfo): Words? {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
+    val app = context.applicationContext
     val kind = ownerKind(ahead) ?: return null
     val alias by produceState<String?>(null, ahead.profileId) {
         value = withContext(Dispatchers.IO) { aliasOf(net, ahead.profileId) }
@@ -490,7 +520,13 @@ private fun entryIcon(shown: ShownEntry) =
     }
 
 private fun fileIcon(viewer: Viewer) =
-    when ((viewer as? Viewer.Image)?.format ?: (viewer as? Viewer.None)?.format) {
+    when (
+        when (viewer) {
+            is Viewer.Image -> viewer.format
+            is Viewer.Document -> viewer.format
+            is Viewer.None -> viewer.format
+        }
+    ) {
         FileFormat.Markdown -> {
             TastyIcons.markdown
         }
@@ -591,7 +627,7 @@ internal fun SizeQuestion(
 ) {
     val body =
         stringResource(
-            R.string.size_confirm_body_image,
+            sizeConfirmBody(ask.limit),
             ask.file.name,
             FileValues.size(ask.size),
             FileValues.size(ask.limit.confirm),
@@ -650,4 +686,56 @@ private fun ImageViewer(
             }
         },
     )
+}
+
+/**
+ * The document viewer over Explorer; a cancel in it closes it ([onClose]), as Back does, and Go to
+ * Remote goes to the hosts.
+ */
+@Composable
+private fun DocViewer(
+    model: DocViewerModel,
+    file: ViewerFile,
+    place: FeedbackPlace,
+    net: AppNet,
+    profileId: String,
+    onClose: () -> Unit,
+    onGoToRemote: () -> Unit,
+) {
+    val state by model.state.collectAsState()
+    val closed by model.closed.collectAsState()
+    LaunchedEffect(closed) { if (closed) onClose() }
+    val activity = LocalActivity.current as? MainActivity
+    val maybeLost = rememberMaybeLost(net, profileId, model)
+    DocViewerContent(
+        file = file,
+        state = state,
+        place = place,
+        maybeLost = maybeLost,
+        onBack = onClose,
+        onAction = { action ->
+            when (action) {
+                FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
+
+                FeedbackAction.Cancel -> model.cancel()
+
+                FeedbackAction.CancelOther -> (state.body as? DocBody.Queued)?.ahead?.let(model::cancelAhead)
+
+                FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
+
+                FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
+
+                FeedbackAction.GoToRemote -> onGoToRemote()
+
+                FeedbackAction.SetShell,
+                FeedbackAction.EditConfig,
+                FeedbackAction.Reload,
+                FeedbackAction.RemoveFromHosts,
+                FeedbackAction.FinishDelete,
+                -> Unit
+            }
+        },
+        onCloseBlocked = model::closeBlocked,
+        onCloseEmptied = model::closeEmptied,
+    ) { drawn -> DocFrameView(drawn, model, Modifier.fillMaxSize()) }
 }

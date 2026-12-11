@@ -150,7 +150,8 @@ class DocViewerModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** Runs at the end, after the session is released: what the renderer holds goes. */
     private val onEnd: () -> Unit = {},
-) : ScreenOwner {
+) : ScreenOwner,
+    FileViewer {
     override val kind = OwnerKind.Viewer
 
     private val shown = MutableStateFlow(DocViewerState(DocBody.Receiving(0, file.size)))
@@ -188,7 +189,7 @@ class DocViewerModel(
     private var watch: Job? = null
 
     /** Opens, receives and renders the document. */
-    fun start() {
+    override fun start() {
         val (mine, before) =
             synchronized(this) {
                 if (ended) return
@@ -500,7 +501,7 @@ class DocViewerModel(
 
     /** Ends the viewer: what runs stops and the session closes. Off the main thread. */
     @WorkerThread
-    fun end() {
+    override fun end() {
         val reading =
             synchronized(this) {
                 ended = true
