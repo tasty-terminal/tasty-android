@@ -50,6 +50,12 @@ class DocPage(
      * [DocPolicy.madeType] knows.
      */
     val files: Map<String, ByteArray> = emptyMap(),
+    /**
+     * The images the page asks for, each by its address as the document gives it (the renderer's
+     * list of a Markdown page): the frame tells a resource read for one of them by that address
+     * ([DocResource.address]).
+     */
+    val imageAddresses: List<String> = emptyList(),
 ) {
     init {
         require((kind == DocKind.Diagram) == (scriptNonce != null)) { "a nonce goes with a diagram page only" }

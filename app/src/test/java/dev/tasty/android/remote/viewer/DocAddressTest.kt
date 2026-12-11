@@ -71,6 +71,22 @@ class DocAddressTest {
     }
 
     @Test
+    fun anAddressThePageGivesNamesTheResourceItReads() {
+        val address = DocAddress.of(1, "/home/dev/docs/a.md", RUN)
+        val md = DocKind.Markdown
+        assertEquals("/home/dev/docs/shots/a b.png", address.resourcePathOf("./shots/a%20b.png", md))
+        assertEquals("/home/dev/docs/b.png", address.resourcePathOf(" b.png?x=1#y ", md))
+        assertEquals("/home/dev/docs/shots/c.png", address.resourcePathOf("shots\\c.png", md))
+        assertEquals("/home/dev/docs/s/t.png", address.resourcePathOf("s/\tt.png", md))
+        assertEquals("/home/dev/docs/한.png", address.resourcePathOf("한.png", md))
+        for (none in listOf("../b.png", "/b.png", "https://example.com/b.png", "a b.png", "notes.md", "%zz.png")) {
+            assertEquals(none, null, address.resourcePathOf(none, md))
+        }
+        val home = DocAddress.of(1, "notes/a.md", RUN)
+        assertEquals("notes/b.png", home.resourcePathOf("b.png", md))
+    }
+
+    @Test
     fun resourcesAreReadFromTheDocumentFolderAndBelow() {
         val address = DocAddress.of(1, "/home/dev/docs/a.md", RUN)
         assertEquals(DocRoute.Resource("/home/dev/docs/pic.png", png), address.get("/r/home/dev/docs/pic.png"))

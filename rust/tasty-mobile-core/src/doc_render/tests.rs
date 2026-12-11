@@ -278,6 +278,29 @@ fn images_the_frame_refuses_become_failed_boxes_in_markdown() {
 }
 
 #[test]
+fn the_images_a_markdown_page_keeps_are_listed_by_their_address() {
+    let out = md(
+        "![a](./shots/a%20b.png) ![web](https://img.example.com/a.png) ![b](shots/b.png?x=1) ![again](./shots/a%20b.png)\n\n```mermaid\ngraph TD\n```\n",
+    );
+    assert_eq!(out.images, ["./shots/a%20b.png", "shots/b.png?x=1"]);
+    assert!(html("<img src=\"a.png\">").images.is_empty());
+    let with_diagram = render_markdown(
+        "```mermaid\ngraph TD\n```\n".as_bytes(),
+        &MarkdownOptions {
+            image_failed_words: String::new(),
+            diagram_images: vec!["/p/diagram-0.svg".into()],
+        },
+    )
+    .expect("markdown renders");
+    assert!(
+        with_diagram.html.contains("/p/diagram-0.svg"),
+        "{}",
+        with_diagram.html
+    );
+    assert!(with_diagram.images.is_empty());
+}
+
+#[test]
 fn the_box_shows_the_address_as_text() {
     let out = md(r#"![x](<"><script>alert(1)</script>.png>)"#);
     assert!(!out.html.contains("<script"), "{}", out.html);

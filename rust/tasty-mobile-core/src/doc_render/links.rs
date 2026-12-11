@@ -241,6 +241,25 @@ pub(crate) fn box_blocked_images(root: &Handle, words: &str) -> Vec<DocBlocked> 
     kinds
 }
 
+/// The `src` of every HTML `img` under `root`, each once, in document order: the addresses of the
+/// images a page asks the frame for.
+pub(crate) fn image_addresses(root: &Handle) -> Vec<String> {
+    let mut addresses = Vec::new();
+    let mut seen = HashSet::new();
+    for node in dom::elements(root) {
+        if !dom::is_html(&node, "img") {
+            continue;
+        }
+        if let Some(src) = dom::attr(&node, "src")
+            && !src.is_empty()
+            && seen.insert(src.clone())
+        {
+            addresses.push(src);
+        }
+    }
+    addresses
+}
+
 /// The ids of the elements under `root`, in document order, each once.
 pub(crate) fn targets(root: &Handle) -> Vec<String> {
     let mut ids = Vec::new();

@@ -77,6 +77,10 @@ pub struct DocRendered {
     pub targets: Vec<String>,
     /// The kinds of image the page asked for that the frame refuses, each once.
     pub blocked: Vec<DocBlocked>,
+    /// The images a Markdown page keeps for the frame to ask for, each by its address as the
+    /// document gives it (the `src` the page holds), each once, in document order: when one does
+    /// not load, its failed image box shows this address. Empty for HTML and SVG.
+    pub images: Vec<String>,
     /// The source of every mermaid diagram of a Markdown page, in order.
     pub diagrams: Vec<String>,
     /// For an HTML document, the attributes of its `html` element that the allow list keeps
@@ -170,6 +174,7 @@ fn render_markdown_within(
     let blocked = links::box_blocked_images(&root, &options.image_failed_words);
     let root = dom::parse_fragment(&sanitize::clean_markdown(&dom::serialize_children(&root)));
     sanitize::guard(&root);
+    let images = links::image_addresses(&root);
     let diagrams = place_diagrams(&root, &options.diagram_images);
     let mut sheet = math::PageStyle::default();
     math::draw_math(&root, &mut scripts, &mut sheet);
@@ -180,6 +185,7 @@ fn render_markdown_within(
         style: sheet.into_css(),
         links,
         blocked,
+        images,
         diagrams,
         incomplete: scripts.incomplete(),
         ..DocRendered::default()

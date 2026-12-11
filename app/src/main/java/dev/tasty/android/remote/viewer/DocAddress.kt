@@ -181,6 +181,32 @@ class DocAddress private constructor(
         return remotePath(parts.drop(1))
     }
 
+    /**
+     * The SFTP path of the resource the page of [kind] asks for at [reference], an address as the
+     * page gives it, resolved against the page's address as the WebView reads an address: without
+     * the controls and spaces at either end, without a tab or newline inside, and with `\` read
+     * as `/`. Null when it does not name a resource the frame reads from the remote.
+     */
+    fun resourcePathOf(
+        reference: String,
+        kind: DocKind,
+    ): String? {
+        val read =
+            reference
+                .trim { it <= ' ' }
+                .filterNot { it == '\t' || it == '\n' || it == '\r' }
+                .replace('\\', '/')
+        val url =
+            try {
+                URI(documentUrl).resolve(URI(read)).toString()
+            } catch (_: URISyntaxException) {
+                return null
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+        return (route("GET", url, mainFrame = false, kind) as? DocRoute.Resource)?.path
+    }
+
     private fun sameOrigin(url: String): URI? {
         val uri =
             try {

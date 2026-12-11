@@ -274,8 +274,12 @@ class DocResourcesTest {
         assertArrayEquals(DocPlaceholder.failedImage(WORDS, "out.png"), blocked.bytes())
         val lost = answers.answer(resource("$FOLDER/shots/lost.png"))
         assertArrayEquals(DocPlaceholder.failedImage(WORDS, "shots/lost.png"), lost.bytes())
+        // The address the document gives, when the page listed it.
+        source.failures["$FOLDER/shots/a b.png"] = SftpFailure.NotFound()
+        val named = answers.answer(DocResource(1, DOC, "$FOLDER/shots/a b.png", PNG, "./shots/a%20b.png"))
+        assertArrayEquals(DocPlaceholder.failedImage(WORDS, "./shots/a%20b.png"), named.bytes())
         assertSame(DocReply.Failed, answers.answer(resource("$FOLDER/f.woff2", FONT)))
-        assertEquals(listOf(BlockedKind.Outside, BlockedKind.Read), heard.kinds)
+        assertEquals(listOf(BlockedKind.Outside, BlockedKind.Read, BlockedKind.Read), heard.kinds)
     }
 
     @Test

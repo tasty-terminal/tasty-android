@@ -64,8 +64,8 @@ interface DocResourceListener {
  * the PNG counts in the place of the TIFF.
  *
  * What a resource that is not given gets: a style sheet or a font, an empty failure. An image of a
- * Markdown page, the failed image box ([DocPlaceholder.failedImage], with [failedImageWords]), for
- * every reason. An image of an HTML or SVG page, the placeholder ([DocPlaceholder.lostImage]) when
+ * Markdown page, the failed image box ([DocPlaceholder.failedImage], with [failedImageWords] and
+ * the address the document gives, [DocResource.address]), for every reason. An image of an HTML or SVG page, the placeholder ([DocPlaceholder.lostImage]) when
  * the connection was lost, and an empty failure for any other reason. Nothing of a resource, its
  * path or its bytes is logged.
  */
@@ -305,7 +305,9 @@ class DocResources(
         return when (kind) {
             DocKind.Markdown -> {
                 DocReply.Body(
-                    ByteArrayInputStream(DocPlaceholder.failedImage(failedImageWords, address(resource.path))),
+                    ByteArrayInputStream(
+                        DocPlaceholder.failedImage(failedImageWords, resource.address ?: address(resource.path)),
+                    ),
                     DocPlaceholder.MIME,
                 )
             }
@@ -324,7 +326,10 @@ class DocResources(
         }
     }
 
-    /** [path] as the page gave it, as near as the app knows: from the document's folder. */
+    /**
+     * [path] from the document's folder: the address of a resource the page did not list, as near
+     * to what the page gave as the app knows.
+     */
     private fun address(path: String): String {
         val folder = SftpPath.parent(documentPath) ?: return path
         val prefix = if (folder.endsWith('/')) folder else "$folder/"

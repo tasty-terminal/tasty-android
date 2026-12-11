@@ -49,6 +49,11 @@ data class DocResource(
     /** The SFTP path of the resource. */
     val path: String,
     val type: ResourceType,
+    /**
+     * The address the page gives for the resource as the document wrote it, when it is one of
+     * [DocPage.imageAddresses]: what a failed image box shows. Null when the page did not list it.
+     */
+    val address: String? = null,
 )
 
 /** The app's answer to a [DocResource]. */
@@ -204,6 +209,15 @@ class DocFrame(
         val headers: Map<String, String>,
     ) {
         val served = AtomicBoolean(false)
+
+        /** The SFTP path of each image address of the page that names a resource, to that address; the first one wins. */
+        val images: Map<String, String> =
+            buildMap {
+                for (given in page.imageAddresses) {
+                    val path = address.resourcePathOf(given, page.kind) ?: continue
+                    if (path !in this) put(path, given)
+                }
+            }
     }
 
     @Volatile private var shown: Shown? = null
@@ -434,7 +448,13 @@ class DocFrame(
 
             is DocRoute.Resource -> {
                 val resource =
-                    DocResource(current.address.generation, current.address.documentPath, route.path, route.type)
+                    DocResource(
+                        current.address.generation,
+                        current.address.documentPath,
+                        route.path,
+                        route.type,
+                        current.images[route.path],
+                    )
                 val reply =
                     try {
                         listener.resource(resource)
