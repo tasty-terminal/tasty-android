@@ -287,6 +287,44 @@ svg {
     margin: 0 0 1em;
 }
 
+/* The failed image box of an image the renderer replaced (the desktop viewer's): on md-code-bg, a
+   border-width dashed line of accent-danger with radius corners, padding space-xs and space-sm;
+   the image glyph at icon-size-md (/p/image-failed.svg, made for the page), the words in semibold
+   accent-danger-raised and the address in mono text-muted-raised, space-xs apart. The words and
+   the address wrap inside the box, which is never wider than the column. */
+.tasty-image-failed {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 4px 4px 0;
+    padding: 4px 8px;
+    border: 1px dashed #f38ba8;
+    border-radius: 4px;
+    background: #313244;
+    vertical-align: middle;
+}
+
+.tasty-image-failed-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background: url(/p/image-failed.svg) center / 16px 16px no-repeat;
+}
+
+.tasty-image-failed-words {
+    color: #f38ba8;
+    font-weight: 600;
+}
+
+.tasty-image-failed-src {
+    color: #a6adc8;
+    font-family: monospace;
+    word-break: break-all;
+}
+
 /* Math: KaTeX's own style and fonts (/a/katex.min.css); display math scrolls sideways when wider
    than the column. */
 .katex-display {

@@ -102,6 +102,21 @@ object DocPlaceholder {
         }
     }
 
+    /** The name of [failedIcon] among the files the app makes for a Markdown page. */
+    const val FAILED_ICON = "image-failed.svg"
+
+    /**
+     * The image glyph of the failed image box the renderer writes in a Markdown page, at
+     * `icon-size-md` in `accent-danger-raised`: the app's style draws it from this file.
+     */
+    fun failedIcon(): ByteArray {
+        val size = px(TastyTokens.iconSizeMd)
+        val svg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" height=\"$size\"" +
+                " viewBox=\"0 0 $size $size\">" + glyph(0, 0, size) + "</svg>"
+        return svg.toByteArray(Charsets.UTF_8)
+    }
+
     /** The image glyph, [size] wide, with its top left at ([x], [y]). */
     private fun glyph(
         x: Int,

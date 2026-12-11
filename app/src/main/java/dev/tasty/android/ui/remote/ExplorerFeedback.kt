@@ -4,6 +4,7 @@ import dev.tasty.android.remote.files.DecodeExcess
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.SftpSessionState
+import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.files.ViewerFailure
 import dev.tasty.android.ui.parts.FeedbackTone
 import io.github.tasty_terminal.tasty.R
@@ -55,7 +56,7 @@ fun explorerBandFeedback(
         is ExplorerBand.TooLarge -> {
             val body =
                 words(
-                    R.string.size_over_body_image,
+                    sizeOverBody(band.limit),
                     band.name,
                     FileValues.size(band.size),
                     FileValues.size(band.limit.hard),
@@ -81,7 +82,7 @@ fun viewerFeedback(
         is ViewerFailure.TooLarge -> {
             val body =
                 words(
-                    R.string.size_over_body_image,
+                    sizeOverBody(failure.limit),
                     name,
                     FileValues.size(failure.size),
                     FileValues.size(failure.limit.hard),
@@ -94,7 +95,7 @@ fun viewerFeedback(
         }
 
         is ViewerFailure.GrewTooLarge -> {
-            val body = words(R.string.recv_over_body_image, FileValues.size(failure.limit.hard))
+            val body = words(recvOverBody(failure.limit), FileValues.size(failure.limit.hard))
             failed(words(R.string.recv_over_title), body)
         }
 
@@ -124,6 +125,21 @@ fun viewerFeedback(
             null
         }
     }
+
+/** Whether [limit] is a document's: its words say document, any other's say image. */
+private fun isDocument(limit: SizeLimit) = limit == SizeLimit.DOCUMENT
+
+/** The words of a file over the hard size of [limit], before it is received. */
+internal fun sizeOverBody(limit: SizeLimit): Int =
+    if (isDocument(limit)) R.string.size_over_body_doc else R.string.size_over_body_image
+
+/** The words of a file over the confirm size of [limit], asked before it is received. */
+internal fun sizeConfirmBody(limit: SizeLimit): Int =
+    if (isDocument(limit)) R.string.size_confirm_body_doc else R.string.size_confirm_body_image
+
+/** The words of a file that passed the hard size of [limit] while it was received. */
+private fun recvOverBody(limit: SizeLimit): Int =
+    if (isDocument(limit)) R.string.recv_over_body_doc else R.string.recv_over_body_image
 
 /** The limit an image passed, with its size; none for memory, whose size may not be known. */
 private fun decodeLimitBody(failure: ViewerFailure.DecodeTooLarge): Words? =

@@ -127,6 +127,7 @@ class AppDocRenderer(
         diagramFiles: Map<String, ByteArray>,
     ): DocDrawn {
         val files = diagramFiles.toMutableMap()
+        files[DocPlaceholder.FAILED_ICON] = DocPlaceholder.failedIcon()
         if (rendered.style.isNotEmpty()) files[MATH_STYLE] = rendered.style.toByteArray(Charsets.UTF_8)
         val text =
             buildString {
