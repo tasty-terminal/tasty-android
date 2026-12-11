@@ -1,6 +1,4 @@
-# 릴리스 절차 (초안)
-
-이 문서는 초안이다. 아래 "미정"이 정해지면 그 내용을 더해 고친다.
+# 릴리스 절차
 
 ## 원칙
 
@@ -15,6 +13,8 @@
 
 - `versionName`: `MAJOR.MINOR.PATCH`. 태그 이름(`v` 뒤)과 같아야 한다.
 - `versionCode`: 정수. 릴리스마다 앞 릴리스보다 크게 올린다. 같거나 작으면 앞 판 위에 설치되지 않는다.
+
+앱 id: `applicationId`와 `namespace`는 둘 다 `io.github.tasty_terminal.tasty`다(사용자 결정 2026-12-10). 데스크톱 macOS 번들 id `io.github.tasty-terminal.tasty`와 같은 계열이고, Android id에는 하이픈을 쓸 수 없어 `tasty_terminal`로 적는다. 배포 뒤에는 `applicationId`를 바꿀 수 없다. 바꾸면 다른 앱이 되어 이미 설치한 앱이 업데이트를 받지 못한다. `namespace`와 Kotlin 소스 패키지 `dev.tasty.android`는 내부 이름이라 배포 뒤에도 바꿀 수 있다.
 
 두 값은 `release` 브랜치에서 한 커밋으로 올린다(`build: raise the version to X.Y.Z`). `develop`은 역병합으로 따라간다. patch는 릴리스할 때 올리고, minor·major는 사용자가 정한다. 자체 검증용 빌드는 판을 올리지 않는다.
 
@@ -82,7 +82,7 @@ git push --atomic origin release main vX.Y.Z
 
 태그 push가 `release.yml`을 시작한다. `verify-version`은 태그 커밋이 `origin/main`의 조상이 아니거나, 태그와 `versionName`이 다르거나, `versionCode`가 `main` 이력에 있는 앞 `v*` 태그보다 크지 않으면 실패한다. 검사가 통과하면 `release-checks`가 APK에 서명하고, `github-release`가 그 태그로 GitHub Release를 만들어 서명한 APK(`tasty-android-vX.Y.Z.apk`)와 `THIRD_PARTY_NOTICES.txt`를 첨부한다. 릴리스 노트는 GitHub가 앞 태그 이후의 변경으로 만든다(`--generate-notes`). 실행 결과는 `gh run list --workflow=release.yml --limit 1`이나 `gh run watch <run-id>`로 본다.
 
-`release.yml`이 실패했을 때 그 태그를 어떻게 할지는 아래 "미정"에 있다.
+`versionCode` 확인은 `main` 이력에 있는 `v*` 태그만 비교에 쓴다. `main`에 없어 거부된 태그는 남아도 비교에 들지 않고, `main`에 있는 채 실패한 태그를 남기면 다음 태그는 그 태그보다 `versionCode`를 올려야 한다. 태그 push 전에 3의 통과를 강제하는 GitHub 설정은 없다.
 
 ### 5. develop에 역병합
 
@@ -137,8 +137,3 @@ rm release-key.b64
 ```
 
 등록한 뒤 3처럼 `release.yml`을 손으로 돌려 "Sign the release APK" 단계가 통과하는지 본다.
-
-## 미정
-
-- **실패한 태그**: 태그 뒤 `release.yml`이 실패했을 때 그 태그를 지우고 다시 찍을지, 판을 올려 새 태그로 할지 정하지 않았다. `versionCode` 확인은 `main` 이력에 있는 `v*` 태그만 비교에 쓴다. 그래서 `main`에 없어 거부된 태그는 남아도 비교에 들지 않고, `main`에 있는 채 실패한 태그를 남기면 다음 태그는 그 태그보다 `versionCode`를 올려야 한다.
-- **태그 전 강제**: 태그 push 전에 3의 통과를 강제하는 GitHub 설정은 없다. 4의 `release.yml`이 태그 뒤에 같은 검사를 다시 한다.
