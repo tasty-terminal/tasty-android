@@ -89,7 +89,7 @@
 - 원격 Tasty 기기 키 신뢰 저장소(`PeerKeyStore`)는 앱이 준다. 첫 등록은 `pin_if_absent` 한 번으로 원자적으로 정하고, 기록을 바꾸는 길은 사용자의 명시적 재등록 하나다. 키 바뀜은 앱에 `HandshakeFailure::PeerKeyMismatch { expected, got }`로 온다.
 - 원격 쪽이 v2 연결 레코드를 게시하는 일은 tasty 몫이다. Android attach는 그 게시가 있는 tasty에만 붙는다.
 - 메서드와 응답은 tasty가 정한다(R3). 요청 채널은 운반만 한다.
-- 1단계 메서드(R3 A): 읽기 전용 원자 메서드 `workspace.overview`. 응답 타입은 `tasty-attach-protocol`이 공개하고, 앱은 그 타입으로 해석한다. params는 인자가 없고 앱은 `{}`를 보낸다.
+- 1단계 메서드(R3 A): 읽기 전용 원자 메서드 `workspace.overview`. 원격 Tasty는 요청 채널을 받아 이 메서드로 연결한다. 응답 타입은 `tasty-attach-protocol`이 공개하고, 앱은 그 타입으로 해석한다. params는 인자가 없고 앱은 `{}`를 보낸다.
 - 경로 문법(R3 B): 원격 Tasty는 descriptor에 `path_syntax`(`posix`·`windows`)를 알린다. 앱은 원격 경로를 잇거나 부모를 구할 때 이 값을 쓰고, 경로 모양으로 OS를 추정하지 않는다.
 - 미지원 메서드 코드: 원격 Tasty는 모르는 메서드에 JSON-RPC 오류 코드 `-32601`로 답한다. 값은 `tasty-attach-protocol`의 공개 상수 `METHOD_NOT_FOUND`다.
 
