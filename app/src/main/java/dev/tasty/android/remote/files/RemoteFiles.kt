@@ -124,7 +124,8 @@ sealed interface WholeRead {
  * Every call blocks on the network and must not run on the UI thread.
  */
 class RemoteFiles(
-    private val source: FileSource,
+    /** The session's calls, for a reader of its own (the document viewer's resources). */
+    val source: FileSource,
 ) {
     /** The folder to start in: the home folder, as the server names it. */
     @WorkerThread
