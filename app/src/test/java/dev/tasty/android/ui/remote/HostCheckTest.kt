@@ -119,7 +119,9 @@ class HostCheckTest {
     @Test
     fun anOpenedCheckLeavesTheResultAndNotesTheEndpoint() {
         val open = start()
-        assertEquals(CheckRow.Opening, hostCheck.state.value.row)
+        waitFor { hostCheck.state.value.row == CheckRow.Queued(null) }
+        open.status.value = AttemptStatus.Running
+        waitFor { hostCheck.state.value.row == CheckRow.Opening }
         finish(open, OpenResult.Opened(Unit))
         assertEquals(CheckState(row = CheckRow.Ok), hostCheck.state.value)
         assertEquals(mapOf("p1" to HostEndpoint("box.example", 22, "dev")), endpoints.all.value)
