@@ -14,5 +14,6 @@ Tasty의 Android 앱 소스 레포다. 공개 레포다.
 ## Git 규칙
 
 - 커밋 형식과 단위는 [커밋 컨벤션](https://github.com/tasty-terminal/tasty/blob/develop/docs/dev-guide/commit-convention.md)을 따른다.
+- 새 clone에서 `git config core.hooksPath .githooks`를 한 번 실행해 훅을 켠다. pre-commit은 그 clone의 로컬 설정 `tasty.localCheck`가 가리키는 검사가 있으면 실행하고, 없으면 아무것도 하지 않는다.
 - `--no-verify`를 쓰지 않는다. 훅이 막으면 우회하지 말고 고치거나 보고한다.
 - `.claude`와 `.claude-workspace`는 git에 넣지 않는다. 로컬 경로와 로컬 작업 문서를 이 레포에 적지 않는다.

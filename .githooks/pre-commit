@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs this clone's own check before a commit, if the clone names one.
+# Enable the hooks once per clone:   git config core.hooksPath .githooks
+# Name a check for this clone only:  git config --local tasty.localCheck <absolute path>
+# The check runs in the repository root without arguments and reads the staged changes from
+# git. A non-zero exit stops the commit. Without the setting this hook does nothing.
+set -e
+
+cd "$(git rev-parse --show-toplevel)"
+
+check=$(git config --local --get tasty.localCheck || true)
+[ -n "$check" ] || exit 0
+
+if [ ! -f "$check" ] || [ ! -x "$check" ]; then
+    echo "pre-commit: tasty.localCheck names '$check', which is not an executable file." >&2
+    echo "pre-commit: fix or unset the setting. The commit does not go on without the check." >&2
+    exit 1
+fi
+
+"$check"
