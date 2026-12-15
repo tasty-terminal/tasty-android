@@ -1,0 +1,353 @@
+package dev.tasty.android.ui.remote
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.net.AttemptInfo
+import dev.tasty.android.net.AttemptStatus
+import dev.tasty.android.net.OpenResult
+import dev.tasty.android.net.SftpResult
+import dev.tasty.android.net.SshOwner
+import dev.tasty.android.remote.files.FileFormat
+import dev.tasty.android.remote.files.FileReader
+import dev.tasty.android.remote.files.FileSource
+import dev.tasty.android.remote.files.RemoteFiles
+import dev.tasty.android.remote.viewer.AppDocRenderer
+import dev.tasty.android.remote.viewer.DocLink
+import dev.tasty.android.ui.theme.TastyTheme
+import io.github.tasty_terminal.tasty.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.tasty_net.SftpEntryRecord
+import uniffi.tasty_net.SftpFailure
+import uniffi.tasty_net.SftpFileKindRecord
+import uniffi.tasty_net.SftpMetadataRecord
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Links of a document tapped in its frame on a device, on the viewer's surface with a session over
+ * one document held here: the list each opens and what its rows do. No server is needed.
+ */
+@RunWith(AndroidJUnit4::class)
+class DocLinkDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    /** A session over [TEXT], a folder and a file; any other path is not there. */
+    private class Source : FileSource {
+        override fun canonicalize(path: String): SftpResult<String> = SftpResult.Ok(path)
+
+        override fun list(path: String): SftpResult<List<SftpEntryRecord>> = SftpResult.Failed(SftpFailure.NotFound())
+
+        override fun stat(path: String): SftpResult<SftpMetadataRecord> =
+            when (path) {
+                "$FOLDER/docs" -> SftpResult.Ok(SftpMetadataRecord(SftpFileKindRecord.DIR, null, null, null))
+                "$FOLDER/docs/setup.md" -> SftpResult.Ok(SftpMetadataRecord(SftpFileKindRecord.FILE, 10u, null, null))
+                else -> SftpResult.Failed(SftpFailure.NotFound())
+            }
+
+        override fun lstat(path: String) = stat(path)
+
+        override fun readLink(path: String): SftpResult<String> = SftpResult.Failed(SftpFailure.NotFound())
+
+        override fun readAll(
+            path: String,
+            limit: ULong,
+        ): SftpResult<ByteArray> = SftpResult.Failed(SftpFailure.NotFound())
+
+        override fun openRead(path: String): SftpResult<FileReader> = SftpResult.Ok(Reader())
+    }
+
+    private class Reader : FileReader {
+        private var given = false
+
+        override fun read(maxLen: ULong): SftpResult<ByteArray> {
+            val bytes = if (given) ByteArray(0) else TEXT.toByteArray()
+            given = true
+            return SftpResult.Ok(bytes)
+        }
+
+        override fun readAt(
+            offset: ULong,
+            len: ULong,
+        ): SftpResult<ByteArray> = SftpResult.Failed(SftpFailure.NotFound())
+
+        override fun close() = Unit
+    }
+
+    private class Session : FilesSession {
+        override val files = RemoteFiles(Source())
+
+        override fun close() = Unit
+    }
+
+    private class Line : FilesLine {
+        override fun start(owner: SshOwner): FilesAttempt =
+            object : FilesAttempt {
+                override val status = MutableStateFlow<AttemptStatus>(AttemptStatus.Running)
+
+                override fun cancel() = Unit
+
+                override fun cancelAhead(ahead: AttemptInfo) = Unit
+
+                override fun await(): OpenResult<FilesSession> = OpenResult.Opened(Session())
+            }
+
+        override fun release(owner: SshOwner) = Unit
+
+        override fun foreground() = true
+    }
+
+    /** The viewer of the document on the screen, and what it asked to open. */
+    private inner class Bench(
+        target: String? = null,
+    ) : AutoCloseable {
+        val opened = CopyOnWriteArrayList<ViewerFile>()
+        val folders = CopyOnWriteArrayList<String>()
+        private val file = ViewerFile("$FOLDER/README.md", "README.md", null, target)
+        val model =
+            DocViewerModel(
+                file,
+                FileFormat.Markdown,
+                Line(),
+                AppDocRenderer("Image did not load") { error("no diagrams here") },
+                "Image did not load",
+                onOpen = { opened += it },
+            )
+        private lateinit var surface: ViewerSurface
+        val scenario: ActivityScenario<ComponentActivity> = ActivityScenario.launch(ComponentActivity::class.java)
+
+        init {
+            scenario.onActivity { activity ->
+                surface = ViewerSurface(activity.applicationContext, "no-such-profile", file, model)
+                activity.setContent {
+                    TastyTheme(darkTheme = true) { RemoteSurfaceView(surface, false, {}, {}, {}, { folders += it }) }
+                }
+                surface.start()
+            }
+            waitFor("the document") { model.state.value.body is DocBody.Shown }
+        }
+
+        private val drawn get() = (model.state.value.body as DocBody.Shown).drawn
+
+        fun scrollY(): Int {
+            var y = 0
+            scenario.onActivity { y = surface.frameOf(drawn).view.scrollY }
+            return y
+        }
+
+        /** Where the link [text] of the document is on the screen, or null while the page does not show it. */
+        fun linkPlace(text: String): Rect? {
+            val latch = CountDownLatch(1)
+            val place = Rect()
+            scenario.onActivity {
+                val view = surface.frameOf(drawn).view
+                // The page runs no script of its own; the test's reads where the link is and goes.
+                view.settings.javaScriptEnabled = true
+                view.evaluateJavascript(LINK_PLACE.replace("TEXT", text)) { json ->
+                    view.settings.javaScriptEnabled = false
+                    val parts = json.trim('"').split(' ').mapNotNull(String::toDoubleOrNull)
+                    if (parts.size == PLACE_PARTS) {
+                        val origin = IntArray(2)
+                        view.getLocationOnScreen(origin)
+                        place.set(
+                            origin[0] + (parts[0] * view.width).toInt(),
+                            origin[1] + (parts[1] * view.width).toInt(),
+                            origin[0] + (parts[2] * view.width).toInt(),
+                            origin[1] + (parts[3] * view.width).toInt(),
+                        )
+                    }
+                    latch.countDown()
+                }
+            }
+            check(latch.await(WAIT_MS, TimeUnit.MILLISECONDS)) { "the page did not answer" }
+            return place.takeUnless { it.isEmpty }
+        }
+
+        fun toTop() {
+            scenario.onActivity { surface.goTo(null) }
+            waitFor("the top") { scrollY() == 0 }
+        }
+
+        fun text(id: Int): String {
+            var text = ""
+            scenario.onActivity { text = it.getString(id) }
+            return text
+        }
+
+        override fun close() {
+            scenario.onActivity { surface.end() }
+            scenario.close()
+        }
+    }
+
+    private fun waitFor(
+        what: String,
+        until: () -> Boolean,
+    ) {
+        val end = SystemClock.uptimeMillis() + WAIT_MS
+        while (!until()) {
+            check(SystemClock.uptimeMillis() < end) { "timed out: $what" }
+            Thread.sleep(STEP_MS)
+        }
+    }
+
+    private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
+        sequence {
+            yield(root)
+            for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(nodes(it)) }
+        }
+
+    private fun find(text: String): AccessibilityNodeInfo? =
+        instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
+            nodes(root).lastOrNull { it.text?.toString() == text || it.contentDescription?.toString() == text }
+        }
+
+    /** Taps the middle of the place [find] gives for [what], with injected touch events, once it has settled. */
+    private fun tapAt(
+        what: String,
+        find: () -> Rect?,
+    ) {
+        var place: Rect? = null
+        waitFor(what) {
+            instrumentation.waitForIdleSync()
+            val before = find()
+            Thread.sleep(SETTLE_MS)
+            place = find()
+            place != null && place == before
+        }
+        val (x, y) = checkNotNull(place).run { exactCenterX() to exactCenterY() }
+        val down = SystemClock.uptimeMillis()
+        instrumentation.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+        instrumentation.sendPointerSync(MotionEvent.obtain(down, down + TAP_MS, MotionEvent.ACTION_UP, x, y, 0))
+    }
+
+    /** Taps what the app says [text] on. */
+    private fun tap(text: String) =
+        tapAt(text) {
+            find(text)?.let { node -> Rect().also(node::getBoundsInScreen) }?.takeUnless { it.isEmpty }
+        }
+
+    /**
+     * Taps the link [text] of the document. The page itself tells where it is: the accessibility
+     * tree of a WebView can lack some of its text for as long as the page shows.
+     */
+    private fun Bench.tapLink(text: String) = tapAt(text) { linkPlace(text) }
+
+    /** Taps the link [link] and then the row [row] of its list, which closes. */
+    private fun Bench.follow(
+        link: String,
+        row: LinkRow,
+    ) {
+        tapLink(link)
+        waitFor("the list of $link") { model.state.value.link != null }
+        tap(text(row.label))
+        waitFor("the list to close") { model.state.value.link == null }
+    }
+
+    @Test
+    fun aTappedLinkOpensItsListAndItsRowsRun() =
+        Bench().use { bench ->
+            val body = bench.model.state.value.body
+
+            bench.follow("to-place", LinkRow.GoToTarget)
+            waitFor("the place") { bench.scrollY() > 0 }
+            bench.toTop()
+
+            bench.follow("to-file", LinkRow.Open)
+            waitFor("the file") { bench.opened.isNotEmpty() }
+            assertEquals(ViewerFile("$FOLDER/docs/setup.md", "setup.md", 10u, "steps"), bench.opened.single())
+
+            bench.follow("to-file", LinkRow.ShowInExplorer)
+            bench.follow("to-folder", LinkRow.OpenInExplorer)
+            waitFor("the folders") { bench.folders.size == 2 }
+            assertEquals(listOf("$FOLDER/docs", "$FOLDER/docs"), bench.folders.toList())
+
+            bench.follow("to-gone", LinkRow.CopyPath)
+            assertSame(LinkResult.PathCopied, bench.model.state.value.linkResult)
+            waitFor("the band") { find(bench.text(R.string.doc_path_copied)) != null }
+
+            // The document stayed all along.
+            assertSame(body, bench.model.state.value.body)
+        }
+
+    @Test
+    fun aWebLinkGoesToTheBrowserAndLeavesTheDocument() =
+        Bench().use { bench ->
+            val body = bench.model.state.value.body
+            val intent = checkNotNull(linkIntent(DocLink.of(WEB, "$FOLDER/README.md")))
+            assertTrue("a browser", intent.resolveActivity(instrumentation.targetContext.packageManager) != null)
+            val filter = IntentFilter(Intent.ACTION_VIEW)
+            filter.addDataScheme("https")
+            filter.addCategory(Intent.CATEGORY_BROWSABLE)
+            val result = Instrumentation.ActivityResult(Activity.RESULT_OK, null)
+            val monitor = instrumentation.addMonitor(filter, result, true)
+            try {
+                bench.follow("to-web", LinkRow.OpenInBrowser)
+                waitFor("the browser") { monitor.hits == 1 }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            assertSame(body, bench.model.state.value.body)
+        }
+
+    @Test
+    fun goingBackClosesTheListOnly() =
+        Bench().use { bench ->
+            bench.tapLink("to-web")
+            waitFor("the list") { find(bench.text(R.string.doc_link_copy)) != null }
+            bench.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("the list to close") { bench.model.state.value.link == null }
+            bench.scenario.onActivity { assertFalse(it.isFinishing) }
+            assertTrue(bench.model.state.value.body is DocBody.Shown)
+        }
+
+    @Test
+    fun aDocumentOpenedAtAPlaceGoesThere() =
+        Bench(target = "far").use { bench ->
+            waitFor("the place") { bench.scrollY() > 0 }
+        }
+
+    private companion object {
+        const val FOLDER = "/home/dev/work"
+        const val WEB = "https://example.com/a"
+        const val WAIT_MS = 20_000L
+        const val STEP_MS = 50L
+        const val SETTLE_MS = 400L
+        const val TAP_MS = 50L
+
+        /** The edges of the link that says `TEXT`, in widths of the page's view: left, top, right, bottom. */
+        const val LINK_PLACE =
+            "(function(){for(const a of document.querySelectorAll('a')){if(a.textContent.trim()!=='TEXT')continue;" +
+                "const r=a.getBoundingClientRect(),w=window.innerWidth;" +
+                "return [r.left/w,r.top/w,r.right/w,r.bottom/w].join(' ')}return ''})()"
+        const val PLACE_PARTS = 4
+        val TEXT =
+            listOf(
+                "[to-place](#far)",
+                "[to-web]($WEB)",
+                "[to-file](docs/setup.md#steps)",
+                "[to-folder](docs/)",
+                "[to-gone](gone.md)",
+            ).plus((1..120).map { "line $it" })
+                .plus("## Far")
+                .plus((1..120).map { "line $it" })
+                .joinToString("\n\n")
+    }
+}

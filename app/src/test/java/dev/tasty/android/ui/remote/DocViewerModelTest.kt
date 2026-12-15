@@ -39,6 +39,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.tasty_net.SftpFailure
+import uniffi.tasty_net.SftpFileKindRecord
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -108,10 +110,19 @@ class DocViewerModelTest {
             rendering(bytes)
         }
     private val ends = AtomicInteger()
+    private val opened = CopyOnWriteArrayList<ViewerFile>()
     private val model = viewer()
 
     private fun viewer(file: ViewerFile = ViewerFile(PATH, "README.md", text.size.toULong())) =
-        DocViewerModel(file, FileFormat.Markdown, line, renderer, WORDS, onEnd = { ends.incrementAndGet() })
+        DocViewerModel(
+            file,
+            FileFormat.Markdown,
+            line,
+            renderer,
+            WORDS,
+            onEnd = { ends.incrementAndGet() },
+            onOpen = { opened += it },
+        )
 
     @After
     fun end() = model.end()
@@ -231,7 +242,8 @@ class DocViewerModelTest {
         model.onNotice(SshNotice.NetworkMissing)
         model.onNotice(SshNotice.CanReopen(ReopenReason.Foreground))
         model.onNotice(SshNotice.CanReopen(ReopenReason.NetworkReturned))
-        assertSame(shown, model.state.value)
+        // Only the rows of its links that need the connection know.
+        assertEquals(shown.copy(connected = false), model.state.value)
         assertEquals(0, session.closes.get())
         assertNull(line.opens.poll(100, TimeUnit.MILLISECONDS))
         // What it still asks for once the session is gone is a loading error.
@@ -304,8 +316,147 @@ class DocViewerModelTest {
             DocRendering.Drawn(DocDrawn(page, listOf("https://$SECRET"), listOf(SECRET), emptyList()))
         }
         shownDoc()
+        model.tapLink(0)
+        model.showLinkResult(LinkResult.Failed(SECRET, null))
+        assertTrue(model.state.value.link != null)
         val said = model.state.value.toString()
         assertFalse(said, SECRET in said)
+    }
+
+    /** The document shown with [links]. */
+    private fun linked(vararg links: String): Session {
+        rendering = {
+            val page = DocPage(DocKind.Markdown, PATH, "<p></p>")
+            DocRendering.Drawn(DocDrawn(page, links.toList(), listOf("notes"), emptyList()))
+        }
+        return shownDoc()
+    }
+
+    private val link get() = model.state.value.link
+
+    @Test
+    fun onlyAPathOfTheRemoteAsksTheServer() {
+        source.metadata["/home/dev/docs"] = FakeSource.meta(SftpFileKindRecord.DIR)
+        linked("#notes", "README.md", "https://example.com", "docs")
+
+        fun stats() = source.calls.filter { it.startsWith("stat /home/dev/docs") || it == "stat $PATH" }
+
+        val before = stats()
+        for (number in 0..2) {
+            model.tapLink(number)
+            assertEquals(if (number == 1) PATH else null, checkNotNull(link).path)
+            model.closeLink()
+        }
+        assertEquals(before, stats())
+        model.tapLink(3)
+        waitFor { link != null }
+        assertEquals(LinkedPath.Folder, link?.linked)
+        assertEquals("/home/dev/docs", link?.path)
+        assertEquals(before + "stat /home/dev/docs", stats())
+        // A number the page does not have opens nothing.
+        model.closeLink()
+        model.tapLink(4)
+        assertNull(link)
+    }
+
+    @Test
+    fun aLinkedFileOpensByItsSizeAtItsPlace() {
+        source.metadata["/home/dev/small.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 10u)
+        source.metadata["/home/dev/large.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 2_000_000u)
+        source.metadata["/home/dev/huge.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 9_000_000u)
+        linked("small.md#steps", "large.md", "huge.md")
+
+        fun open(number: Int) {
+            model.tapLink(number)
+            waitFor { link != null }
+            model.openLinked(checkNotNull(link))
+            model.closeLink()
+        }
+
+        open(0)
+        val small = ViewerFile("/home/dev/small.md", "small.md", 10u, "steps")
+        assertEquals(listOf(small), opened.toList())
+
+        open(1)
+        assertEquals(1, opened.size)
+        assertEquals(SizeLimit.DOCUMENT, checkNotNull(model.state.value.ask).limit)
+        model.answer(open = false)
+        assertNull(model.state.value.ask)
+        assertEquals(1, opened.size)
+        open(1)
+        model.answer(open = true)
+        assertEquals("large.md", opened.last().name)
+
+        open(2)
+        assertEquals(LinkResult.TooLarge("huge.md", 9_000_000u, SizeLimit.DOCUMENT), model.state.value.linkResult)
+        assertEquals(2, opened.size)
+        // The next result takes its place, and the document is still there.
+        model.showLinkResult(LinkResult.LinkCopied)
+        assertEquals(LinkResult.LinkCopied, model.state.value.linkResult)
+        model.closeLinkResult()
+        assertNull(model.state.value.linkResult)
+        assertTrue(body is DocBody.Shown)
+    }
+
+    @Test
+    fun aPathThatCannotBeAskedForShowsItsBandAndKeepsTheDocument() {
+        source.failures["/home/dev/gone.md"] = SftpFailure.NotFound()
+        linked("gone.md", "other.md", "README.md")
+        model.tapLink(0)
+        waitFor { link != null }
+        assertEquals(LinkedPath.Unknown, link?.linked)
+        assertEquals("gone.md", (model.state.value.linkResult as LinkResult.Failed).text)
+        assertTrue(model.state.value.connected)
+        model.closeLink()
+        // The band stays when the list closes.
+        assertTrue(model.state.value.linkResult is LinkResult.Failed)
+
+        source.closed = CloseReason.Background
+        model.onNotice(SshNotice.Closed(CloseReason.Background))
+        assertFalse(model.state.value.connected)
+        model.tapLink(1)
+        waitFor { link != null }
+        assertTrue((model.state.value.linkResult as LinkResult.Failed).lost)
+        assertTrue(body is DocBody.Shown)
+        // Reconnect receives the document again, and nothing of the links stays.
+        source.closed = null
+        model.retry()
+        assertNull(link)
+        assertNull(model.state.value.linkResult)
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        waitFor { body is DocBody.Shown }
+        assertTrue(model.state.value.connected)
+    }
+
+    @Test
+    fun onlyTheLastLinkTappedOpensItsList() {
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        source.metadata["/home/dev/slow.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 1u)
+        val slow =
+            object : FileSource by source {
+                override fun stat(path: String) =
+                    source.stat(path).also {
+                        if (path.endsWith("slow.md")) {
+                            asked.countDown()
+                            answer.await(5, TimeUnit.SECONDS)
+                        }
+                    }
+            }
+        rendering = {
+            val page = DocPage(DocKind.Markdown, PATH, "<p></p>")
+            DocRendering.Drawn(DocDrawn(page, listOf("slow.md", "#notes"), listOf("notes"), emptyList()))
+        }
+        shownDoc(slow)
+        model.tapLink(0)
+        assertTrue(asked.await(5, TimeUnit.SECONDS))
+        // Nothing changes until the server answers.
+        assertNull(link)
+        model.tapLink(1)
+        assertEquals("#notes", link?.text)
+        answer.countDown()
+        Thread.sleep(100)
+        assertEquals("#notes", link?.text)
     }
 
     private fun refused(

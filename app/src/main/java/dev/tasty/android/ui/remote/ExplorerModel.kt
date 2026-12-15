@@ -129,11 +129,15 @@ sealed interface ExplorerBand {
     ) : ExplorerBand
 }
 
-/** A file to show in a viewer: its path, its name and the size the server gave (null: none). */
+/**
+ * A file to show in a viewer: its path, its name and the size the server gave (null: none). A
+ * document goes to the element whose id is [target] once it shows, when it has one.
+ */
 data class ViewerFile(
     val path: String,
     val name: String,
     val size: ULong?,
+    val target: String? = null,
 )
 
 /** The model of a viewer: started when its file opens, ended after its surface closes. */
@@ -676,7 +680,7 @@ class ExplorerModel(
                 Triple(turn, session, pick)
             }
         open ?: return
-        val limit = if (ViewerDispatch.viewerOf(entry.name) is Viewer.Document) SizeLimit.DOCUMENT else SizeLimit.IMAGE
+        val limit = ViewerDispatch.limitOf(entry.name)
         scope.launch {
             when (val sized = open.files.sizeOf(entry.path, limit)) {
                 is SftpResult.Ok -> {

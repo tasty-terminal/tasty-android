@@ -342,6 +342,14 @@ class DocAddress private constructor(
                 }
             }
 
+        /** [part] with every byte percent-encoded in lower case: never the text [encode] gives, and the same name. */
+        fun encodeWhole(part: String): String =
+            buildString {
+                for (byte in part.toByteArray(Charsets.UTF_8)) {
+                    append("%%%02x".format(Locale.ROOT, byte.toInt() and 0xFF))
+                }
+            }
+
         /**
          * The parts of a percent-encoded path, decoded, or null when the path does not read as
          * one: a bad escape or one that is not UTF-8, a part that decodes to a separator (`/`,
@@ -362,7 +370,8 @@ class DocAddress private constructor(
             return parts
         }
 
-        private fun decode(raw: String): String? {
+        /** [raw] percent-decoded, or null for a bad escape or one that is not UTF-8. */
+        internal fun decode(raw: String): String? {
             val bytes = ByteArrayOutputStream(raw.length)
             var i = 0
             while (i < raw.length) {
@@ -375,9 +384,11 @@ class DocAddress private constructor(
                     bytes.write(high shl 4 or low)
                     i += 3
                 } else {
-                    val encoded = c.toString().toByteArray(Charsets.UTF_8)
+                    // A whole code point, which may be two chars.
+                    val next = raw.offsetByCodePoints(i, 1)
+                    val encoded = raw.substring(i, next).toByteArray(Charsets.UTF_8)
                     bytes.write(encoded, 0, encoded.size)
-                    i += 1
+                    i = next
                 }
             }
             val decoder =

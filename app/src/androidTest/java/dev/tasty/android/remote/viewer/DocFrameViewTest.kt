@@ -95,6 +95,16 @@ class DocFrameViewTest {
             bench.onMain { bench.frame.goTo(null) }
             assertTrue(waitFor { scrollY() == 0 })
             log("top")
+            // The same place again moves there again, and loads nothing.
+            for (round in 1..2) {
+                // A move in the same moment as the one to the top can be lost; a tap never comes that soon.
+                settle(BETWEEN_TAPS_MS)
+                bench.onMain { bench.frame.goTo("제목 1") }
+                assertTrue(waitFor { scrollY() > far })
+                log("again $round")
+                bench.onMain { bench.frame.goTo(null) }
+                assertTrue(waitFor { scrollY() == 0 })
+            }
             bench.onMain { bench.frame.goTo("missing") }
             settle()
             log("missing")
@@ -106,5 +116,6 @@ class DocFrameViewTest {
 
     private companion object {
         const val FILLER = 120
+        const val BETWEEN_TAPS_MS = 300L
     }
 }

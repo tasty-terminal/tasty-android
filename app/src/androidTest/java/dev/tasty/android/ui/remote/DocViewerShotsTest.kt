@@ -15,6 +15,7 @@ import dev.tasty.android.remote.files.ViewerFailure
 import dev.tasty.android.remote.viewer.AppDocRenderer
 import dev.tasty.android.remote.viewer.BlockedKind
 import dev.tasty.android.remote.viewer.DocDrawn
+import dev.tasty.android.remote.viewer.DocLink
 import dev.tasty.android.remote.viewer.DocListener
 import dev.tasty.android.remote.viewer.DocPlaceholder
 import dev.tasty.android.remote.viewer.DocRendering
@@ -31,6 +32,7 @@ import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SftpFileKindRecord
 import java.io.ByteArrayInputStream
 import java.time.Instant
@@ -39,7 +41,8 @@ import java.time.Instant
  * Screenshots of the document viewer at 320 dp in each language of the app, for the review against
  * the design: both bands over a Markdown document whose images did not load, receiving with and
  * without a size, past the limit, a document that cannot be shown, a renderer that ended, a
- * document left after its connection with the images it still had to load, and Explorer's size
+ * document left after its connection with the images it still had to load, the lists and bands of
+ * links, and Explorer's size
  * question and over-the-limit band for a document. The documents are rendered by the app's
  * renderer and shown in its frame; their images are answered as a read that failed, so no
  * connection is opened.
@@ -110,6 +113,42 @@ class DocViewerShotsTest {
         }
     }
 
+    /** The lists of links over the document [shown]: one of each kind of rows. */
+    private fun links(
+        tag: String,
+        shown: DocViewerState,
+        listener: DocListener,
+    ) {
+        val file = LinkedPath.File(regular = true, size = 10u)
+        val lists =
+            listOf(
+                Triple("web", "https://example.com/tasty/docs/build/android/release-notes", null),
+                Triple("app", "mailto:dev@example.com", null),
+                Triple("self", "README.md#settings", null),
+                Triple("missing", "#no-such-place", null),
+                Triple("top", "#", null),
+                Triple("other", "ssh://dev@build.example.com", null),
+                Triple("file", "docs/remote-setup.md", file),
+                Triple("no-viewer", "dist/tasty.tar.gz", file),
+                Triple("folder", "docs/", LinkedPath.Folder),
+                Triple("not-found", "docs/gone.md", LinkedPath.Unknown),
+            )
+        for ((name, text, linked) in lists) {
+            val link = DocLink.of(text, README.path)
+            val path = (link as? DocLink.Remote)?.path ?: README.path.takeIf { link is DocLink.Self }
+            val tapped = TappedLink(text, link, path, linked)
+            val failed = LinkResult.Failed(text, SftpFailure.NotFound()).takeIf { linked == LinkedPath.Unknown }
+            drawn("doc-$tag-link-$name", settle = DOC_SETTLE_MS) {
+                Box {
+                    DocViewerContent(README, shown.copy(linkResult = failed), place, false, {}, {}, {}) { drawn ->
+                        DocFrameView(drawn, listener)
+                    }
+                    LinkList(tapped, linkChoices(tapped, listOf("settings"), true, true), {}, {})
+                }
+            }
+        }
+    }
+
     private fun entry(
         name: String,
         size: ULong,
@@ -129,6 +168,15 @@ class DocViewerShotsTest {
             viewer("doc-$tag-shown-lost", README, DocViewerState(DocBody.Shown(readme)), failing)
             val site = rendered(words, FileFormat.Html, SITE.name, SITE_TEXT)
             viewer("doc-$tag-shown-lost-html", SITE, DocViewerState(DocBody.Shown(site)), failing(words, false))
+
+            val shown = DocViewerState(DocBody.Shown(readme))
+            val copied = listOf("link" to LinkResult.LinkCopied, "path" to LinkResult.PathCopied)
+            for ((what, result) in copied) {
+                viewer("doc-$tag-$what-copied", README, shown.copy(linkResult = result), failing)
+            }
+            val lostLink = LinkResult.Failed("docs/remote-setup.md#steps", null)
+            viewer("doc-$tag-link-lost", README, shown.copy(linkResult = lostLink), failing)
+            links(tag, shown, failing)
 
             viewer("doc-$tag-receiving", LARGE, DocViewerState(DocBody.Receiving(1_153_434, LARGE.size)))
             viewer("doc-$tag-receiving-unknown", TRACE, DocViewerState(DocBody.Receiving(2_726_298, null)))

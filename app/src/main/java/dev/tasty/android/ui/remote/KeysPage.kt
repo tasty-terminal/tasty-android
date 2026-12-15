@@ -1,7 +1,5 @@
 package dev.tasty.android.ui.remote
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -221,9 +219,7 @@ private fun copy(
     key: KeyEntry,
 ): Boolean {
     val line = key.publicLine ?: return false
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-    clipboard.setPrimaryClip(ClipData.newPlainText(key.name, line))
-    return true
+    return copyText(context, key.name, line)
 }
 
 /** The name a picked file suggests: its name without the last extension, or empty when the rule refuses that. */

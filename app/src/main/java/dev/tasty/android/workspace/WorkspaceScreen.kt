@@ -439,6 +439,7 @@ private fun RemoteSurfaceBox(
                 onClose = { model.closeSurface(surfaceId) },
                 onGoToRemote = { context.openPage(Page.Remote) },
                 onOpenGit = { folder -> context.openGit(surface.profileId, folder) },
+                onOpenExplorer = { folder -> model.openExplorer(surface.profileId, folder) },
             )
         }
     }

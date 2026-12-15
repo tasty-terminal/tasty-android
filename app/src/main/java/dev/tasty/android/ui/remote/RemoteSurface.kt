@@ -58,22 +58,31 @@ class ViewerSurface(
     /**
      * The frame that shows [drawn], made the first time it is asked for and kept until another
      * document takes its place, [dropFrame] or [end]. It reads the document's resources through the
-     * model and tells it what it saw. A tapped link is not followed.
+     * model and tells it what it saw and which link was tapped. Once the document is there it goes
+     * to the place the file was opened at ([ViewerFile.target]).
      */
     @MainThread
     fun frameOf(drawn: DocDrawn): DocFrame {
         frame?.takeIf { shown === drawn }?.let { return it }
         dropFrame()
         val doc = model as DocViewerModel
+        var target = file.target?.takeIf { it in drawn.targets }
         val listener =
             object : DocListener {
                 override fun resource(resource: DocResource): DocReply = doc.resource(resource)
 
                 override fun linkTapped(url: String) {
-                    // A tapped link is not followed.
+                    frame?.linkOf(url)?.let(doc::tapLink)
                 }
 
-                override fun observed(event: DocEvent) = doc.observed(event)
+                override fun observed(event: DocEvent) {
+                    doc.observed(event)
+                    // Told on the main thread, unlike the requests.
+                    if (event is DocEvent.PageFinished) {
+                        target?.let { frame?.goTo(it) }
+                        target = null
+                    }
+                }
             }
         // It outlives the activity, so it is made with the app's context.
         return DocFrame(app, listener).also {
@@ -81,6 +90,12 @@ class ViewerSurface(
             shown = drawn
             it.show(drawn.page)
         }
+    }
+
+    /** Moves the document shown to the element whose id is [id], or to its top when null. */
+    @MainThread
+    fun goTo(id: String?) {
+        frame?.goTo(id)
     }
 
     /** Closes the frame of the document that no longer shows. */

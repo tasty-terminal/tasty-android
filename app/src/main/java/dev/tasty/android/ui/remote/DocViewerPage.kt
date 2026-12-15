@@ -29,7 +29,8 @@ import dev.tasty.android.ui.TastyTokens as T
  * The document viewer of [file] in [state]: the title row (the name, and the path under it),
  * the bands, and the document ([document]) or what takes its place. The bands sit under the title
  * row over the document, blocked first, then emptied; each closes ([onCloseBlocked],
- * [onCloseEmptied]). Cancel closes the viewer (the Cancel action).
+ * [onCloseEmptied]), and last the result of a link ([onCloseLinkResult], its button
+ * [onLinkResultAction]). Cancel closes the viewer (the Cancel action).
  */
 @Composable
 fun DocViewerContent(
@@ -40,6 +41,8 @@ fun DocViewerContent(
     onAction: (FeedbackAction) -> Unit,
     onCloseBlocked: () -> Unit,
     onCloseEmptied: () -> Unit,
+    onCloseLinkResult: () -> Unit = {},
+    onLinkResultAction: (FeedbackAction) -> Unit = {},
     document: @Composable (DocDrawn) -> Unit,
 ) {
     val body = state.body
@@ -74,6 +77,7 @@ fun DocViewerContent(
 
             is DocBody.Shown -> {
                 DocBandsShown(state.bands, onCloseBlocked, onCloseEmptied)
+                state.linkResult?.let { LinkResultBand(it, place, onLinkResultAction, onCloseLinkResult) }
                 document(body.drawn)
             }
 

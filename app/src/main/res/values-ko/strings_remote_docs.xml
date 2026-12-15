@@ -29,4 +29,17 @@
 
   <!-- Drawn inside a document in place of an image that did not load -->
   <string name="doc_image_failed">이미지를 불러오지 못했습니다</string>
+
+  <!-- The list of a tapped link and what came of it -->
+  <string name="doc_link_open_browser">브라우저에서 열기</string>
+  <string name="doc_link_open_app">앱에서 열기</string>
+  <string name="doc_link_go_target">대상 위치로 이동</string>
+  <string name="doc_link_go_top">맨 위로 이동</string>
+  <string name="doc_link_open">열기</string>
+  <string name="doc_link_show_explorer">탐색기에서 보기</string>
+  <string name="doc_link_open_explorer">탐색기에서 열기</string>
+  <string name="doc_link_copy">링크 복사</string>
+  <string name="doc_link_copy_path">경로 복사</string>
+  <string name="doc_link_copied">링크를 복사했습니다</string>
+  <string name="doc_path_copied">경로를 복사했습니다</string>
 </resources>

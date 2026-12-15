@@ -30,4 +30,17 @@
 
   <!-- Drawn inside a document in place of an image that did not load -->
   <string name="doc_image_failed">Failed to load image</string>
+
+  <!-- The list of a tapped link and what came of it -->
+  <string name="doc_link_open_browser">Open in browser</string>
+  <string name="doc_link_open_app">Open in app</string>
+  <string name="doc_link_go_target">Go to target</string>
+  <string name="doc_link_go_top">Go to top</string>
+  <string name="doc_link_open">Open</string>
+  <string name="doc_link_show_explorer">Show in Explorer</string>
+  <string name="doc_link_open_explorer">Open in Explorer</string>
+  <string name="doc_link_copy">Copy link</string>
+  <string name="doc_link_copy_path">Copy path</string>
+  <string name="doc_link_copied">Link copied</string>
+  <string name="doc_path_copied">Path copied</string>
 </resources>

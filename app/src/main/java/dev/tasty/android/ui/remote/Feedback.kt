@@ -166,7 +166,8 @@ private fun DetailText(detail: FeedbackText) {
 /**
  * [feedback] as a band over a screen's content. [onAction] gets a tapped button; [onClose], when
  * the feedback is [Feedback.closable], its close button. [enabled] says which buttons can be used
- * now, such as Reconnect while no network is there.
+ * now, such as Reconnect while no network is there. [text], when given, is drawn under the words
+ * in place of the feedback's detail.
  */
 @Composable
 fun FeedbackBand(
@@ -175,6 +176,7 @@ fun FeedbackBand(
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
     enabled: (FeedbackAction) -> Boolean = { true },
+    text: (@Composable () -> Unit)? = null,
 ) {
     val buttons: (@Composable FlowRowScope.() -> Unit)? =
         feedback.actions.takeIf { it.isNotEmpty() }?.let { actions ->
@@ -190,7 +192,7 @@ fun FeedbackBand(
         tone = feedback.tone,
         title = feedback.title?.text(),
         text = feedback.body?.text(),
-        detail = feedback.detail?.let { { DetailText(it) } },
+        detail = text ?: feedback.detail?.let { { DetailText(it) } },
         actions = buttons,
         onClose = onClose.takeIf { feedback.closable },
     )

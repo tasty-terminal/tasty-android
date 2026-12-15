@@ -23,11 +23,13 @@ import dev.tasty.android.core.SshProfileException
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.LinkTarget
+import dev.tasty.android.remote.files.SftpPath
 import dev.tasty.android.remote.files.Viewer
 import dev.tasty.android.remote.files.ViewerDispatch
 import dev.tasty.android.remote.git.UnavailableReason
 import dev.tasty.android.remote.viewer.AppDiagramDrawer
 import dev.tasty.android.remote.viewer.AppDocRenderer
+import dev.tasty.android.remote.viewer.DocLink
 import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.TastyIcons
@@ -61,8 +63,9 @@ object ExplorerDestination : RemoteDestination {
 
 /**
  * The surface of [surface], an Explorer or a viewer. A cancel in it closes it ([onClose]). Go to
- * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]). While something covers the
- * workspace ([covered]) it asks nothing.
+ * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]). A document's link to a
+ * folder opens Explorer there ([onOpenExplorer]). While something covers the workspace ([covered])
+ * it asks nothing.
  */
 @Composable
 fun RemoteSurfaceView(
@@ -71,6 +74,7 @@ fun RemoteSurfaceView(
     onClose: () -> Unit,
     onGoToRemote: () -> Unit,
     onOpenGit: (folder: String) -> Unit,
+    onOpenExplorer: (folder: String) -> Unit,
 ) {
     val closed by surface.closed.collectAsState()
     LaunchedEffect(closed) { if (closed) onClose() }
@@ -101,7 +105,7 @@ fun RemoteSurfaceView(
         is ViewerSurface -> {
             when (val model = surface.model) {
                 is ImageViewerModel -> ImageViewer(model, surface.file, place, net, profileId, onGoToRemote)
-                is DocViewerModel -> DocViewer(surface, model, place, net, onGoToRemote)
+                is DocViewerModel -> DocViewer(surface, model, place, net, covered, onGoToRemote, onOpenExplorer)
             }
         }
     }
@@ -151,18 +155,23 @@ private fun Explorer(
     }
 }
 
-/** The viewer of [file]: the document viewer for Markdown, HTML and SVG, the image viewer otherwise. */
+/**
+ * The viewer of [file]: the document viewer for Markdown, HTML and SVG, the image viewer
+ * otherwise. A file a document links to goes to [onOpen].
+ */
 internal fun viewerOf(
     file: ViewerFile,
     line: FilesLine,
     app: Context,
+    onOpen: (ViewerFile) -> Unit,
 ): FileViewer =
     when (val viewer = ViewerDispatch.viewerOf(file.name)) {
         is Viewer.Document -> {
             // Read when the viewer is made, in the language the app shows now.
             val words = LanguageSetting.localized(app).getString(R.string.doc_image_failed)
             val diagrams = AppDiagramDrawer(app)
-            DocViewerModel(file, viewer.format, line, AppDocRenderer(words, diagrams), words, onEnd = diagrams::close)
+            val renderer = AppDocRenderer(words, diagrams)
+            DocViewerModel(file, viewer.format, line, renderer, words, onEnd = diagrams::close, onOpen = onOpen)
         }
 
         is Viewer.Image, is Viewer.None -> {
@@ -626,7 +635,9 @@ private fun DocViewer(
     model: DocViewerModel,
     place: FeedbackPlace,
     net: AppNet,
+    covered: Boolean,
     onGoToRemote: () -> Unit,
+    onOpenExplorer: (folder: String) -> Unit,
 ) {
     val state by model.state.collectAsState()
     val activity = LocalActivity.current as? MainActivity
@@ -634,34 +645,99 @@ private fun DocViewer(
     // A document that gave way to a failure or is received again needs its frame no more.
     val shows = state.body is DocBody.Shown
     LaunchedEffect(shows) { if (!shows) surface.dropFrame() }
-    DocViewerContent(
-        file = surface.file,
-        state = state,
-        place = place,
-        maybeLost = maybeLost,
-        onAction = { action ->
-            when (action) {
-                FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        DocViewerContent(
+            file = surface.file,
+            state = state,
+            place = place,
+            maybeLost = maybeLost,
+            onAction = { action ->
+                when (action) {
+                    FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
 
-                FeedbackAction.Cancel -> model.cancel()
+                    FeedbackAction.Cancel -> model.cancel()
 
-                FeedbackAction.CancelOther -> (state.body as? DocBody.Queued)?.ahead?.let(model::cancelAhead)
+                    FeedbackAction.CancelOther -> (state.body as? DocBody.Queued)?.ahead?.let(model::cancelAhead)
 
-                FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
+                    FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
 
-                FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
+                    FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
 
-                FeedbackAction.GoToRemote -> onGoToRemote()
+                    FeedbackAction.GoToRemote -> onGoToRemote()
 
-                FeedbackAction.SetShell,
-                FeedbackAction.EditConfig,
-                FeedbackAction.Reload,
-                FeedbackAction.RemoveFromHosts,
-                FeedbackAction.FinishDelete,
-                -> Unit
+                    FeedbackAction.SetShell,
+                    FeedbackAction.EditConfig,
+                    FeedbackAction.Reload,
+                    FeedbackAction.RemoveFromHosts,
+                    FeedbackAction.FinishDelete,
+                    -> Unit
+                }
+            },
+            onCloseBlocked = model::closeBlocked,
+            onCloseEmptied = model::closeEmptied,
+            onCloseLinkResult = model::closeLinkResult,
+            // Its only button is Reconnect.
+            onLinkResultAction = { model.retry() },
+        ) { drawn -> KeptDocFrame(surface, drawn) }
+        if (!covered) {
+            val drawn = (state.body as? DocBody.Shown)?.drawn
+            val link = state.link
+            if (drawn != null && link != null) {
+                LinkListOf(
+                    tapped = link,
+                    targets = drawn.targets,
+                    connected = state.connected,
+                    onChoose = { row -> followLink(row, link, context, surface, model, onOpenExplorer) },
+                    onDismiss = model::closeLink,
+                )
             }
-        },
-        onCloseBlocked = model::closeBlocked,
-        onCloseEmptied = model::closeEmptied,
-    ) { drawn -> KeptDocFrame(surface, drawn) }
+            state.ask?.let { ask -> SizeQuestion(ask, onAnswer = model::answer) }
+        }
+    }
+}
+
+/** Runs the row [row] of the list of [tapped]. */
+private fun followLink(
+    row: LinkRow,
+    tapped: TappedLink,
+    context: Context,
+    surface: ViewerSurface,
+    model: DocViewerModel,
+    onOpenExplorer: (folder: String) -> Unit,
+) {
+    val label = context.getString(row.label)
+    when (row) {
+        LinkRow.GoToTarget -> {
+            surface.goTo((tapped.link as? DocLink.Place)?.name ?: (tapped.link as? DocLink.Self)?.name)
+        }
+
+        LinkRow.GoToTop -> {
+            surface.goTo(null)
+        }
+
+        LinkRow.OpenInBrowser, LinkRow.OpenInApp -> {
+            openOnDevice(context, tapped.link)
+        }
+
+        LinkRow.Open -> {
+            model.openLinked(tapped)
+        }
+
+        LinkRow.ShowInExplorer -> {
+            tapped.path?.let(SftpPath::parent)?.let(onOpenExplorer)
+        }
+
+        LinkRow.OpenInExplorer -> {
+            tapped.path?.let(onOpenExplorer)
+        }
+
+        LinkRow.CopyLink -> {
+            if (copyText(context, label, tapped.text)) model.showLinkResult(LinkResult.LinkCopied)
+        }
+
+        LinkRow.CopyPath -> {
+            if (copyText(context, label, tapped.path.orEmpty())) model.showLinkResult(LinkResult.PathCopied)
+        }
+    }
 }

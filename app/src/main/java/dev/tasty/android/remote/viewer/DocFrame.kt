@@ -222,6 +222,9 @@ class DocFrame(
 
     @Volatile private var shown: Shown? = null
 
+    /** The fragment the page shown last went to. */
+    private var fragment: String? = null
+
     private var generation = 0L
     private var closed = false
 
@@ -262,6 +265,7 @@ class DocFrame(
         val address = DocAddress.of(generation, page.path)
         shown =
             Shown(address, page, page.text.toByteArray(Charsets.UTF_8), DocPolicy.headers(page.kind, page.scriptNonce))
+        fragment = null
         origins += address.origin
         view.stopLoading()
         val next = shown
@@ -289,9 +293,15 @@ class DocFrame(
         if (id == null) {
             view.scrollTo(0, 0)
         } else {
-            view.loadUrl(current.address.documentUrl + "#" + DocAddress.encode(id))
+            // The same address again would load the page again: a second move to a place writes it another way.
+            val next = DocAddress.encode(id).takeIf { it != fragment } ?: DocAddress.encodeWhole(id)
+            fragment = next
+            view.loadUrl(current.address.documentUrl + "#" + next)
         }
     }
+
+    /** The number of the link of the page shown at [url], or null when it is none (see [DocAddress.linkOf]). */
+    fun linkOf(url: String): Int? = shown?.address?.linkOf(url)
 
     /**
      * Sets the view for a page of [kind]. A Markdown page (and a diagram page) has no pinch zoom,

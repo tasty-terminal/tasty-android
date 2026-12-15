@@ -88,7 +88,11 @@ class WorkspaceViewModel(
         file: ViewerFile,
     ) {
         val app = getApplication<Application>()
-        val model = viewerOf(file, AppFilesLine(AppNet.of(app).connections, profileId), app)
+        val line = AppFilesLine(AppNet.of(app).connections, profileId)
+        val model =
+            viewerOf(file, line, app) { linked ->
+                viewModelScope.launch(Dispatchers.Main) { openViewer(profileId, linked) }
+            }
         open(SurfaceKind.VIEWER, file.name, ViewerSurface(app, profileId, file, model))
     }
 

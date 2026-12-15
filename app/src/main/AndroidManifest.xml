@@ -6,6 +6,39 @@
   <!-- The local network permission of API 37; older systems do not know it and ignore it. -->
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+  <!-- The apps a document's link can go to; without these the system does not tell whether one is there. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+
+      <category android:name="android.intent.category.BROWSABLE" />
+
+      <data android:scheme="http" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+
+      <category android:name="android.intent.category.BROWSABLE" />
+
+      <data android:scheme="https" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SENDTO" />
+
+      <data android:scheme="mailto" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SENDTO" />
+
+      <data android:scheme="sms" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.DIAL" />
+
+      <data android:scheme="tel" />
+    </intent>
+  </queries>
+
   <application
     android:name="dev.tasty.android.TastyApp"
     android:allowBackup="false"

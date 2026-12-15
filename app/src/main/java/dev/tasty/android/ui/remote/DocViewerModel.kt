@@ -7,18 +7,23 @@ import dev.tasty.android.net.CloseReason
 import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.OpenResult
 import dev.tasty.android.net.ReopenReason
+import dev.tasty.android.net.SftpResult
 import dev.tasty.android.net.SshNotice
 import dev.tasty.android.net.StopReason
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.ReadMode
 import dev.tasty.android.remote.files.Received
 import dev.tasty.android.remote.files.Receiving
+import dev.tasty.android.remote.files.SftpPath
 import dev.tasty.android.remote.files.SizeLimit
+import dev.tasty.android.remote.files.SizeVerdict
+import dev.tasty.android.remote.files.ViewerDispatch
 import dev.tasty.android.remote.files.ViewerFailure
 import dev.tasty.android.remote.viewer.BlockedKind
 import dev.tasty.android.remote.viewer.DocDrawn
 import dev.tasty.android.remote.viewer.DocEvent
 import dev.tasty.android.remote.viewer.DocKind
+import dev.tasty.android.remote.viewer.DocLink
 import dev.tasty.android.remote.viewer.DocRenderer
 import dev.tasty.android.remote.viewer.DocRendering
 import dev.tasty.android.remote.viewer.DocReply
@@ -115,11 +120,20 @@ data class DocBands(
     fun withBlocked(kind: BlockedKind): DocBands = if (kind in blocked) this else copy(blocked = blocked + kind)
 }
 
-/** What the viewer shows: the document or what takes its place, its bands, and the band of a wait for a network. */
+/**
+ * What the viewer shows: the document or what takes its place, its bands, and the band of a wait
+ * for a network. Over a shown document, [link] is the tapped link whose list is open, [linkResult]
+ * what came of a link and [ask] the size question of a linked file; [connected] says whether the
+ * document's connection is there, as far as the viewer knows.
+ */
 data class DocViewerState(
     val body: DocBody,
     val bands: DocBands = DocBands(),
     val noNetwork: Boolean = false,
+    val link: TappedLink? = null,
+    val linkResult: LinkResult? = null,
+    val ask: SizeAsk? = null,
+    val connected: Boolean = true,
 )
 
 /**
@@ -139,6 +153,10 @@ data class DocViewerState(
  * The bands: what the frame refused ([observed]), what the renderer replaced and what was read
  * as blocked add their kinds to the blocked band; the document's resources past its limit show
  * the emptied band.
+ *
+ * A tapped link ([tapLink]) is read first; only a path of the remote other than the document's own
+ * is asked for, with one stat on the document's session, and nothing changes on the screen until it
+ * answers. Only the last link tapped counts. A linked file to show goes to [onOpen].
  */
 class DocViewerModel(
     private val file: ViewerFile,
@@ -150,6 +168,7 @@ class DocViewerModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** Runs at the end, after the session is released: what the renderer holds goes. */
     private val onEnd: () -> Unit = {},
+    private val onOpen: (ViewerFile) -> Unit = {},
 ) : ScreenOwner,
     FileViewer {
     override val kind = OwnerKind.Viewer
@@ -186,6 +205,9 @@ class DocViewerModel(
     private var reopen = false
     private var ended = false
     private var watch: Job? = null
+
+    // The number of the last link tapped. Guarded by this.
+    private var tapped = 0L
 
     /** Opens, receives and renders the document. */
     override fun start() {
@@ -373,6 +395,106 @@ class DocViewerModel(
         shown.update { it.copy(bands = it.bands.copy(emptiedClosed = true)) }
     }
 
+    /** The link numbered [number] of the shown document was tapped: its list opens once its kind is known. */
+    fun tapLink(number: Int) {
+        val drawn = (shown.value.body as? DocBody.Shown)?.drawn ?: return
+        val text = drawn.links.getOrNull(number) ?: return
+        val (mine, open, tap) = synchronized(this) { Triple(turn, session, ++tapped) }
+        when (val link = DocLink.of(text, file.path)) {
+            is DocLink.Remote -> {
+                scope.launch { lookAt(text, link, open, mine, tap) }
+            }
+
+            is DocLink.Self -> {
+                showLink(mine, tap) { it.copy(link = TappedLink(text, link, file.path)) }
+            }
+
+            is DocLink.Place, is DocLink.Web, is DocLink.App, is DocLink.Other -> {
+                showLink(mine, tap) { it.copy(link = TappedLink(text, link, null)) }
+            }
+        }
+    }
+
+    /** Asks the server what [link] is, and opens its list; a failure shows its band under the list. */
+    @WorkerThread
+    private fun lookAt(
+        text: String,
+        link: DocLink.Remote,
+        open: FilesSession?,
+        mine: Long,
+        tap: Long,
+    ) {
+        val looked = open?.files?.source?.stat(link.path)
+        if (looked is SftpResult.Ok) {
+            val linked = LinkedPath.of(looked.value.kind, looked.value.size)
+            showLink(mine, tap) { it.copy(link = TappedLink(text, link, link.path, linked)) }
+            return
+        }
+        val failed = LinkResult.Failed(text, (looked as? SftpResult.Failed)?.failure)
+        showLink(mine, tap) {
+            it.copy(
+                link = TappedLink(text, link, link.path, LinkedPath.Unknown),
+                linkResult = failed,
+                connected = it.connected && !failed.lost,
+            )
+        }
+    }
+
+    /** Changes what shows of the link [tap], while it is the last one tapped on the document shown. */
+    private fun showLink(
+        mine: Long,
+        tap: Long,
+        change: (DocViewerState) -> DocViewerState,
+    ) = synchronized(this) {
+        if (!ended && mine == turn && tap == tapped) {
+            shown.update { if (it.body is DocBody.Shown) change(it) else it }
+        }
+    }
+
+    /** Closes the list of the tapped link. */
+    fun closeLink() {
+        shown.update { it.copy(link = null) }
+    }
+
+    /** Opens the file of [tapped] in its viewer, after the size question when it is large. */
+    fun openLinked(tapped: TappedLink) {
+        val linked = tapped.linked as? LinkedPath.File ?: return
+        val path = tapped.path ?: return
+        val name = SftpPath.name(path) ?: return
+        val target = (tapped.link as? DocLink.Remote)?.name
+        val linkedFile = ViewerFile(path, name, linked.size, target)
+        val limit = ViewerDispatch.limitOf(name)
+        when (val verdict = limit.before(linked.size)) {
+            is SizeVerdict.Open, is SizeVerdict.Unknown -> {
+                onOpen(linkedFile)
+            }
+
+            is SizeVerdict.Confirm -> {
+                shown.update { it.copy(ask = SizeAsk(linkedFile, verdict.size, limit)) }
+            }
+
+            is SizeVerdict.TooLarge -> {
+                showLinkResult(LinkResult.TooLarge(name, verdict.size, limit))
+            }
+        }
+    }
+
+    /** The answer to the size question of a linked file. */
+    fun answer(open: Boolean) {
+        val ask = shown.value.ask ?: return
+        shown.update { it.copy(ask = null) }
+        if (open) onOpen(ask.file)
+    }
+
+    /** Shows [result] in place of the result of the link before it. */
+    fun showLinkResult(result: LinkResult) {
+        shown.update { if (it.body is DocBody.Shown) it.copy(linkResult = result) else it }
+    }
+
+    fun closeLinkResult() {
+        shown.update { it.copy(linkResult = null) }
+    }
+
     private fun failedOpen(
         mine: Long,
         failure: OpenFailure,
@@ -458,7 +580,10 @@ class DocViewerModel(
         val had =
             synchronized(this) {
                 // A shown document stays as it is (C22): what it still asks for gets a loading error.
-                if (resources != null) return
+                if (resources != null) {
+                    shown.update { it.copy(connected = false) }
+                    return
+                }
                 session.also { session = null }
             } != null
         // An attempt that was stopped says so itself.

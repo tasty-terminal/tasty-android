@@ -29,4 +29,17 @@
 
   <!-- Drawn inside a document in place of an image that did not load -->
   <string name="doc_image_failed">画像を読み込めませんでした</string>
+
+  <!-- The list of a tapped link and what came of it -->
+  <string name="doc_link_open_browser">ブラウザで開く</string>
+  <string name="doc_link_open_app">アプリで開く</string>
+  <string name="doc_link_go_target">リンク先へ移動</string>
+  <string name="doc_link_go_top">先頭へ移動</string>
+  <string name="doc_link_open">開く</string>
+  <string name="doc_link_show_explorer">エクスプローラーで表示</string>
+  <string name="doc_link_open_explorer">エクスプローラーで開く</string>
+  <string name="doc_link_copy">リンクをコピー</string>
+  <string name="doc_link_copy_path">パスをコピー</string>
+  <string name="doc_link_copied">リンクをコピーしました</string>
+  <string name="doc_path_copied">パスをコピーしました</string>
 </resources>

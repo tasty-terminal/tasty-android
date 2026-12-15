@@ -93,6 +93,10 @@ enum class ImageDecoderKind {
  * reader open.
  */
 object ViewerDispatch {
+    /** The size limit of the viewer of a file named [name]. */
+    fun limitOf(name: String): SizeLimit =
+        if (viewerOf(name) is Viewer.Document) SizeLimit.DOCUMENT else SizeLimit.IMAGE
+
     /** The viewer of a file named [name]. */
     fun viewerOf(name: String): Viewer =
         when (val format = FileFormat.of(name)) {
