@@ -7,6 +7,8 @@ import dev.tasty.android.net.ExecEnd
 import dev.tasty.android.net.ExecHandle
 import dev.tasty.android.net.ExecRead
 import uniffi.tasty_net.ExecEventRecord
+import uniffi.tasty_net.ExecFailure
+import uniffi.tasty_net.ExecStreamKind
 import java.io.ByteArrayOutputStream
 import java.time.Duration
 
@@ -48,7 +50,10 @@ data class RunOutput(
     val appStop: AppStopReason?,
     /** Why the app closed the handle before the end, if it did (the background, the network). */
     val closed: CloseReason?,
-    /** stdout passed the display limit: [stdout] holds the first part, and the app stopped the command. */
+    /**
+     * stdout passed the display limit: [stdout] holds the first part, and the app stopped the
+     * command, or the library ended it as more came than it keeps unread.
+     */
     val stdoutCut: Boolean,
     /** stderr passed [CommandKind.STDERR_LIMIT]; the rest was not kept. */
     val stderrCut: Boolean,
@@ -66,6 +71,10 @@ data class RunOutput(
     override fun hashCode(): Int = stdout.contentHashCode() * 31 + stderr.contentHashCode()
 }
 
+/** Whether [failure] is the library's end of a command whose stdout waited unread past its buffer. */
+internal fun stdoutOverran(failure: ExecFailure): Boolean =
+    failure is ExecFailure.OutputLimitExceeded && failure.stream == ExecStreamKind.STDOUT
+
 /** Reads a command to its end. */
 object GitRun {
     /** How long one read waits before it looks again; the command goes on meanwhile. */
@@ -77,6 +86,9 @@ object GitRun {
      * fill. Once stdout passes the display limit the command is stopped with
      * [AppStopReason.DisplayLimit] and its end is still read; stderr past its limit is dropped
      * without a stop. The handle is closed before this returns.
+     *
+     * The library ends a command whose stdout waits unread past its buffer, which is larger than
+     * any display limit: so much came that the limit is passed, and what was read is the first part.
      */
     @WorkerThread
     fun collect(
@@ -104,6 +116,7 @@ object GitRun {
 
                     is ExecRead.Failed -> {
                         end = ExecEnd.Failed(read.failure)
+                        if (stdoutOverran(read.failure) && out.size() > 0) outCut = true
                         break@loop
                     }
 

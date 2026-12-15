@@ -186,14 +186,17 @@ fun exitCode(output: RunOutput): Long? = ((output.end as? ExecEnd.Exit)?.status 
 
 /**
  * The fault of a finished command, or null when its output is a result: an exit with 0, or a
- * stop at the display limit (a cut result). A command that ended before the app's stop keeps
- * its own end; a cancel the app made is told as the app's stop.
+ * cut at the display limit, by the app's stop or by the library's end ([stdoutOverran]). A command
+ * that ended before the app's stop keeps its own end; a cancel the app made is told as the app's
+ * stop.
  */
 fun gitFault(output: RunOutput): GitFault? {
     output.closed?.let { return GitFault.Closed(it) }
     val stop = output.appStop
     if (stop == AppStopReason.DisplayLimit && output.stdoutCut) return null
-    return when (val end = output.end) {
+    val end = output.end
+    if (output.stdoutCut && end is ExecEnd.Failed && stdoutOverran(end.failure)) return null
+    return when (end) {
         null -> {
             stop?.let { GitFault.AppStopped(it) } ?: GitFault.NoStatus
         }

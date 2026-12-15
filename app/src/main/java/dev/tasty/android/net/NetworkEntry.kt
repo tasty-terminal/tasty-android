@@ -9,6 +9,8 @@ import uniffi.tasty_net.LocalNetworkCheck
 import uniffi.tasty_net.PeerKeyStore
 import uniffi.tasty_net.SetupFailure
 import uniffi.tasty_net.SshPrompt
+import uniffi.tasty_net.SshSettingInput
+import uniffi.tasty_net.SshSettingValue
 import uniffi.tasty_net.SshSetup
 import uniffi.tasty_net.TastyNet
 import uniffi.tasty_net.TastyNetConfig
@@ -150,8 +152,9 @@ class NetworkEntry private constructor(
          *   folder, or instead the files the configuration names in `UserKnownHostsFile`. The app sets
          *   no host key policy of its own: `StrictHostKeyChecking` of the configuration holds, except
          *   that the library skips `no` and `off`.
-         * - No settings: the library's values hold (for one, `embedded.prompt_timeout` and
-         *   `embedded.auth_timeout`). The local user name is the library's default, from `USER`.
+         * - One setting: a command may leave [EXEC_OUTPUT_BUFFER] bytes unread. The library's other
+         *   values hold (for one, `embedded.prompt_timeout` and `embedded.auth_timeout`). The local
+         *   user name is the library's default, from `USER`.
          */
         fun sshSetup(
             home: File,
@@ -160,7 +163,13 @@ class NetworkEntry private constructor(
             SshSetup(
                 home = home.absolutePath,
                 sshDir = folder.dir.absolutePath,
-                settings = emptyList(),
+                settings =
+                    listOf(
+                        SshSettingInput(
+                            EXEC_OUTPUT_BUFFER_KEY,
+                            SshSettingValue.Bytes(EXEC_OUTPUT_BUFFER.toULong()),
+                        ),
+                    ),
             )
 
         /** 16 random bytes as 32 lowercase hex digits. */
@@ -178,6 +187,17 @@ class NetworkEntry private constructor(
 
         /** The folder under the key folder that holds one record per peer. */
         const val PEERS_DIR_NAME = "peers"
+
+        /** The library's setting of how much output of a command may wait unread, for each stream. */
+        const val EXEC_OUTPUT_BUFFER_KEY = "exec.output_buffer"
+
+        /**
+         * How much of each stream of a command may wait unread, in bytes. The library takes output
+         * as fast as it comes and ends the command with the first byte past this, so it is above
+         * the most the app reads of any command: output the app would show whole never ends so,
+         * however late it is read.
+         */
+        const val EXEC_OUTPUT_BUFFER = 16 * 1024 * 1024
 
         private const val INSTANCE_ID_BYTES = 16
     }
