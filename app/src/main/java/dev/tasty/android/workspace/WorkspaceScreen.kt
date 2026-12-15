@@ -1,5 +1,8 @@
 package dev.tasty.android.workspace
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
@@ -33,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +56,7 @@ import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.TastyTokens
 import dev.tasty.android.ui.remote.RemoteScreen
+import io.github.tasty_terminal.tasty.R
 
 /**
  * The main screen: the active workspace with the desktop's two layout levels. Panes are placed
@@ -61,6 +66,10 @@ import dev.tasty.android.ui.remote.RemoteScreen
  * Menus open as a [ListPopup] over the whole screen area. That area ends above an open on-screen
  * keyboard, so the keyboard stays open and the popup sits above it. A [Page] such as About covers
  * the workspace, which keeps running under it; going back closes the page.
+ *
+ * Going back cancels what is open over the workspace. With nothing open it opens the logo's menu,
+ * and going back again from that menu leaves the app ([exitApp]), as the menu's Exit does. The menu
+ * opened from the logo only closes.
  *
  * [overlay] is drawn over all of it in the same area, so a popup the activity puts there (an SSH
  * question, for one) also ends above the keyboard and inside the system bars, as the menus do.
@@ -76,6 +85,8 @@ fun WorkspaceScreen(
     var popup by remember { mutableStateOf<Popup?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     val labels = MenuLabels.load()
+    val activity = LocalActivity.current
+    val exit = { exitApp(activity) }
     val context =
         WorkspaceContext(
             snapshot,
@@ -85,7 +96,11 @@ fun WorkspaceScreen(
             popupOpen = popup != null || page != null,
             pageOpen = page != null,
             openPage = { page = it },
+            exit = exit,
         ) { popup = it }
+    // Before the popups, the pages and the overlay: the one opened last takes Back first.
+    val appName = stringResource(R.string.app_name)
+    BackHandler(enabled = popup == null && page == null) { popup = tastyMenu(context, appName, onBack = exit) }
     Surface(modifier = modifier.fillMaxSize(), color = TastyTokens.bgApp) {
         Box(
             Modifier
@@ -99,7 +114,8 @@ fun WorkspaceScreen(
             }
             when (val open = popup) {
                 is Popup.Menu -> {
-                    ListPopup(open.title, open.items, onDismiss = { popup = null })
+                    val dismiss = { popup = null }
+                    ListPopup(open.title, open.items, onDismiss = dismiss, onBack = open.onBack ?: dismiss)
                 }
 
                 is Popup.Input -> {
@@ -144,6 +160,14 @@ fun WorkspaceScreen(
     }
 }
 
+/**
+ * Leaves the app: its task ends with the activity, so the shells and the connections the screens
+ * hold end with their models.
+ */
+private fun exitApp(activity: Activity?) {
+    activity?.finishAndRemoveTask()
+}
+
 /** A page that covers the workspace, opened from the logo menu. */
 internal enum class Page {
     /** The Remote page and the pages it opens. */
@@ -160,6 +184,8 @@ internal sealed interface Popup {
     class Menu(
         val title: String,
         val items: List<PopupItem>,
+        /** What going back does; null closes the menu. */
+        val onBack: (() -> Unit)? = null,
     ) : Popup
 
     class Input(
@@ -182,6 +208,8 @@ internal class WorkspaceContext(
     /** While a page is open no terminal takes the focus or any input. */
     val pageOpen: Boolean,
     val openPage: (Page) -> Unit,
+    /** Leaves the app ([exitApp]). */
+    val exit: () -> Unit,
     val openPopup: (Popup) -> Unit,
 ) {
     val panes = snapshot.layout.nodes.associateBy { it.nodeId() }

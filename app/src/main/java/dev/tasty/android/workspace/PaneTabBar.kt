@@ -255,6 +255,7 @@ internal class MenuLabels(
     val remote: String,
     val settings: String,
     val about: String,
+    val exit: String,
 ) {
     companion object {
         @Composable
@@ -281,6 +282,7 @@ internal class MenuLabels(
                     remote = res.getString(R.string.menu_remote),
                     settings = res.getString(R.string.menu_settings),
                     about = res.getString(R.string.about),
+                    exit = res.getString(R.string.menu_exit),
                 )
             }
         }
@@ -322,11 +324,13 @@ private fun tabMenu(
 
 /**
  * The menu the logo opens: workspaces, then the focused pane's and surface's actions, then the
- * pages that cover the workspace: Remote, Settings and About.
+ * pages that cover the workspace: Remote, Settings and About, then Exit. [onBack] is what going back
+ * from the menu does; null closes it.
  */
-private fun tastyMenu(
+internal fun tastyMenu(
     context: WorkspaceContext,
     title: String,
+    onBack: (() -> Unit)? = null,
 ): Popup {
     val labels = context.labels
     val snapshot = context.snapshot
@@ -369,9 +373,10 @@ private fun tastyMenu(
     }
     val workspaceId = snapshot.activeWorkspace.toLong()
     items += PopupItem.Action(labels.closeWorkspace, rule = true) { model.closeWorkspace(workspaceId) }
-    // The last group holds the pages that cover the workspace: Remote, Settings, then About.
+    // The next group holds the pages that cover the workspace: Remote, Settings, then About.
     items += PopupItem.Action(labels.remote, rule = true) { context.openPage(Page.Remote) }
     items += PopupItem.Action(labels.settings) { context.openPage(Page.Settings) }
     items += PopupItem.Action(labels.about) { context.openPage(Page.About) }
-    return Popup.Menu(title, items)
+    items += PopupItem.Action(labels.exit, rule = true) { context.exit() }
+    return Popup.Menu(title, items, onBack)
 }

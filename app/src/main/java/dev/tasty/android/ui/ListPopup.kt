@@ -77,7 +77,8 @@ sealed interface PopupItem {
  *
  * The list is a whole number of rows tall and scrolling rests on row edges, so a row is never shown
  * in part. While rows are out of view a scroll lane stands at the right. Tapping the scrim or going
- * back closes the popup without a choice; choosing a row runs it and closes the popup.
+ * back closes the popup without a choice; choosing a row runs it and closes the popup. [onBack],
+ * when given, is what going back does instead.
  */
 @Composable
 fun ListPopup(
@@ -85,8 +86,9 @@ fun ListPopup(
     items: List<PopupItem>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = onDismiss,
 ) {
-    PopupFrame(title, onDismiss, modifier) { room ->
+    PopupFrame(title, onDismiss, modifier, onBack) { room ->
         val listRoom = room - T.androidPopupTitleHeight - T.borderWidth * 2
         val fitting = (listRoom / T.androidPopupRowHeight).toInt()
         val rows = fitting.coerceIn(1, items.size.coerceAtLeast(1))
@@ -97,16 +99,17 @@ fun ListPopup(
 /**
  * The frame every Android popup shares: a scrim over the area it is placed in, and in its middle a
  * panel with a title row. [content] goes under the title and gets the height the panel may take.
- * Tapping the scrim or going back calls [onDismiss].
+ * Tapping the scrim calls [onDismiss], and so does going back unless [onBack] is given.
  */
 @Composable
 internal fun PopupFrame(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = onDismiss,
     content: @Composable (room: Dp) -> Unit,
 ) {
-    BackHandler(onBack = onDismiss)
+    BackHandler(onBack = onBack)
     BoxWithConstraints(
         modifier
             .fillMaxSize()
