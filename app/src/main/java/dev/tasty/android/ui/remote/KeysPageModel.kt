@@ -196,8 +196,20 @@ class KeysPageModel(
     ) {
         val name = band.name ?: return
         when (action) {
-            FeedbackAction.TryAgain, FeedbackAction.RemoveFromHosts, FeedbackAction.FinishDelete -> delete(name)
-            else -> Unit
+            FeedbackAction.TryAgain, FeedbackAction.RemoveFromHosts, FeedbackAction.FinishDelete -> {
+                delete(name)
+            }
+
+            FeedbackAction.Reconnect,
+            FeedbackAction.CancelOther,
+            FeedbackAction.RequestPermission,
+            FeedbackAction.OpenSettings,
+            FeedbackAction.Cancel,
+            FeedbackAction.SetShell,
+            FeedbackAction.EditConfig,
+            FeedbackAction.GoToRemote,
+            FeedbackAction.Reload,
+            -> {}
         }
     }
 
@@ -322,7 +334,7 @@ class KeysPageModel(
                 KeysBand(notSaved(profileFileFeedback(failure)))
             } catch (failure: IOException) {
                 KeysBand(pickerFeedback(failure))
-            } catch (failure: SecurityException) {
+            } catch (_: SecurityException) {
                 KeysBand(pickerFeedback(null))
             }
 
@@ -395,7 +407,7 @@ class KeysPageModel(
         ): KeysBand? {
             val syncFailure =
                 (result.references as? ProfileSave.PublishedSyncFailed)?.failure?.let(::reasonText)
-                    ?: (result.key as? KeyVault.Removal.RemovedUnsynced)?.let { it.failure.message ?: "" }
+                    ?: (result.key as? KeyVault.Removal.RemovedUnsynced)?.let { it.failure.message.orEmpty() }
                     ?: (result.publicKey as? FileChange.PublishedUnsynced)?.reason
             if (syncFailure != null) {
                 val feedback =

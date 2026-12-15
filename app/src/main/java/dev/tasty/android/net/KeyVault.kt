@@ -132,7 +132,7 @@ class KeyVault internal constructor(
         if (iv == null || iv.size != IV_LEN) {
             throw KeyVaultException(
                 KeyVaultException.Kind.Keystore,
-                "the Keystore chose an IV of ${iv?.size} bytes, not $IV_LEN",
+                "the Keystore chose an IV of ${iv?.size ?: 0} bytes, not $IV_LEN",
             )
         }
         val ciphertext = keystoreCall { cipher.doFinal(secret) }

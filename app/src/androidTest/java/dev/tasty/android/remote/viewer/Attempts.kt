@@ -123,10 +123,10 @@ object Attempts {
         }
         bench.say("navigation", "page" to page.path, "refused" to bench.seen<DocEvent.NavigationRefused>())
         assertEquals(page.path, 0, lookout.connections - connections)
-        assertEquals(page.path, listOf<DocEvent.Request>(), otherNavigations(bench))
+        assertEquals(page.path, emptyList<DocEvent.Request>(), otherNavigations(bench))
         val documents = bench.requests(generation).count { it.route == DocRoute.Document }
         assertEquals(page.path, 1, documents)
-        assertEquals(page.path, listOf<String>(), otherPages(bench, shownUrls(bench)))
+        assertEquals(page.path, emptyList<String>(), otherPages(bench, shownUrls(bench)))
         assertTrue("${page.path} ${bench.links}", bench.links.size - links in handsOver)
         assertEquals(page.path, DocAddress.of(generation, page.path).host, Uri.parse(bench.shownUrl()).host)
         assertEquals(page.path, 1, bench.historySize())

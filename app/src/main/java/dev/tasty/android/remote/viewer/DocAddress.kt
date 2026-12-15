@@ -80,10 +80,10 @@ class DocAddress private constructor(
     val generation: Long,
     /** The document's SFTP path. */
     val documentPath: String,
-    private val run: String,
+    run: String,
     private val absolute: Boolean,
     private val folder: List<String>,
-    private val name: String,
+    name: String,
 ) {
     /** The host of this document's origin. */
     val host: String = "g$generation-$run$HOST_SUFFIX"

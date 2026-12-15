@@ -69,7 +69,9 @@ class ViewerSurface(
             object : DocListener {
                 override fun resource(resource: DocResource): DocReply = doc.resource(resource)
 
-                override fun linkTapped(url: String) {}
+                override fun linkTapped(url: String) {
+                    // A tapped link is not followed.
+                }
 
                 override fun observed(event: DocEvent) = doc.observed(event)
             }

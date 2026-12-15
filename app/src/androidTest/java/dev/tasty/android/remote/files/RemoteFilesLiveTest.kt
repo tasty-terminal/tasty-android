@@ -367,7 +367,7 @@ class RemoteFilesLiveTest {
         assertTrue(describe(read), read is SftpResult.Closed)
         assertEquals(Received.Failed(ViewerFailure.Closed(CloseReason.Owner)), received)
         val again = files()
-        assertEquals(22, ok(again.list(checkNotNull(root))).size)
+        assertEquals(22, ok(again.list(root)).size)
     }
 
     @Test

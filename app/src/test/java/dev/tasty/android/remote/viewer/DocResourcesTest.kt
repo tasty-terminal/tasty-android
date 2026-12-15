@@ -147,7 +147,7 @@ class DocResourcesTest {
         assertEquals(1, source.calls.count { it == "canonicalize $FOLDER" })
         assertTrue(source.calls.toString(), "openRead $FOLDER/shots/a.png" in source.calls)
         assertTrue(source.calls.toString(), "openRead $FOLDER/b.png" in source.calls)
-        assertEquals(listOf<BlockedKind>(), heard.kinds)
+        assertEquals(emptyList<BlockedKind>(), heard.kinds)
     }
 
     @Test
@@ -260,7 +260,7 @@ class DocResourcesTest {
         source.failures["$FOLDER/b.png"] = SftpFailure.SessionLost()
         assertEquals(DocPlaceholder.MIME, resources().answer(resource("$FOLDER/b.png")).mime())
         // The band names none of them.
-        assertEquals(listOf<BlockedKind>(), heard.kinds)
+        assertEquals(emptyList<BlockedKind>(), heard.kinds)
     }
 
     @Test
@@ -291,7 +291,7 @@ class DocResourcesTest {
         for (i in 65..70) assertSame("$i", DocReply.Failed, answers.answer(resource("$FOLDER/$i.png")))
         assertEquals(1, heard.emptied.get())
         assertEquals(64, source.calls.count { it.startsWith("openRead") })
-        assertEquals(listOf<BlockedKind>(), heard.kinds)
+        assertEquals(emptyList<BlockedKind>(), heard.kinds)
     }
 
     @Test
@@ -370,7 +370,7 @@ class DocResourcesTest {
         source.files["$FOLDER/a.png"] = byteArrayOf(1)
         val other = DocResource(1, "$FOLDER/OTHER.md", "$FOLDER/a.png", PNG)
         assertSame(DocReply.Failed, resources().answer(other))
-        assertEquals(listOf<String>(), source.calls)
+        assertEquals(emptyList<String>(), source.calls)
     }
 
     @Test

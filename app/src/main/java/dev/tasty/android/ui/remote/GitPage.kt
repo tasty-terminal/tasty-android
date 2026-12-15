@@ -187,9 +187,7 @@ fun GitPage(
             FeedbackAction.Reload,
             FeedbackAction.RemoveFromHosts,
             FeedbackAction.FinishDelete,
-            -> {
-                Unit
-            }
+            -> {}
         }
     }
     val scope = rememberCoroutineScope()
@@ -380,9 +378,7 @@ private fun ColumnScope.ReadyViews(
     ViewSwitch(views, state.selected, model::select, reasons = reasons)
     ConnectionBand(state)
     when (val content = state.content) {
-        null -> {
-            Unit
-        }
+        null -> {}
 
         is ViewContent.Running -> {
             RunningBlock(content.pending, onAction)
@@ -468,7 +464,7 @@ private fun StatusView(
 fun statusKeys(entries: List<StatusEntry>): List<String> {
     val seen = HashMap<String, Int>()
     return entries.map { entry ->
-        val key = "${entry.path}\u0000${entry.origPath}"
+        val key = "${entry.path}\u0000${entry.origPath.orEmpty()}"
         val count = (seen[key] ?: 0) + 1
         seen[key] = count
         if (count == 1) key else "$key\u0000$count"

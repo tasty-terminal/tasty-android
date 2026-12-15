@@ -43,9 +43,9 @@ class AppSignalHubTest {
 
         override fun currentNetwork(): AppEvent.NetworkChanged? =
             network.also {
-                afterQuery?.let {
+                afterQuery?.let { run ->
                     afterQuery = null
-                    it()
+                    run()
                 }
             }
 
@@ -211,7 +211,7 @@ class AppSignalHubTest {
                 startCalls++
                 if (failStarts > 0) {
                     failStarts--
-                    throw IllegalStateException("over the limit of network requests")
+                    error("over the limit of network requests")
                 }
                 onStart()
                 source.network?.handle
@@ -369,7 +369,7 @@ class AppSignalHubTest {
                     source.network?.handle
                 },
                 listOf(
-                    { event -> throw IllegalStateException("broker broke on $event") },
+                    { event -> error("broker broke on $event") },
                     { event -> log += "gate $event" },
                 ),
                 connections,
@@ -420,7 +420,7 @@ class AppSignalHubTest {
     fun theOwnersThatHadAHandleHearTheClose() {
         started()
         val heard = mutableListOf<SshNotice>()
-        connections.owners = setOf(SshOwner { throw IllegalStateException("a broken owner") }, SshOwner { heard += it })
+        connections.owners = setOf(SshOwner { error("a broken owner") }, SshOwner { heard += it })
         source.switchTo(foreground = false)
         scheduler.runReady()
         assertEquals(listOf<SshNotice>(SshNotice.Closed(CloseReason.Background)), heard)

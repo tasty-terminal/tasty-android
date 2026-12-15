@@ -390,7 +390,7 @@ class RemoteTastyOverviewSignalsTest {
 
     @Test
     fun aSourceThatThrowsIsTakenAsNothingToReopen() {
-        val repo = repository(source = { throw IllegalStateException("no profile") })
+        val repo = repository(source = { error("no profile") })
         repo.connect(FakeChannel())
         harness.settle()
 

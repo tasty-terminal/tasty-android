@@ -22,7 +22,7 @@ class SshProfilesSetAsideTest {
     /** The profile file as the store sees it, and what was done to it. */
     private class Disk {
         var failure: SshProfileException? = null
-        var stored = listOf<SshProfile>()
+        var stored = emptyList<SshProfile>()
         var moveFails = false
         var saveFailure: SshProfileException? = null
         val stamps = mutableListOf<String>()
@@ -31,7 +31,7 @@ class SshProfilesSetAsideTest {
         fun store(): SshProfiles =
             SshProfiles(
                 File("unused-profiles"),
-                loadFile = { failure?.let { throw it } ?: stored },
+                loadFile = { failure?.let { cause -> throw cause } ?: stored },
                 saveFile = { _, profiles ->
                     saveFailure?.let { throw it }
                     stored = profiles

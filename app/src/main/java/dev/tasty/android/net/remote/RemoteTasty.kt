@@ -74,12 +74,11 @@ sealed interface OpenProblem {
         /** The case of [failure]. */
         fun of(failure: OpenFailure): OpenProblem {
             if (failure !is OpenFailure.Ssh) return Other(failure)
+            val cause = failure.cause
             val handshake =
-                when (val cause = failure.cause) {
-                    is SshCause.PeerUnverified -> cause.failure
-                    is SshCause.PeerRejected -> cause.failure
-                    else -> return Ssh(cause)
-                }
+                (cause as? SshCause.PeerUnverified)?.failure
+                    ?: (cause as? SshCause.PeerRejected)?.failure
+                    ?: return Ssh(cause)
             return when {
                 handshake is HandshakeFailure.PeerTooOld -> {
                     TooOld(handshake.evidence)
@@ -479,9 +478,7 @@ class RemoteTasty(
 
                 // Nothing was asked for, the network is missing already, or the open under way
                 // ends on its own (the connections stop it when the grace ends).
-                Phase.Idle, Phase.Opening, Phase.NoNetwork -> {
-                    Unit
-                }
+                Phase.Idle, Phase.Opening, Phase.NoNetwork -> {}
             }
         }
     }

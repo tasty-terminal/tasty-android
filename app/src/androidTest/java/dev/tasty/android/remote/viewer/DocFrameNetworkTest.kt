@@ -170,8 +170,8 @@ class DocFrameNetworkTest {
                 assertEquals(listOf(lookout.url("/link-target")), bench.links.toList())
                 assertEquals(0, lookout.connections - connections)
                 assertNotHeard(lookout, heard, listOf("/ping", "/link-target"))
-                assertEquals(listOf<DocEvent.Request>(), Attempts.otherNavigations(bench))
-                assertEquals(listOf<String>(), Attempts.otherPages(bench, setOf(url)))
+                assertEquals(emptyList<DocEvent.Request>(), Attempts.otherNavigations(bench))
+                assertEquals(emptyList<String>(), Attempts.otherPages(bench, setOf(url)))
                 assertEquals(url, bench.shownUrl())
                 val refused = bench.seen<DocEvent.NavigationRefused>()
                 assertTrue(

@@ -56,7 +56,7 @@ class ExplorerContentDeviceTest {
         val file = ViewerFile("/home/dev/photo.png", "photo.png", 2048u)
         val state = ImageViewerState(ImageBody.Shown(ShownImage(bitmap, 640, 400)))
         rule.setContent {
-            TastyTheme(darkTheme = true) { ImageViewerContent(file, state, place, false, {}) }
+            TastyTheme(darkTheme = true) { ImageViewerContent(file, state, place, false) {} }
         }
         // Two fingers apart in steps, each drawn before the next, as a hand moves them.
         val root = rule.onRoot()

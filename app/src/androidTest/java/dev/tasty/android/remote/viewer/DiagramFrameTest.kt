@@ -33,8 +33,8 @@ class DiagramFrameTest {
         val latch = CountDownLatch(1)
         val result = AtomicReference<List<Diagram>>()
         bench.onMain {
-            frame.draw(sources) {
-                result.set(it)
+            frame.draw(sources) { drawn ->
+                result.set(drawn)
                 latch.countDown()
             }
         }
@@ -103,7 +103,7 @@ class DiagramFrameTest {
     fun aNewCallEndsTheDrawingsUnderWay() =
         withFrame { bench, frame ->
             val first = AtomicReference<List<Diagram>>()
-            bench.onMain { frame.draw(listOf(FLOWCHART)) { first.set(it) } }
+            bench.onMain { frame.draw(listOf(FLOWCHART)) { drawn -> first.set(drawn) } }
             val second = draw(bench, frame, listOf(FLOWCHART, SEQUENCE))
             assertEquals(listOf(Diagram.NotDrawn), first.get())
             assertEquals(2, second.size)
@@ -134,7 +134,7 @@ class DiagramFrameTest {
     @Test
     fun nothingIsDrawnForNoSourceOrAfterTheFrameClosed() =
         withFrame { bench, frame ->
-            assertEquals(listOf<Diagram>(), draw(bench, frame, listOf()))
+            assertEquals(emptyList<Diagram>(), draw(bench, frame, emptyList()))
             bench.onMain { frame.close() }
             assertEquals(listOf(Diagram.NotDrawn), draw(bench, frame, listOf(FLOWCHART)))
         }

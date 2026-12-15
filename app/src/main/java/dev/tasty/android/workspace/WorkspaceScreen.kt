@@ -165,9 +165,7 @@ fun WorkspaceScreen(
                     )
                 }
 
-                null -> {
-                    Unit
-                }
+                null -> {}
             }
             when (page) {
                 Page.Remote -> {
@@ -197,9 +195,7 @@ fun WorkspaceScreen(
                     LicensesScreen(onClose = { page = Page.About })
                 }
 
-                null -> {
-                    Unit
-                }
+                null -> {}
             }
             git?.let { (profileId, path) ->
                 key(profileId, path) {
@@ -313,9 +309,7 @@ private fun PaneTree(
             PaneView(node, context, modifier)
         }
 
-        null -> {
-            Unit
-        }
+        null -> {}
     }
 }
 
@@ -381,9 +375,7 @@ private fun SurfaceTree(
             SurfaceView(node.id.toLong(), node.kind, scope, modifier)
         }
 
-        null -> {
-            Unit
-        }
+        null -> {}
     }
 }
 

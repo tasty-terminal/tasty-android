@@ -20,18 +20,21 @@ The Gradle wrapper downloads Gradle itself. On Windows, use `gradlew.bat` (or `.
 | Check formatting | `./gradlew spotlessCheck` |
 | Fix formatting | `./gradlew spotlessApply` |
 | Android Lint | `./gradlew lint` |
+| Likely bugs in the Kotlin code (detekt) | `./gradlew detektMain detektTest` |
 | Unit tests | `./gradlew test` |
 | Debug APK | `./gradlew assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`) |
 | Rust format, Clippy, tests | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (run in `rust/`) |
 
 Two workflows run the checks:
 
-- `.github/workflows/ci.yml`, the checks of every commit: the Rust checks, then the same four Gradle checks in this order, on every push to `develop`, `release` and `main` and on every pull request into one of them.
+- `.github/workflows/ci.yml`, the checks of every commit: the Rust checks, then the same five Gradle checks in this order, on every push to `develop`, `release` and `main` and on every pull request into one of them.
 - `.github/workflows/release.yml`, the checks of a release: the tag against `main` and `versionName`, the versionCode against the last release tag on `main`, the license notice against the dependencies, security advisories, the release APK build and Lint, and the notice inside that APK. It also signs the release APK with the key in the repository secrets, and on a tag push it publishes the signed APK and the notice in a GitHub Release of the tag. It runs when a `v*` tag is pushed and when run by hand. See [the release steps](docs/dev-guide/release.md).
 
 Formatting uses ktlint through Spotless and covers `*.kt` and `*.kts`. Rules live in `.editorconfig`. ktlint keeps `.editorconfig` cached in the Gradle daemon, so run `./gradlew --stop` after changing it.
 
 Android Lint treats warnings as errors. Checks that only report newer upstream versions are disabled.
+
+Kotlin compiler warnings are errors too. detekt looks for likely bugs in the app and in both kinds of tests; `detekt.yml` holds its rules and says why a rule is off. Run the two tasks above, not the plain `detekt` task: that one reads no types, so it skips most of the rules that find bugs. If a run says "compiler errors found during analysis", its findings are not reliable.
 
 ## Rust core
 

@@ -22,7 +22,7 @@ class SshKeysUtf8Test {
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(input))
             true
-        } catch (e: CharacterCodingException) {
+        } catch (_: CharacterCodingException) {
             false
         }
 

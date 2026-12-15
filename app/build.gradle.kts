@@ -1,3 +1,4 @@
+import dev.detekt.gradle.Detekt
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -12,11 +13,13 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.detekt)
 }
 
 android {
@@ -72,6 +75,34 @@ android {
 
 kotlin {
     jvmToolchain(21)
+    compilerOptions {
+        allWarningsAsErrors = true
+    }
+}
+
+// Finds likely bugs in the Kotlin code, with the types of the compiled classes: detektMain for the
+// app and detektTest for both kinds of tests. The release build has the same sources as debug.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.layout.projectDirectory.file("detekt.yml"))
+    ignoredBuildTypes = listOf("release")
+}
+
+// The generated UniFFI bindings are not this repo's code, so they are not checked. Their types are
+// read from the compiled classes, which the plugin leaves out of the class path here: without them
+// detekt reports bugs that are not there and misses others.
+tasks.withType<Detekt>().configureEach {
+    val sources = name.removePrefix("detekt")
+    if (sources.isNotEmpty()) {
+        val kotlinCompile = tasks.named<KotlinJvmCompile>("compile${sources}Kotlin")
+        val javaCompile = tasks.named<JavaCompile>("compile${sources}JavaWithJavac")
+        libraries.setFrom(
+            kotlinCompile.flatMap { it.destinationDirectory },
+            javaCompile.flatMap { it.destinationDirectory },
+            kotlinCompile.map { it.libraries },
+        )
+    }
+    exclude { it.file.invariantSeparatorsPath.contains("/build/generated/") }
 }
 
 // Rust core (rust/tasty-mobile-core): cargo-ndk builds the shared library for each ABI and

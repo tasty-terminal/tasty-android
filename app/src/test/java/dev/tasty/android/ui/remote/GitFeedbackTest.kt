@@ -112,7 +112,7 @@ class GitFeedbackTest {
         val shown = gitFeedback(GitFault.Exit(1), late)!!
         assertEquals(R.string.git_exit_title, shown.title!!.id)
         assertEquals(R.string.git_then_stopped, shown.body!!.id)
-        assertEquals(listOf<Any>(words(R.string.file_timeout, 30L)), shown.body!!.args)
+        assertEquals(listOf<Any>(words(R.string.file_timeout, 30L)), shown.body.args)
         assertNull(gitFeedback(GitFault.Exit(1), place)!!.body)
     }
 

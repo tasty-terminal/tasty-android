@@ -40,7 +40,7 @@ class LocalNetworkGateTest {
         @Volatile var throwing = false
 
         override fun request(generation: Long) {
-            if (throwing) throw IllegalStateException("no activity result launcher")
+            if (throwing) error("no activity result launcher")
             asked.put(generation)
         }
 
@@ -387,7 +387,7 @@ class LocalNetworkGateTest {
         requester.throwing = true
         assertFalse(check().answer())
         // A main thread that refuses the request ends it with no too.
-        val refusing = LocalNetworkGate(permission, { throw IllegalStateException("no main thread") }, clock)
+        val refusing = LocalNetworkGate(permission, { error("no main thread") }, clock)
         refusing.attach(requester)
         refusing.follow(AppEvent.Foreground(1))
         refusing.beginTurn()
@@ -493,7 +493,7 @@ class LocalNetworkGateTest {
     fun aRequesterThatThrowsAfterAYesEndsItsRequestWithNo() {
         gate.attach { generation ->
             gate.onRequestResult(generation, true)
-            throw IllegalStateException("for the test")
+            error("for the test")
         }
         foreground()
         assertFalse(check().answer())

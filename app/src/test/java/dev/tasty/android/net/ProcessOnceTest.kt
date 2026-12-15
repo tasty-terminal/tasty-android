@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -47,8 +48,13 @@ class ProcessOnceTest {
     fun aFailedMakeIsNotKept() =
         runBlocking {
             val once = ProcessOnce<String>(Dispatchers.IO)
-            val failed = runCatching { once.get { throw IllegalStateException("for the test") } }
-            assertTrue(failed.exceptionOrNull() is IllegalStateException)
+            val failed =
+                try {
+                    once.get { throw IOException("for the test") }
+                } catch (e: IOException) {
+                    e.message
+                }
+            assertEquals("for the test", failed)
             assertEquals("made", once.get { "made" })
         }
 }

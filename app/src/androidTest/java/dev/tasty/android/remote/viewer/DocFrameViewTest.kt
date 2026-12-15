@@ -101,7 +101,7 @@ class DocFrameViewTest {
             val documents = bench.requests(generation).count { it.route == DocRoute.Document }
             assertEquals(1, documents)
             assertEquals(started, bench.seen<DocEvent.PageStarted>().size)
-            assertEquals(listOf<DocEvent.Request>(), Attempts.otherNavigations(bench))
+            assertEquals(emptyList<DocEvent.Request>(), Attempts.otherNavigations(bench))
         }
 
     private companion object {

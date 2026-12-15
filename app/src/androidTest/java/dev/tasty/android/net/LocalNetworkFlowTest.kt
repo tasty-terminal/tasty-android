@@ -110,7 +110,7 @@ class LocalNetworkFlowTest {
             gate.beginTurn()
             try {
                 // The button of a failure screen opens the window, with no generation.
-                withActivity { it.localNetwork.request() }
+                withActivity { main -> main.localNetwork.request() }
                 assertTrue("the window is up", waitFor { windowUp() })
                 val asked = checks.submit<Boolean> { gate.allow("lan.example", "192.168.0.2") }
                 assertTrue(waitFor { gate.openGeneration != null })
@@ -123,7 +123,7 @@ class LocalNetworkFlowTest {
                 Thread.sleep(SETTLE_MS)
                 assertFalse("no window is left", windowUp())
                 assertFalse(permission.granted())
-                assertEquals(FeedbackAction.RequestPermission, withActivity { it.localNetwork.action() })
+                assertEquals(FeedbackAction.RequestPermission, withActivity { main -> main.localNetwork.action() })
             } finally {
                 gate.endTurn()
                 checks.shutdownNow()
@@ -147,14 +147,14 @@ class LocalNetworkFlowTest {
                 assertTrue(waitFor { gate.openGeneration != null })
                 val firstGeneration = checkNotNull(gate.openGeneration)
                 assertTrue("the window is up", waitFor { windowUp() })
-                withActivity { it.recreate() }
+                withActivity { main -> main.recreate() }
                 assertTrue("handed on", waitFor { gate.attachedRequester != null })
                 assertEquals(firstGeneration, gate.openGeneration)
                 assertTrue("the window is still up", waitFor { windowUp() })
                 press(DENY)
                 assertFalse(first.get(10, TimeUnit.SECONDS))
                 assertNull(gate.openGeneration)
-                val afterOne = withActivity { it.localNetwork.action() }
+                val afterOne = withActivity { main -> main.localNetwork.action() }
                 Log.i(TAG, "after one refusal: action=$afterOne")
                 assertEquals(FeedbackAction.RequestPermission, afterOne)
 
@@ -176,14 +176,14 @@ class LocalNetworkFlowTest {
                 assertFalse(third.get(10, TimeUnit.SECONDS))
                 Thread.sleep(SETTLE_MS)
                 assertFalse("no window is left", windowUp())
-                val afterTwo = withActivity { it.localNetwork.action() }
+                val afterTwo = withActivity { main -> main.localNetwork.action() }
                 Log.i(TAG, "after two refusals: action=$afterTwo")
                 assertEquals(FeedbackAction.OpenSettings, afterTwo)
 
                 // Given in the settings: the button tries again, and a check asks nothing.
                 val ui = instrumentation.uiAutomation
                 ui.grantRuntimePermission(context.packageName, AndroidLocalNetworkPermission.NAME)
-                assertEquals(FeedbackAction.TryAgain, withActivity { it.localNetwork.action() })
+                assertEquals(FeedbackAction.TryAgain, withActivity { main -> main.localNetwork.action() })
                 assertTrue(ask().get(10, TimeUnit.SECONDS))
             } finally {
                 gate.endTurn()

@@ -411,9 +411,7 @@ class DocViewerModel(
                 fault(DocFault.NoNetwork(back = false))
             }
 
-            StopReason.OwnerGone -> {
-                Unit
-            }
+            StopReason.OwnerGone -> {}
         }
     }
 
@@ -492,9 +490,7 @@ class DocViewerModel(
                 }
             }
 
-            ReopenReason.NetworkSettled -> {
-                Unit
-            }
+            ReopenReason.NetworkSettled -> {}
         }
     }
 

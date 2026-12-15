@@ -276,7 +276,7 @@ class DocAddressTest {
     @Test
     fun decodingKeepsTheNamesAsTheyAre() {
         assertEquals(listOf("a b", "한", "c~d"), DocAddress.decodePath("/a%20b/%ED%95%9C/c~d"))
-        assertEquals(listOf<String>(), DocAddress.decodePath("/"))
+        assertEquals(emptyList<String>(), DocAddress.decodePath("/"))
         assertNull(DocAddress.decodePath("a/b"))
         assertNull(DocAddress.decodePath("/a\\b"))
     }

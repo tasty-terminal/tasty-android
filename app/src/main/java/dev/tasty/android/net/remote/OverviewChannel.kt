@@ -145,7 +145,7 @@ class NetRequestChannel(
         if (finished.get()) return false
         return try {
             channel.hasCap(name)
-        } catch (e: IllegalStateException) {
+        } catch (_: IllegalStateException) {
             false
         }
     }
@@ -161,7 +161,7 @@ class NetRequestChannel(
             CallResult.Ok(channel.call(method, paramsJson, timeout))
         } catch (e: RequestFailure) {
             CallResult.Failed(e.toChannelFailure())
-        } catch (e: IllegalStateException) {
+        } catch (_: IllegalStateException) {
             // The handle was freed between the check above and the native call.
             CallResult.Failed(ChannelFailure.AlreadyClosed)
         }

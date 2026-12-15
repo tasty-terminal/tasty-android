@@ -279,7 +279,7 @@ class RemoteGitLiveTest {
         assertEquals(GitVersion(2, 14, 6), old.finding.version)
         assertTrue(checkNotNull(current.finding.version).supported)
         // A command's own reading gives the same value as its probe's.
-        val commands = GitCommands(ShellKind.Posix, PathScheme.Posix, checkNotNull(current.finding.version))
+        val commands = GitCommands(ShellKind.Posix, PathScheme.Posix, current.finding.version)
         val text = (commands.status(path("repo")) as CommandBuild.Ok).command.text
         val generation = current.connection.configGeneration
         val read = gitBackend.inspect(owner, id(Port.Current), text, InspectUse.Command, generation)

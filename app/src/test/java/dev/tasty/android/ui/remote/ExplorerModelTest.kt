@@ -453,10 +453,12 @@ class ExplorerModelTest {
         assertTrue(state.body is ExplorerBody.Listing)
     }
 
+    private fun linkName(number: Int) = "link-${number.toString().padStart(2, '0')}"
+
     @Test
     fun linksAreEachReadInTheirOwnRowAndShownInBatches() {
         val links =
-            (0 until 70).map { entry("link-%02d".format(it), SftpFileKindRecord.SYMLINK, linkTarget = "src") } +
+            (0 until 70).map { entry(linkName(it), SftpFileKindRecord.SYMLINK, linkTarget = "src") } +
                 List(2) { entry("same\uFFFD", SftpFileKindRecord.SYMLINK, linkTarget = "src") }
         source.folders["/home/dev"] = links
         for (link in links) source.metadata["/home/dev/${link.name}"] = meta(SftpFileKindRecord.DIR)
@@ -464,7 +466,7 @@ class ExplorerModelTest {
         waitFor { (state.body as ExplorerBody.Listing).entries.all { it.link != null } }
         val rows = (state.body as ExplorerBody.Listing).entries
         assertEquals(72, rows.size)
-        assertEquals(List(70) { "link-%02d".format(it) } + List(2) { "same\uFFFD" }, rows.map { it.entry.name })
+        assertEquals(List(70) { linkName(it) } + List(2) { "same\uFFFD" }, rows.map { it.entry.name })
         assertTrue(rows.all { it.link is LinkTarget.Folder })
         assertEquals(72, source.calls.count { it.startsWith("stat ") })
     }

@@ -35,7 +35,7 @@ internal class FakeSystem(
     override fun read(): String = tags
 
     override fun write(tags: String) {
-        if (failing) throw IllegalStateException("the system refused")
+        if (failing) error("the system refused")
         written += tags
         this.tags = take(tags)
     }

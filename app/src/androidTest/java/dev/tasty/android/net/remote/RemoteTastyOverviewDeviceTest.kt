@@ -70,7 +70,7 @@ class RemoteTastyOverviewDeviceTest {
         }
 
         private fun checkAlive() {
-            if (uniffiIsDestroyed) throw IllegalStateException("RequestChannel object has already been destroyed")
+            if (uniffiIsDestroyed) error("RequestChannel object has already been destroyed")
         }
 
         override fun finish() {

@@ -1,0 +1,107 @@
+# detekt looks for likely bugs here, on top of its default configuration. Formatting is ktlint's
+# work (.editorconfig), and what the Kotlin compiler warns about already fails the build.
+# A rule that is turned off says why.
+
+# Fakes do nothing on purpose.
+empty-blocks:
+  EmptyFunctionBlock:
+    excludes: ['**/test/**', '**/androidTest/**']
+
+# Sizes and counts say little about a bug, and the limits do not fit Compose functions.
+complexity:
+  active: false
+
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  # The main code names its dispatchers where it uses them.
+  InjectDispatcher:
+    active: false
+  SuspendFunInFinallySection:
+    active: true
+  SuspendFunSwallowedCancellation:
+    active: true
+  SuspendFunWithCoroutineScopeReceiver:
+    active: true
+
+exceptions:
+  NotImplementedDeclaration:
+    active: true
+  # A broad catch here turns any failure into one the screen shows, or frees a handle and throws on.
+  # A catch that loses the cause is still found (SwallowedException), unless it is named `_`.
+  TooGenericExceptionCaught:
+    active: false
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  # A file is named after its subject, which is not always its only class.
+  MatchingDeclarationName:
+    active: false
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+
+performance:
+  # The copied arrays are the few arguments of one call.
+  SpreadOperator:
+    active: false
+  UnnecessaryInitOnArray:
+    active: true
+  UnnecessaryPartOfBinaryExpression:
+    active: true
+  UnnecessaryTypeCasting:
+    active: true
+
+# In the tests a cast or an `else` that fails is the assertion, a message may say "null", and the
+# memory tests ask for a collection.
+#
+# CastToNullableType stays off: `as?` would turn a wrong type into "nothing there", and for a
+# Keystore key that means making a new key over the old one.
+potential-bugs:
+  CastNullableToNonNullableType:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  ElseCaseInsteadOfExhaustiveWhen:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  EqualsWithHashCodeUseSameFields:
+    active: true
+  ExitOutsideMain:
+    active: true
+  ExplicitGarbageCollectionCall:
+    excludes: ['**/test/**', '**/androidTest/**']
+  IgnoredReturnValue:
+    ignoreFunctionCall: ['kotlin.collections.ArrayDeque.removeFirst']
+  NullCheckOnMutableProperty:
+    active: true
+  NullableToStringCall:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  UnconditionalJumpStatementInLoop:
+    active: true
+  UnnecessaryNotNullCheck:
+    active: true
+
+standard-library:
+  DontDowncastCollectionTypes:
+    active: true
+  UnnecessaryAny:
+    active: true
+  UnnecessaryReversed:
+    active: true
+
+# Matters of taste, not bugs: the code returns early, and keeps a size or a color where it is used.
+style:
+  LoopWithTooManyJumpStatements:
+    active: false
+  MagicNumber:
+    active: false
+  # ktlint checks the line length.
+  MaxLineLength:
+    active: false
+  ReturnCount:
+    active: false
+  StringShouldBeRawString:
+    active: false
+  ThrowsCount:
+    active: false

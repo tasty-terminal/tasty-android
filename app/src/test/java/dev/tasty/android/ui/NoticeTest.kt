@@ -50,7 +50,7 @@ class NoticeTest {
 
     /** Unit tests run in the app module folder; the notice and LICENSE are at the repo root. */
     private fun repoFile(name: String): File {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
         while (dir != null) {
             val file = dir.resolve(name)
             if (file.isFile && dir.resolve("settings.gradle.kts").isFile) return file

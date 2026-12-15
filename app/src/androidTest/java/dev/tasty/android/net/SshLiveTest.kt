@@ -179,7 +179,10 @@ class SshLiveTest {
                 connections.openHandles.forEach { it.close() }
             }
         val events = NetEvents(entry.net)
-        private val pump = closer.add(events.start()) { runBlocking { it.cancelAndJoin() } }
+
+        init {
+            closer.add(events.start()) { runBlocking { it.cancelAndJoin() } }
+        }
 
         // Ended after the signals and the hub's collector: the work posted runs, the timers are dropped.
         val executor =
@@ -392,7 +395,7 @@ class SshLiveTest {
                 // Compared without printing the result: a regression would return the server's home.
                 val after = handle.canonicalize(".")
                 assertTrue("after the background: ${kind(after)}", after == SftpResult.Closed(CloseReason.Background))
-                assertTrue(rig.connections.openHandles.none { it.owner === owner })
+                assertTrue(rig.connections.openHandles.none { open -> open.owner === owner })
                 // Opening in the background is refused.
                 assertEquals(
                     StopReason.Background,
@@ -481,9 +484,9 @@ class SshLiveTest {
                     assertTrue(describe(result), result is OpenResult.Opened)
                     (result as OpenResult.Opened).value.close()
                     assertEquals(listOf("HostKey", "Passphrase"), shown.distinct())
-                    assertTrue(calls.any { it.contains(Key.Answered to Value.of(false)) })
-                    assertTrue(calls.any { it.contains(Key.Kind to Value.of(Asked.HostKey)) })
-                    assertTrue(calls.any { it.contains(Key.Kind to Value.of(Asked.Passphrase)) })
+                    assertTrue(calls.any { call -> call.contains(Key.Answered to Value.of(false)) })
+                    assertTrue(calls.any { call -> call.contains(Key.Kind to Value.of(Asked.HostKey)) })
+                    assertTrue(calls.any { call -> call.contains(Key.Kind to Value.of(Asked.Passphrase)) })
                     // The host the screen accepted is now known.
                     assertTrue(
                         rig.entry.sshFolder.knownHostsFile
@@ -710,7 +713,7 @@ class SshLiveTest {
                     Key.Sftp to Value.of(session.handles.sftp),
                 )
                 handle.close()
-                assertTrue(rig.connections.openHandles.none { it.owner === owner })
+                assertTrue(rig.connections.openHandles.none { open -> open.owner === owner })
                 // The second open of the same profile reuses the registration.
                 val second = openWhenForeground(rig, owner)
                 second.value.close()
@@ -728,7 +731,9 @@ class SshLiveTest {
                         }
                     }
                 val after =
-                    sessions.value.map { Value.row(Value.of(it.id), Value.of(it.state), Value.kindOf(it.cause?.kind)) }
+                    sessions.value.map { closing ->
+                        Value.row(Value.of(closing.id), Value.of(closing.state), Value.kindOf(closing.cause?.kind))
+                    }
                 say(Label.SessionsAfterTheClose, Key.Closed to Value.of(closed), Key.Sessions to Value.list(after))
                 assertTrue(closed)
             }
@@ -867,7 +872,7 @@ class SshLiveTest {
             runCatching {
                 rig(afterEntry = {
                     made = it
-                    throw IllegalStateException("the rig fails here for the test")
+                    error("the rig fails here for the test")
                 }) { }
             }.exceptionOrNull()
         assertEquals("the rig fails here for the test", thrown?.message)
@@ -890,7 +895,7 @@ class SshLiveTest {
                     val result = rig.connections.openSftp(SshOwner { }, rig.profile.id).await()
                     opened = (result as? OpenResult.Opened)?.value
                     checkNotNull(opened) { "open ended with ${describe(result)}" }
-                    throw IllegalStateException("the test fails here with its handle open")
+                    error("the test fails here with its handle open")
                 }
             }.exceptionOrNull()
         // The test's own failure came out, not a check of the rig: the handle was closed for it.

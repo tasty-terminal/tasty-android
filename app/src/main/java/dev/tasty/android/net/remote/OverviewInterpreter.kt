@@ -24,7 +24,7 @@ object NativeOverviewInterpreter : OverviewInterpreter {
     override fun parseOverview(json: String): RemoteWorkspaceOverview? =
         try {
             parseWorkspaceOverview(json)
-        } catch (e: OverviewException) {
+        } catch (_: OverviewException) {
             null
         }
 

@@ -212,7 +212,7 @@ class SshTargets internal constructor(
                     } else {
                         made
                     }
-                } ?: return reused!!
+                } ?: return checkNotNull(reused)
             // The keys are made from the stamp's own copy of the names: the caller's list can
             // change meanwhile.
             val id = current.id
@@ -414,8 +414,10 @@ class SshTargets internal constructor(
                     }
                     make(String(bytes, Charsets.UTF_8))
                 }
+            } catch (e: MemoryKeyFailure.PassphraseRequired) {
+                // Not a failure yet: the caller asks for the passphrase.
+                throw e
             } catch (e: MemoryKeyFailure) {
-                if (e is MemoryKeyFailure.PassphraseRequired) throw e
                 val kind =
                     when (e) {
                         is MemoryKeyFailure.PassphraseRequired -> Kind.PassphraseRequired

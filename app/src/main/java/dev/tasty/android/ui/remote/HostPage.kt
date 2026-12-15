@@ -180,11 +180,30 @@ private fun HostContent(
         }
     val onCheckAction: (FeedbackAction) -> Unit = { action ->
         when (action) {
-            FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.check.check()
-            FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
-            FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
-            FeedbackAction.CancelOther -> (check.row as? CheckRow.Queued)?.ahead?.let(model.check::cancelAhead)
-            else -> Unit
+            FeedbackAction.TryAgain, FeedbackAction.Reconnect -> {
+                model.check.check()
+            }
+
+            FeedbackAction.RequestPermission -> {
+                activity?.localNetwork?.request()
+            }
+
+            FeedbackAction.OpenSettings -> {
+                activity?.localNetwork?.openSettings()
+            }
+
+            FeedbackAction.CancelOther -> {
+                (check.row as? CheckRow.Queued)?.ahead?.let(model.check::cancelAhead)
+            }
+
+            FeedbackAction.Cancel,
+            FeedbackAction.SetShell,
+            FeedbackAction.EditConfig,
+            FeedbackAction.GoToRemote,
+            FeedbackAction.Reload,
+            FeedbackAction.RemoveFromHosts,
+            FeedbackAction.FinishDelete,
+            -> {}
         }
     }
     Box(Modifier.fillMaxSize()) {

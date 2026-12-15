@@ -23,7 +23,7 @@ class LiveTextTest {
     fun aFailureOrAResultCarriesNoTextTheServerSent() {
         val failure = SftpFailure.EndedBeforeSftp(null, mark)
         // The failure itself carries it.
-        assertTrue(failure.message.orEmpty().contains(mark))
+        assertTrue(failure.message.contains(mark))
         assertFalse(LiveText.describe(OpenResult.Failed(OpenFailure.Sftp(failure))).contains(mark))
         assertFalse(LiveText.kind(SftpResult.Failed(failure)).contains(mark))
         assertFalse(LiveText.kind(SftpResult.Ok(mark)).contains(mark))

@@ -193,9 +193,20 @@ class AppSignals internal constructor(
     private val observer =
         LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> switchTo(foreground = true)
-                Lifecycle.Event.ON_STOP -> switchTo(foreground = false)
-                else -> Unit
+                Lifecycle.Event.ON_START -> {
+                    switchTo(foreground = true)
+                }
+
+                Lifecycle.Event.ON_STOP -> {
+                    switchTo(foreground = false)
+                }
+
+                Lifecycle.Event.ON_CREATE,
+                Lifecycle.Event.ON_RESUME,
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_DESTROY,
+                Lifecycle.Event.ON_ANY,
+                -> {}
             }
         }
 

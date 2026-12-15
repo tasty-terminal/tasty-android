@@ -160,8 +160,8 @@ class DocBench : AutoCloseable {
         val latch = CountDownLatch(1)
         val result = AtomicReference<String>()
         onMain {
-            view.evaluateJavascript(script) {
-                result.set(it)
+            view.evaluateJavascript(script) { json ->
+                result.set(json)
                 latch.countDown()
             }
         }

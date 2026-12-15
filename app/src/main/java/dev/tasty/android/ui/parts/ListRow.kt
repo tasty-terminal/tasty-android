@@ -227,7 +227,7 @@ fun ListRow(
                 },
             ) { measurables, constraints ->
                 val gap = T.spaceMd.roundToPx()
-                val bySlot = measurables.associateBy { it.layoutId as RowSlot }
+                val bySlot = measurables.associateBy { checkNotNull(it.layoutId) as RowSlot }
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
                 // The fixed slots first, each whole: a button keeps its unit even when nothing else fits.
                 val fixed =
@@ -236,10 +236,10 @@ fun ListRow(
                         .toMap()
                 val gaps = gap * (bySlot.size - 1).coerceAtLeast(0)
                 val left = (constraints.maxWidth - gaps - fixed.values.sumOf { it.width }).coerceAtLeast(0)
-                val button = fixed[RowSlot.Button]
+                val buttonPlaced = fixed[RowSlot.Button]
                 val endMost =
-                    if (button != null) {
-                        (valueMost.roundToPx() - button.width - gap).coerceIn(0, left)
+                    if (buttonPlaced != null) {
+                        (valueMost.roundToPx() - buttonPlaced.width - gap).coerceIn(0, left)
                     } else {
                         left
                     }
@@ -251,7 +251,7 @@ fun ListRow(
                         when (slot) {
                             RowSlot.Text -> text
                             RowSlot.End -> endPlaced
-                            else -> fixed[slot]
+                            RowSlot.Lead, RowSlot.Icon, RowSlot.Chevron, RowSlot.Button -> fixed[slot]
                         }
                     }
                 layout(constraints.maxWidth, constraints.maxHeight) {

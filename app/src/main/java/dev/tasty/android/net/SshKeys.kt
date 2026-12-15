@@ -257,9 +257,9 @@ class SshKeys internal constructor(
                         val written =
                             try {
                                 folder.readPublicKey(name)
-                            } catch (e: SshFileException.InvalidContent) {
+                            } catch (_: SshFileException.InvalidContent) {
                                 null
-                            } catch (e: SshFileException.TooLarge) {
+                            } catch (_: SshFileException.TooLarge) {
                                 null
                             }
                         if (written != line) folder.writePublicKey(name, line)

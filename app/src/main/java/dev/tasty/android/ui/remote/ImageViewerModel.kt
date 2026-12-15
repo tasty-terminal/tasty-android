@@ -238,9 +238,7 @@ class ImageViewerModel(
                 if (received.failure !is ViewerFailure.Closed) fault(ImageFault.File(received.failure))
             }
 
-            Received.Cancelled -> {
-                Unit
-            }
+            Received.Cancelled -> {}
         }
     }
 
@@ -319,9 +317,7 @@ class ImageViewerModel(
                 fault(ImageFault.NoNetwork(back = false))
             }
 
-            StopReason.OwnerGone -> {
-                Unit
-            }
+            StopReason.OwnerGone -> {}
         }
     }
 
@@ -395,9 +391,7 @@ class ImageViewerModel(
                 }
             }
 
-            ReopenReason.NetworkSettled -> {
-                Unit
-            }
+            ReopenReason.NetworkSettled -> {}
         }
     }
 

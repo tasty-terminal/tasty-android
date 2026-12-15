@@ -108,7 +108,7 @@ class DocViewerModelTest {
             rendering(bytes)
         }
     private val ends = AtomicInteger()
-    private var model = viewer()
+    private val model = viewer()
 
     private fun viewer(file: ViewerFile = ViewerFile(PATH, "README.md", text.size.toULong())) =
         DocViewerModel(file, FileFormat.Markdown, line, renderer, WORDS, onEnd = { ends.incrementAndGet() })

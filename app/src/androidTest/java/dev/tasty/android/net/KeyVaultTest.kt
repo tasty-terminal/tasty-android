@@ -221,7 +221,7 @@ class KeyVaultTest {
         assertThrows(IllegalStateException::class.java) {
             vault.useSecret(NAME) { bytes ->
                 seen = bytes
-                throw IllegalStateException("stopped")
+                error("stopped")
             }
         }
         assertArrayEquals(ByteArray(3), seen)

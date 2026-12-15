@@ -38,7 +38,7 @@ class TastyApp : Application() {
         val net = AppNet.of(this)
         if (!net.hub.start()) {
             // Only the cause's name: the activity's next start tries again.
-            Log.w(TAG, "app signals did not start: ${net.hub.startFailure}")
+            Log.w(TAG, "app signals did not start: ${net.hub.startFailure.orEmpty()}")
         }
     }
 

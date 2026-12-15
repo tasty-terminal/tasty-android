@@ -342,9 +342,7 @@ class ExplorerModel(
             }
 
             // The app closed it; its notice says why.
-            is SftpResult.Closed -> {
-                Unit
-            }
+            is SftpResult.Closed -> {}
         }
     }
 
@@ -488,9 +486,7 @@ class ExplorerModel(
                 fileFailed(mine, open, listed.failure, folder)
             }
 
-            is SftpResult.Closed -> {
-                Unit
-            }
+            is SftpResult.Closed -> {}
         }
     }
 
@@ -655,9 +651,7 @@ class ExplorerModel(
             }
 
             // A link still being read opens nothing yet.
-            shownEntry.entry.isLink && shownEntry.link == null -> {
-                Unit
-            }
+            shownEntry.entry.isLink && shownEntry.link == null -> {}
 
             // A file with no viewer: its band, and the look of the tap before no longer counts.
             else -> {
@@ -704,9 +698,7 @@ class ExplorerModel(
                     }
                 }
 
-                is SftpResult.Closed -> {
-                    Unit
-                }
+                is SftpResult.Closed -> {}
             }
         }
     }

@@ -278,9 +278,10 @@ class ConfigPageModel(
 
         /** The band of a save that did not publish: the conflict with Reload, or not saved and why. */
         fun saveFailedFeedback(failure: SshFileException): Feedback =
-            when (failure) {
-                is SshFileException.Changed -> sshFileFeedback(failure).copy(actions = listOf(FeedbackAction.Reload))
-                else -> notSaved(sshFileFeedback(failure))
+            if (failure is SshFileException.Changed) {
+                sshFileFeedback(failure).copy(actions = listOf(FeedbackAction.Reload))
+            } else {
+                notSaved(sshFileFeedback(failure))
             }
     }
 }

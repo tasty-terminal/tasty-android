@@ -135,7 +135,7 @@ class DocFrameContentTest {
                 assertEquals(0, bench.asked(generation, "svg-doc-script.png"))
                 assertEquals(0, bench.asked(generation, "svg-doc-onload.png"))
                 assertEquals(listOf(lookout.url("/svg-doc-link")), bench.links.toList())
-                assertEquals(listOf<DocEvent.Request>(), Attempts.otherNavigations(bench))
+                assertEquals(emptyList<DocEvent.Request>(), Attempts.otherNavigations(bench))
                 // The same SVG as a page of its own in a plain WebView runs its scripts.
                 val address = "https://plain.tasty.invalid/svg-doc.svg"
                 val plain = bench.onMain { PlainFrame(it, mapOf(address to ("image/svg+xml" to page.text))) }
@@ -215,7 +215,7 @@ class DocFrameContentTest {
                 )
                 // The comparison sees a native object when there is one.
                 assertEquals(setOf(BRIDGE), bridged - plain)
-                assertEquals(setOf<String>(), frame - plain)
+                assertEquals(emptySet<String>(), frame - plain)
             }
         }
     }

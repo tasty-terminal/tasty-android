@@ -272,7 +272,7 @@ class RemoteTastyOverview(
     private fun reopenOrNull(): OverviewChannel? =
         try {
             source.reopen()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             onAppDefect("the channel source threw instead of returning null")
             null
         }

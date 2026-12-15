@@ -204,7 +204,7 @@ fun gitFault(output: RunOutput): GitFault? {
 
         is ExecEnd.Failed -> {
             val cancelledByApp = end.failure is ExecFailure.Cancelled && stop != null
-            if (cancelledByApp) GitFault.AppStopped(checkNotNull(stop)) else gitFault(end.failure)
+            if (cancelledByApp) GitFault.AppStopped(stop) else gitFault(end.failure)
         }
     }
 }

@@ -243,7 +243,7 @@ class DocFrameIsolationTest {
                 assertTrue(results.optString("registerOut"), results.optString("registerOut").startsWith("rejected:"))
                 assertEquals(0, results.optInt("registrations", -1))
                 assertFalse(results.toString(), results.has("handled"))
-                assertEquals(listOf<DocEvent.ServiceWorkerRefused>(), bench.seen<DocEvent.ServiceWorkerRefused>())
+                assertEquals(emptyList<DocEvent.ServiceWorkerRefused>(), bench.seen<DocEvent.ServiceWorkerRefused>())
                 assertEquals(
                     0,
                     bench.requests(generation).count {
@@ -292,7 +292,7 @@ class DocFrameIsolationTest {
             assertEquals("ok", results.getString("register"))
             // The worker ran: it took the page and answered the page's request itself.
             assertEquals("from-worker", results.getString("handled"))
-            assertTrue(workerRequests.toString(), workerRequests.any { it == script })
+            assertTrue(workerRequests.toString(), script in workerRequests)
             bench.evalIn(
                 plain.view,
                 "navigator.serviceWorker.getRegistrations().then((l) => l.forEach((r) => r.unregister())), 0",

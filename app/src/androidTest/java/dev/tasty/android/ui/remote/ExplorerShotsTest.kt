@@ -101,7 +101,7 @@ class ExplorerShotsTest {
         name: String,
         body: ImageBody,
         file: ViewerFile = PHOTO,
-    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false, {}) }
+    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false) {} }
 
     private fun failed(fault: ExplorerFault) = listing.copy(body = ExplorerBody.Failed(fault))
 

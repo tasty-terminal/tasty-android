@@ -137,7 +137,7 @@ class SshConnectionsTest {
         override fun forceClose() {
             log += "$name forceClose"
             onForceClose()
-            if (failForceClose) throw IllegalStateException("force close failed for the test")
+            if (failForceClose) error("force close failed for the test")
         }
 
         override fun close() {
@@ -171,7 +171,7 @@ class SshConnectionsTest {
 
         override fun forceClose() {
             log += "$name forceClose"
-            if (failForceClose) throw IllegalStateException("not closed by the app")
+            if (failForceClose) error("not closed by the app")
         }
 
         override fun close() {
@@ -395,7 +395,7 @@ class SshConnectionsTest {
             calls += "key $name"
             if (failing == "key") {
                 failing = null
-                throw IllegalStateException("keystore")
+                error("keystore")
             }
             return key
         }
@@ -404,7 +404,7 @@ class SshConnectionsTest {
             calls += "public $name"
             if (failing == "public") {
                 failing = null
-                throw IllegalStateException("disk")
+                error("disk")
             }
             return publicKey
         }
@@ -979,7 +979,7 @@ class SshConnectionsTest {
         backend.sftps[0].onList = {
             entered.countDown()
             check(release.await(5, TimeUnit.SECONDS))
-            throw IllegalStateException("the native handle was freed")
+            error("the native handle was freed")
         }
         val listing = threads.submit<SftpResult<List<SftpEntryRecord>>> { sftp.list("/") }
         assertTrue(entered.await(5, TimeUnit.SECONDS))
@@ -989,7 +989,7 @@ class SshConnectionsTest {
 
         // Without a close by the app the exception is a defect and goes on.
         val open = connections.openSftp(owner, "p1").await().opened()
-        backend.sftps[1].onList = { throw IllegalStateException("not closed by the app") }
+        backend.sftps[1].onList = { error("not closed by the app") }
         assertThrows(IllegalStateException::class.java) { open.list("/") }
         // A library failure is a failure.
         backend.sftps[1].onList = { throw SftpFailure.PermissionDenied() }
@@ -1274,7 +1274,7 @@ class SshConnectionsTest {
         Thread {
             awaiting.countDown()
             behindResult.put(second.await())
-        }.apply { start() }
+        }.start()
         // Its thread runs the await and waits there, not only its status from the admission.
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
         waitFor { connections.lineWaits >= 1 }
@@ -1581,7 +1581,7 @@ class SshConnectionsTest {
             object : PassphraseScreen {
                 override fun show(request: PassphraseRequest) {
                     request.answer(given)
-                    throw IllegalStateException("no window for the test")
+                    error("no window for the test")
                 }
 
                 override fun hide(request: PassphraseRequest) = hidden.put(request)
@@ -1774,7 +1774,7 @@ class SshConnectionsTest {
         Thread {
             awaiting.countDown()
             secondResult.put(second.await())
-        }.apply { start() }
+        }.start()
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
         waitFor { connections.lineWaits >= 1 }
         connections.beginCleanup()
@@ -1931,7 +1931,7 @@ class SshConnectionsTest {
         Thread {
             awaiting.countDown()
             behindResult.put(behind.await())
-        }.apply { start() }
+        }.start()
         assertTrue(awaiting.await(5, TimeUnit.SECONDS))
         waitFor { connections.lineWaits >= 1 }
         // In the connections' lock, so the waiting thread cannot end between the two calls.
@@ -1998,7 +1998,7 @@ class SshConnectionsTest {
     fun aCommandWhoseLimitCannotStartIsNotHandedOver() {
         val refusing =
             SshConnections(backend, prompts, turns, SshPromptBroker.Clock.SYSTEM) { _, _ ->
-                throw IllegalStateException("no timer for the test")
+                error("no timer for the test")
             }
         refusing.admit()
         assertThrows(IllegalStateException::class.java) {
@@ -2021,7 +2021,7 @@ class SshConnectionsTest {
             object : PassphraseScreen {
                 override fun show(request: PassphraseRequest) {
                     attempt.cancel()
-                    throw IllegalStateException("no window for the test")
+                    error("no window for the test")
                 }
 
                 override fun hide(request: PassphraseRequest) = Unit
@@ -2047,7 +2047,7 @@ class SshConnectionsTest {
             object : PassphraseScreen {
                 override fun show(request: PassphraseRequest) {
                     clock.now.addAndGet(prompts.timeout.toNanos() + 1)
-                    throw IllegalStateException("no window for the test")
+                    error("no window for the test")
                 }
 
                 override fun hide(request: PassphraseRequest) = Unit
@@ -2276,7 +2276,7 @@ class SshConnectionsTest {
     fun aHandOverCheckThatThrowsFreesTheOpenedHandle() {
         // The read of the stamp before the library's open works; the one before the hand-over throws.
         backend.onCurrentStamp = {
-            if (backend.sftps.isNotEmpty() || backend.execs.isNotEmpty()) throw IllegalStateException("stamp")
+            if (backend.sftps.isNotEmpty() || backend.execs.isNotEmpty()) error("stamp")
         }
         val sftp = runCatching { connections.openSftp(owner, "p1").await() }.exceptionOrNull()
         assertTrue(sftp is IllegalStateException)

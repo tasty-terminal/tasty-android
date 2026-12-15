@@ -62,12 +62,10 @@ class HostEndpoints {
         ): String? {
             if (profiles.isEmpty() || !endpoints.keys.containsAll(profiles)) return null
             val port = record.port?.toInt() ?: DEFAULT_PORT
-            val matches =
-                profiles.filter { id ->
-                    val endpoint = endpoints.getValue(id)
-                    endpoint.host == record.host && endpoint.port == port && endpoint.user == record.user
-                }
-            return matches.singleOrNull()
+            return profiles.singleOrNull { id ->
+                val endpoint = endpoints.getValue(id)
+                endpoint.host == record.host && endpoint.port == port && endpoint.user == record.user
+            }
         }
     }
 }

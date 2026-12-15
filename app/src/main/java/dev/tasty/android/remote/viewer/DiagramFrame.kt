@@ -44,7 +44,9 @@ class DiagramFrame(
                 // frame answers itself.
                 override fun resource(resource: DocResource): DocReply = DocReply.Failed
 
-                override fun linkTapped(url: String) {}
+                override fun linkTapped(url: String) {
+                    // The diagram page has no links of its own.
+                }
 
                 override fun observed(event: DocEvent) {
                     if (webViewFailure(event) != null) main.post { end(null) }

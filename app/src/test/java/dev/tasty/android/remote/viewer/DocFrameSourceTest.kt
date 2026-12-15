@@ -16,7 +16,7 @@ class DocFrameSourceTest {
         )
 
     private fun viewerSources(): List<File> {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
         while (dir != null) {
             val folder = dir.resolve("app/src/main/java/dev/tasty/android/remote/viewer")
             if (folder.isDirectory && dir.resolve("settings.gradle.kts").isFile) {
@@ -35,7 +35,7 @@ class DocFrameSourceTest {
             sources.flatMap { file ->
                 bridges.findAll(file.readText()).map { "${file.name}: ${it.value}" }.toList()
             }
-        assertEquals(listOf<String>(), found)
+        assertEquals(emptyList<String>(), found)
     }
 
     @Test

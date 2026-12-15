@@ -363,7 +363,6 @@ internal fun OpeningBlock(
 internal fun queuedWords(ahead: AttemptInfo): Words? {
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
-    val app = context.applicationContext
     val kind = ownerKind(ahead) ?: return null
     val alias by produceState<String?>(null, ahead.profileId) {
         value = withContext(Dispatchers.IO) { aliasOf(net, ahead.profileId) }

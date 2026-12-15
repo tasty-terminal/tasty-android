@@ -58,7 +58,8 @@ object WorktreeCheck {
             validity(port.stat(path))
         }
 
-    /** What one `stat` result says. */
+    /** What one `stat` result says. Any failure but the two named ones leaves the worktree unchecked. */
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen")
     fun validity(result: SftpResult<SftpMetadataRecord>): WorktreeValidity =
         when (result) {
             is SftpResult.Ok -> {

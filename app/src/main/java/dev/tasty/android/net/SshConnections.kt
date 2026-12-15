@@ -673,7 +673,7 @@ class SshConnections internal constructor(
             }
             return try {
                 steps(entry)
-            } catch (e: CancellationException) {
+            } catch (_: CancellationException) {
                 lock.withLock {
                     OpenResult.Stopped(
                         stopLocked(entry)
@@ -759,13 +759,17 @@ class SshConnections internal constructor(
                             }
                         }
 
-                        else -> {
+                        Purpose.Sftp -> {
                             SftpHandle(
                                 entry.owner,
                                 entry.profileId,
                                 backend.openSftp(registered.alias, entry.cancel),
                                 table,
                             )
+                        }
+
+                        Purpose.Request, Purpose.Prepare -> {
+                            error("the ${entry.purpose} attempt opens no handle")
                         }
                     }
                 }

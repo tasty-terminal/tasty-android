@@ -27,8 +27,10 @@ class SshPromptBrokerTest {
 
     /** Time added to the clock for the calling thread only, so a waiting thread does not see it. */
     private val ahead = ThreadLocal.withInitial { 0L }
-    private val broker = SshPromptBroker(clock = { now.get() + ahead.get() }, isMainThread = { false })
+    private val broker = SshPromptBroker(clock = { time() }, isMainThread = { false })
     private val pool = Executors.newCachedThreadPool()
+
+    private fun time(): Long = now.get() + checkNotNull(ahead.get())
 
     /** A screen that records what it is told, in order. */
     private class Screen : SshQuestionScreen {
@@ -122,7 +124,7 @@ class SshPromptBrokerTest {
     }
 
     /** A broker whose screen calls wait in [runner] until the test runs them. */
-    private fun heldBroker(runner: HeldRunner) = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+    private fun heldBroker(runner: HeldRunner) = SshPromptBroker({ time() }, { false }, runner)
 
     /** A screen runner like [HeldRunner] that refuses every call handed to it while [refusing]. */
     private class RefusingRunner : Executor {
@@ -143,7 +145,7 @@ class SshPromptBrokerTest {
     @Test
     fun aRejectedShowEndsItsQuestionAndLeavesNothingShown() {
         val runner = RefusingRunner()
-        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val broker = SshPromptBroker({ time() }, { false }, runner)
         val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
@@ -167,7 +169,7 @@ class SshPromptBrokerTest {
     @Test
     fun aRejectedHideIsSentAtTheNextCall() {
         val runner = RefusingRunner()
-        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val broker = SshPromptBroker({ time() }, { false }, runner)
         val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
@@ -194,7 +196,7 @@ class SshPromptBrokerTest {
     @Test
     fun aRefusedHideReachesItsScreenAtTheNextAttach() {
         val runner = RefusingRunner()
-        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val broker = SshPromptBroker({ time() }, { false }, runner)
         val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
@@ -219,7 +221,7 @@ class SshPromptBrokerTest {
     @Test
     fun theEndOfAnAttemptWhoseHideIsRefusedStillReturnsItsResult() {
         val runner = RefusingRunner()
-        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val broker = SshPromptBroker({ time() }, { false }, runner)
         val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val asked = CountDownLatch(1)
@@ -274,7 +276,7 @@ class SshPromptBrokerTest {
     @Test
     fun theHandleClosedStateTurnsTrueInTheLock() {
         val runner = RefusingRunner()
-        val broker = SshPromptBroker({ now.get() + ahead.get() }, { false }, runner)
+        val broker = SshPromptBroker({ time() }, { false }, runner)
         val screen = SlowScreen(CountDownLatch(0))
         broker.attach(screen)
         val open = CountDownLatch(1)
@@ -346,13 +348,13 @@ class SshPromptBrokerTest {
             object : SshQuestionScreen {
                 override fun show(question: SshQuestionHandle) {
                     threads += Thread.currentThread()
-                    if (question.question == a) throw IllegalStateException("show broke")
+                    if (question.question == a) error("show broke")
                     shown.add(question)
                 }
 
                 override fun hide(question: SshQuestionHandle) {
                     threads += Thread.currentThread()
-                    if (question.question == b) throw IllegalStateException("hide broke")
+                    if (question.question == b) error("hide broke")
                 }
             },
         )
@@ -684,7 +686,7 @@ class SshPromptBrokerTest {
     fun anAttemptThatThrowsStillCountsDownOnce() {
         val generation = broker.currentGeneration
         try {
-            broker.attempt { throw IllegalStateException("cancelled open") }
+            broker.attempt { error("cancelled open") }
         } catch (_: IllegalStateException) {
         }
         assertEquals(0, broker.runningAttempts)
@@ -913,7 +915,7 @@ class SshPromptBrokerTest {
         val hidden = LinkedBlockingQueue<SshQuestionHandle>()
         broker.attach(
             object : SshQuestionScreen {
-                override fun show(question: SshQuestionHandle): Unit = throw IllegalStateException("screen gone")
+                override fun show(question: SshQuestionHandle): Unit = error("screen gone")
 
                 override fun hide(question: SshQuestionHandle) {
                     hidden.add(question)
@@ -1068,7 +1070,7 @@ class SshPromptBrokerTest {
     @Test
     fun anAnswerGivenWhileTheShowRunsIsDroppedWhenTheShowThrows() {
         val release = CountDownLatch(1)
-        val screen = SlowScreen(release) { throw IllegalStateException("posted, then failed") }
+        val screen = SlowScreen(release) { error("posted, then failed") }
         broker.attach(screen)
         val open = CountDownLatch(1)
         holdAttempt(open)

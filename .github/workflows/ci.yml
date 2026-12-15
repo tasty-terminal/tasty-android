@@ -156,6 +156,9 @@ jobs:
       - name: Android Lint (first Rust build, cargoNdkBuild and uniffiBindgen)
         run: ./gradlew lint
 
+      - name: detekt, the app and its tests (Rust outputs expected up to date)
+        run: ./gradlew detektMain detektTest
+
       - name: Unit tests (Rust outputs expected up to date)
         run: ./gradlew test
 

@@ -94,7 +94,7 @@ class AppSignalsTest {
 
         override fun register(callback: ConnectivityManager.NetworkCallback) {
             attempts += callback
-            if (attempts.size == 1) throw IllegalStateException("refused for the test")
+            if (attempts.size == 1) error("refused for the test")
             real.register(callback)
         }
 
@@ -539,8 +539,7 @@ class AppSignalsTest {
     private class RefusingLifecycle : Lifecycle() {
         override val currentState: State = State.CREATED
 
-        override fun addObserver(observer: LifecycleObserver): Unit =
-            throw IllegalStateException("refused for the test")
+        override fun addObserver(observer: LifecycleObserver): Unit = error("refused for the test")
 
         override fun removeObserver(observer: LifecycleObserver) = Unit
     }
@@ -583,7 +582,7 @@ class AppSignalsTest {
         override fun unregister(callback: ConnectivityManager.NetworkCallback) {
             if (refusals > 0) {
                 refusals--
-                throw IllegalStateException("release refused for the test")
+                error("release refused for the test")
             }
             real.unregister(checkNotNull(standIns[callback]))
             released += callback
@@ -603,7 +602,7 @@ class AppSignalsTest {
         override fun addObserver(observer: LifecycleObserver) {
             if (!refused) {
                 refused = true
-                throw IllegalStateException("refused for the test")
+                error("refused for the test")
             }
             real.addObserver(observer)
         }
@@ -696,7 +695,7 @@ class AppSignalsTest {
             real.unregister(callback)
             if (!refused) {
                 refused = true
-                throw IllegalStateException("release refused for the test")
+                error("release refused for the test")
             }
         }
 

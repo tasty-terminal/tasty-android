@@ -70,6 +70,7 @@ class LocalNetworkRequestTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var activity: MainActivity? = null
             scenario.onActivity { activity = it }
+            val shown = checkNotNull(activity)
             gate.follow(AppEvent.Foreground(0))
             gate.beginTurn()
             try {
@@ -80,7 +81,7 @@ class LocalNetworkRequestTest {
                 shot("permission-request")
                 back()
                 assertFalse(first.get(10, TimeUnit.SECONDS))
-                val afterRefusal = checkNotNull(activity).localNetwork.action()
+                val afterRefusal = shown.localNetwork.action()
                 Log.i(TAG, "after a refusal: granted=${permission.granted()} action=$afterRefusal")
                 assertTrue(afterRefusal != FeedbackAction.TryAgain)
 
@@ -102,7 +103,7 @@ class LocalNetworkRequestTest {
                 assertTrue(permission.granted())
                 // The next check asks nothing.
                 assertTrue(ask().get(10, TimeUnit.SECONDS))
-                assertEquals(FeedbackAction.TryAgain, checkNotNull(activity).localNetwork.action())
+                assertEquals(FeedbackAction.TryAgain, shown.localNetwork.action())
             } finally {
                 gate.endTurn()
                 checks.shutdownNow()
