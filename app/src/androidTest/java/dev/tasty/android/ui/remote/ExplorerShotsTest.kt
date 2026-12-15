@@ -85,7 +85,7 @@ class ExplorerShotsTest {
             ShownEntry(entry("growing.log")),
         )
 
-    private val listing = ExplorerState(history = listOf(FOLDER), opens = 1, body = ExplorerBody.Listing(entries))
+    private val listing = ExplorerState(folder = FOLDER, opens = 1, body = ExplorerBody.Listing(entries))
 
     private fun explorer(
         name: String,
@@ -93,7 +93,7 @@ class ExplorerShotsTest {
         maybeLost: Boolean = false,
         popup: @Composable () -> Unit = {},
     ) = drawn(name) {
-        ExplorerContent(ALIAS, state, place, maybeLost, {}, {}, {}, {}, {}, {})
+        ExplorerContent(ALIAS, state, place, maybeLost, {}, {}, {}, {}, {})
         popup()
     }
 
@@ -101,7 +101,7 @@ class ExplorerShotsTest {
         name: String,
         body: ImageBody,
         file: ViewerFile = PHOTO,
-    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false, {}, {}) }
+    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false, {}) }
 
     private fun failed(fault: ExplorerFault) = listing.copy(body = ExplorerBody.Failed(fault))
 

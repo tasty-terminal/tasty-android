@@ -40,10 +40,10 @@ class ExplorerContentDeviceTest {
         val name = "caf�.txt"
         val entry = RemoteEntry(name, "/home/dev/$name", SftpFileKindRecord.FILE, 12u, null, 0x1A4u, null)
         val listing = ExplorerBody.Listing(listOf(ShownEntry(entry), ShownEntry(entry)))
-        val state = ExplorerState(history = listOf("/home/dev"), opens = 1, body = listing)
+        val state = ExplorerState(folder = "/home/dev", opens = 1, body = listing)
         rule.setContent {
             TastyTheme(darkTheme = true) {
-                ExplorerContent("build-box", state, place, false, {}, {}, {}, {}, {}, {})
+                ExplorerContent("build-box", state, place, false, {}, {}, {}, {}, {})
             }
         }
         rule.onAllNodesWithText(name).assertCountEquals(2)
@@ -56,7 +56,7 @@ class ExplorerContentDeviceTest {
         val file = ViewerFile("/home/dev/photo.png", "photo.png", 2048u)
         val state = ImageViewerState(ImageBody.Shown(ShownImage(bitmap, 640, 400)))
         rule.setContent {
-            TastyTheme(darkTheme = true) { ImageViewerContent(file, state, place, false, {}, {}) }
+            TastyTheme(darkTheme = true) { ImageViewerContent(file, state, place, false, {}) }
         }
         // Two fingers apart in steps, each drawn before the next, as a hand moves them.
         val root = rule.onRoot()

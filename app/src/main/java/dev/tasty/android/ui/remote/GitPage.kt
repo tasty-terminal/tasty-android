@@ -86,17 +86,6 @@ object GitDestination : RemoteDestination {
     override val detail = R.string.host_open_git_sub
     override val needsPath = true
     override val pathPrompt = PathPrompt(R.string.git_path_title, R.string.git_path_hint, R.string.git_path_open)
-
-    @Composable
-    override fun Page(
-        profileId: String,
-        path: String?,
-        navigator: RemoteNavigator,
-        keep: PageKeep,
-    ) {
-        // The settings check takes the command the page would send.
-        GitPage(profileId, path.orEmpty(), navigator, keep = keep) { command -> navigator.inspect(profileId, command) }
-    }
 }
 
 /** The Git pages' models, kept across a recreation of the activity. */
@@ -123,17 +112,20 @@ class GitPages : ViewModel() {
 /**
  * The Git page of [profileId] at [path]: the head (the shell and the Git version), the view switch
  * and the selected view, or what takes the page's place. A status row opens that file's
- * uncommitted diff and a log row that commit's diff, on a page of their own. [onDiagnose], when
- * given, opens the SSH settings check with the command the page would send. With [keep], a page
- * another destination covers keeps its model, with the view and what it read, until it leaves the
- * stack.
+ * uncommitted diff and a log row that commit's diff, on a page of their own. Back closes the diff,
+ * then the page ([onClose]). A worktree row opens its folder in Explorer ([onOpenExplorer]).
+ * [onSetShell] leads to the host page, where the shell is set, and [onGoToRemote], of a host
+ * deleted, to the hosts. [onDiagnose], when given, opens the SSH settings check with the command
+ * the page would send.
  */
 @Composable
 fun GitPage(
     profileId: String,
     path: String,
-    navigator: RemoteNavigator,
-    keep: PageKeep? = null,
+    onClose: () -> Unit,
+    onOpenExplorer: (folder: String) -> Unit,
+    onSetShell: () -> Unit,
+    onGoToRemote: () -> Unit,
     onDiagnose: ((command: String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -142,19 +134,17 @@ fun GitPage(
     val pages: GitPages = viewModel()
     val key = rememberSaveable { UUID.randomUUID().toString() }
     val model = remember(key) { pages.model(key) { GitPageModel(profileId, path, AppGitLine(net)) } }
-    // The kept pages of the remote screens: a page a destination covers is released when it leaves the stack.
-    val keptPages = viewModel<HostPages>().kept
     DisposableEffect(model) {
         onDispose {
             if (activity?.isChangingConfigurations == true) return@onDispose
-            if (keep?.held() == true) keptPages.keep(keep.slot, key, pages::drop) else pages.drop(key)
+            pages.drop(key)
         }
     }
     val alias by produceState(profileId, profileId) {
         value = withContext(Dispatchers.IO) { net.profiles.get(profileId)?.alias } ?: profileId
     }
     val closed by model.closed.collectAsState()
-    LaunchedEffect(closed) { if (closed) navigator.back() }
+    LaunchedEffect(closed) { if (closed) onClose() }
     LostSessions(net, profileId, model)
     val state by model.state.collectAsState()
     val place =
@@ -185,14 +175,12 @@ fun GitPage(
                 activity?.localNetwork?.openSettings()
             }
 
-            // The shell is set on the host page, which is the page before.
             FeedbackAction.SetShell -> {
-                navigator.back()
+                onSetShell()
             }
 
-            // The host is gone: its page is passed by.
             FeedbackAction.GoToRemote -> {
-                navigator.toHosts()
+                onGoToRemote()
             }
 
             FeedbackAction.EditConfig,
@@ -220,12 +208,11 @@ fun GitPage(
     if (diff != null) {
         GitDiffPage(diff, state, place, model::closeDiff, onAction)
     } else {
-        // A worktree row opens Explorer at its path over this page.
         val openExplorer = { index: Int ->
-            model.explorerPath(index)?.let { folder -> navigator.open(ExplorerDestination.id, profileId, folder) }
+            model.explorerPath(index)?.let { folder -> onOpenExplorer(folder) }
             Unit
         }
-        GitViews(alias, path, state, place, model, navigator::back, onAction, diagnose, openExplorer)
+        GitViews(alias, path, state, place, model, onClose, onAction, diagnose, openExplorer)
     }
 }
 

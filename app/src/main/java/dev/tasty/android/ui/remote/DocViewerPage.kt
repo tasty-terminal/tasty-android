@@ -1,5 +1,6 @@
 package dev.tasty.android.ui.remote
 
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +15,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tasty.android.remote.viewer.DocDrawn
-import dev.tasty.android.remote.viewer.DocEvent
 import dev.tasty.android.remote.viewer.DocFrame
 import dev.tasty.android.remote.viewer.DocListener
 import dev.tasty.android.remote.viewer.DocLoadLimit
-import dev.tasty.android.remote.viewer.DocReply
-import dev.tasty.android.remote.viewer.DocResource
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.PageFrame
@@ -31,7 +29,7 @@ import dev.tasty.android.ui.TastyTokens as T
  * The document viewer of [file] in [state]: the title row (the name, and the path under it),
  * the bands, and the document ([document]) or what takes its place. The bands sit under the title
  * row over the document, blocked first, then emptied; each closes ([onCloseBlocked],
- * [onCloseEmptied]). Cancel and Back close the viewer ([onBack] and the Cancel action).
+ * [onCloseEmptied]). Cancel closes the viewer (the Cancel action).
  */
 @Composable
 fun DocViewerContent(
@@ -39,14 +37,13 @@ fun DocViewerContent(
     state: DocViewerState,
     place: FeedbackPlace,
     maybeLost: Boolean,
-    onBack: () -> Unit,
     onAction: (FeedbackAction) -> Unit,
     onCloseBlocked: () -> Unit,
     onCloseEmptied: () -> Unit,
     document: @Composable (DocDrawn) -> Unit,
 ) {
     val body = state.body
-    PageFrame(file.name, onBack, sub = file.path, subIsPath = true) {
+    PageFrame(file.name, onBack = null, sub = file.path, subIsPath = true) {
         val receiving = body is DocBody.Receiving
         if (state.noNetwork && receiving) {
             FeedbackBand(
@@ -137,27 +134,26 @@ private fun DocBandsShown(
 }
 
 /**
- * The shown document [drawn] in a [DocFrame] of its own, which lives as long as this is on the
- * screen: the frame reads the document's resources through [model] and tells it what it saw. A
- * tapped link is not followed: the frame keeps the document.
+ * The shown document [drawn] in the frame [surface] keeps for it: the document stays as it is while
+ * another tab shows.
  */
 @Composable
-fun DocFrameView(
+fun KeptDocFrame(
+    surface: ViewerSurface,
     drawn: DocDrawn,
-    model: DocViewerModel,
     modifier: Modifier = Modifier,
 ) {
-    val listener =
-        remember(model) {
-            object : DocListener {
-                override fun resource(resource: DocResource): DocReply = model.resource(resource)
-
-                override fun linkTapped(url: String) {}
-
-                override fun observed(event: DocEvent) = model.observed(event)
-            }
-        }
-    DocFrameView(drawn, listener, modifier)
+    key(drawn) {
+        AndroidView(
+            factory = {
+                surface.frameOf(drawn).view.also { view ->
+                    // The place it was last shown at may still hold it.
+                    (view.parent as? ViewGroup)?.removeView(view)
+                }
+            },
+            modifier = modifier.fillMaxSize(),
+        )
+    }
 }
 
 /** The shown document [drawn] in a [DocFrame] of its own that answers to [listener]. */

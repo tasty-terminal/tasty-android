@@ -105,7 +105,7 @@ class DocViewerShotsTest {
         state: DocViewerState,
         listener: DocListener? = null,
     ) = drawn(name, settle = if (listener != null) DOC_SETTLE_MS else 0L) {
-        DocViewerContent(file, state, place, false, {}, {}, {}, {}) { drawn ->
+        DocViewerContent(file, state, place, false, {}, {}, {}) { drawn ->
             listener?.let { DocFrameView(drawn, it) }
         }
     }
@@ -141,18 +141,18 @@ class DocViewerShotsTest {
 
             val listing =
                 ExplorerState(
-                    history = listOf(FOLDER),
+                    folder = FOLDER,
                     opens = 1,
                     body = ExplorerBody.Listing(listOf(entry(LARGE.name, 3_355_443u), entry("trace.html", 9_437_184u))),
                 )
             val tooLarge = ExplorerBand.TooLarge("trace.html", 9_437_184u, SizeLimit.DOCUMENT)
             drawn("explorer-$tag-over-limit-doc") {
-                ExplorerContent(ALIAS, listing.copy(band = tooLarge), place, false, {}, {}, {}, {}, {}, {})
+                ExplorerContent(ALIAS, listing.copy(band = tooLarge), place, false, {}, {}, {}, {}, {})
             }
             val ask = SizeAsk(LARGE.copy(size = 3_355_443u), 3_355_443u, SizeLimit.DOCUMENT)
             drawn("explorer-$tag-size-confirm-doc") {
                 Box {
-                    ExplorerContent(ALIAS, listing, place, false, {}, {}, {}, {}, {}, {})
+                    ExplorerContent(ALIAS, listing, place, false, {}, {}, {}, {}, {})
                     SizeQuestion(ask) {}
                 }
             }

@@ -1,18 +1,31 @@
 //! Workspaces with the desktop's two layout levels: the upper layout places panes,
 //! each pane has its own tab bar, and each tab has a lower layout that places surfaces.
 //!
-//! The store only tracks structure. Kotlin owns the terminal sessions and keys them by
-//! surface id; after each change it compares [`StoreSnapshot::surfaces`] with its sessions.
+//! The store only tracks structure and what kind each surface is. Kotlin owns what a surface
+//! shows (a terminal session, a remote folder, a remote file) and keys it by surface id; after
+//! each change it compares [`StoreSnapshot::surfaces`] with what it holds.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::tree::{Leaf, Removal, SplitOrientation, Tree};
+
+/// What a surface shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SurfaceKind {
+    /// A local shell.
+    Terminal,
+    /// The folders of a remote host.
+    Explorer,
+    /// A remote file: a document or an image.
+    Viewer,
+}
 
 /// One node of a tab's surface tree (lower layout).
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum SurfaceNode {
     Surface {
         id: u64,
+        kind: SurfaceKind,
     },
     Split {
         id: u64,
@@ -80,6 +93,16 @@ pub struct StoreSnapshot {
 #[derive(Debug, Clone)]
 struct Surface {
     id: u64,
+    kind: SurfaceKind,
+}
+
+impl Surface {
+    fn terminal(id: u64) -> Self {
+        Self {
+            id,
+            kind: SurfaceKind::Terminal,
+        }
+    }
 }
 
 impl Leaf for Surface {
@@ -205,6 +228,20 @@ impl WorkspaceStore {
         Some(surface_id)
     }
 
+    /// Adds a tab titled `title` with one surface of `kind` to the focused pane, selects it and
+    /// returns the surface id. It takes no terminal number.
+    pub fn open_tab(&self, kind: SurfaceKind, title: String) -> Option<u64> {
+        let mut state = self.lock();
+        let tab = state.titled_tab(kind, title);
+        let (tab_id, surface_id) = (tab.id, tab.focused_surface);
+        let workspace = state.active_workspace_mut();
+        let pane_id = workspace.focused_pane;
+        let pane = workspace.pane_mut(pane_id)?;
+        pane.tabs.push(tab);
+        pane.active_tab = tab_id;
+        Some(surface_id)
+    }
+
     /// Selects a tab and focuses its pane.
     pub fn select_tab(&self, tab_id: u64) -> bool {
         let mut state = self.lock();
@@ -291,7 +328,8 @@ impl WorkspaceStore {
         found
     }
 
-    /// Splits a surface inside its tab. The new surface gets the focus; returns its id.
+    /// Splits a surface inside its tab. The new surface is a terminal, whatever the split one
+    /// shows, and gets the focus; returns its id.
     pub fn split_surface(&self, surface_id: u64, orientation: SplitOrientation) -> Option<u64> {
         let mut state = self.lock();
         let (split_id, new_id) = (state.take_id(), state.take_id());
@@ -301,7 +339,7 @@ impl WorkspaceStore {
             .tab_with_surface(surface_id)?;
         if !tab
             .layout
-            .split(surface_id, split_id, orientation, Surface { id: new_id })
+            .split(surface_id, split_id, orientation, Surface::terminal(new_id))
         {
             return None;
         }
@@ -386,12 +424,19 @@ impl State {
     }
 
     fn new_tab(&mut self, number: u64) -> Tab {
+        self.titled_tab(SurfaceKind::Terminal, format!("Terminal {number}"))
+    }
+
+    fn titled_tab(&mut self, kind: SurfaceKind, title: String) -> Tab {
         let (tab_id, surface_id) = (self.take_id(), self.take_id());
         Tab {
             id: tab_id,
-            title: format!("Terminal {number}"),
+            title,
             custom_title: None,
-            layout: Tree::Leaf(Surface { id: surface_id }),
+            layout: Tree::Leaf(Surface {
+                id: surface_id,
+                kind,
+            }),
             focused_surface: surface_id,
         }
     }
@@ -562,7 +607,10 @@ fn pane_node(pane: &Pane) -> PaneNode {
 fn tab_info(tab: &Tab) -> TabInfo {
     let mut nodes = Vec::new();
     tab.layout.flatten(
-        &|surface: &Surface| SurfaceNode::Surface { id: surface.id },
+        &|surface: &Surface| SurfaceNode::Surface {
+            id: surface.id,
+            kind: surface.kind,
+        },
         &|id, orientation, ratio, first, second| SurfaceNode::Split {
             id,
             orientation,
@@ -615,7 +663,13 @@ mod tests {
         let panes = panes(&snap);
         assert_eq!(panes.len(), 1);
         let tab = &panes[0].1[0];
-        assert_eq!(tab.nodes, vec![SurfaceNode::Surface { id: tab.root }]);
+        assert_eq!(
+            tab.nodes,
+            vec![SurfaceNode::Surface {
+                id: tab.root,
+                kind: SurfaceKind::Terminal
+            }]
+        );
         assert_eq!(tab.focused_surface, tab.root);
         assert_eq!(snap.surfaces, vec![tab.root]);
     }
@@ -682,6 +736,67 @@ mod tests {
         assert_eq!(active, tabs[1].id);
         assert!(store.close_tab(tabs[1].id));
         assert_eq!(panes(&store.snapshot())[0].2, first);
+    }
+
+    #[test]
+    fn a_tab_of_a_kind_opens_in_the_focused_pane_and_takes_no_terminal_number() {
+        let store = WorkspaceStore::create();
+        let first = store.snapshot().layout.focused_pane;
+        let second = store
+            .split_pane(first, SplitOrientation::SideBySide)
+            .unwrap();
+        let surface = store
+            .open_tab(SurfaceKind::Explorer, "server".to_owned())
+            .unwrap();
+
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.layout.focused_pane, second);
+        let (_, tabs, active) = panes(&snapshot)
+            .into_iter()
+            .find(|(id, ..)| *id == second)
+            .unwrap();
+        assert_eq!(tabs.len(), 2);
+        assert_eq!(active, tabs[1].id);
+        assert_eq!(tabs[1].title, "server");
+        assert_eq!(
+            tabs[1].nodes,
+            vec![SurfaceNode::Surface {
+                id: surface,
+                kind: SurfaceKind::Explorer
+            }]
+        );
+        assert!(snapshot.surfaces.contains(&surface));
+
+        // The pane split made Terminal 2; the Explorer tab between does not count.
+        store.new_tab(second).unwrap();
+        let (_, tabs, _) = panes(&store.snapshot())
+            .into_iter()
+            .find(|(id, ..)| *id == second)
+            .unwrap();
+        assert_eq!(tabs[2].title, "Terminal 3");
+    }
+
+    #[test]
+    fn splitting_a_surface_of_another_kind_adds_a_terminal() {
+        let store = WorkspaceStore::create();
+        let viewer = store
+            .open_tab(SurfaceKind::Viewer, "a.md".to_owned())
+            .unwrap();
+        let new = store
+            .split_surface(viewer, SplitOrientation::Stacked)
+            .unwrap();
+        let (_, tabs, _) = panes(&store.snapshot()).remove(0);
+        let kinds: Vec<_> = tabs[1]
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                SurfaceNode::Surface { id, kind } => Some((*id, *kind)),
+                SurfaceNode::Split { .. } => None,
+            })
+            .collect();
+        assert_eq!(kinds.len(), 2);
+        assert!(kinds.contains(&(viewer, SurfaceKind::Viewer)));
+        assert!(kinds.contains(&(new, SurfaceKind::Terminal)));
     }
 
     #[test]

@@ -20,9 +20,6 @@ import dev.tasty.android.remote.files.RemoteFiles
 import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.git.UnavailableReason
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,7 +39,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.CoroutineContext
 
 /**
  * The rules of Explorer, with a fake line in place of the connections and files held in the test.
@@ -127,22 +123,6 @@ class ExplorerModelTest {
         }
     }
 
-    /** Runs what is sent to it only when the test says, on the test's thread. */
-    private class Manual : CoroutineDispatcher() {
-        private val tasks = LinkedBlockingQueue<Runnable>()
-
-        override fun dispatch(
-            context: CoroutineContext,
-            block: Runnable,
-        ) {
-            tasks += block
-        }
-
-        fun runAll() {
-            while (true) (tasks.poll() ?: return).run()
-        }
-    }
-
     private val line = Line()
     private val source =
         FakeSource().apply {
@@ -154,7 +134,8 @@ class ExplorerModelTest {
                 )
             folders["/home/dev/src"] = listOf(entry("main.rs"))
         }
-    private var model = ExplorerModel(line)
+    private val files = CopyOnWriteArrayList<ViewerFile>()
+    private var model = ExplorerModel(line, onOpen = { files += it })
 
     @After
     fun end() = model.end()
@@ -190,7 +171,7 @@ class ExplorerModelTest {
     @Test
     fun theHomeFolderShowsFirst() {
         opened()
-        assertEquals(listOf("/home/dev"), state.history)
+        assertEquals("/home/dev", state.folder)
         assertEquals(listOf("src", "notes.txt", "photo.png"), names())
         assertEquals(1, state.opens)
         assertTrue(state.connected)
@@ -198,33 +179,26 @@ class ExplorerModelTest {
     }
 
     @Test
-    fun backGoesToTheFolderShownBeforeAndFromTheFirstClosesExplorer() {
+    fun aFolderTakesThePlaceOfTheOneShown() {
         opened()
         model.tap(shown("src"))
         waitFor { state.folder == "/home/dev/src" && listed() }
         assertEquals(listOf("main.rs"), names())
-        model.back()
-        waitFor { state.folder == "/home/dev" && listed() }
-        assertEquals(listOf("/home/dev"), state.history)
         assertFalse(model.closed.value)
-        model.back()
-        assertTrue(model.closed.value)
     }
 
     @Test
-    fun upIsOneMoreStepForBack() {
+    fun upGoesToTheParentFolder() {
         source.folders["/home"] = listOf(entry("dev", SftpFileKindRecord.DIR))
         opened()
         model.up()
         waitFor { state.folder == "/home" && listed() }
-        assertEquals(listOf("/home/dev", "/home"), state.history)
-        model.back()
-        waitFor { state.folder == "/home/dev" && listed() }
+        assertEquals(listOf("dev"), names())
     }
 
     @Test
-    fun aKeptHistoryReadsItsLastFolderWithoutTheHomeFolder() {
-        model = ExplorerModel(line, history = listOf("/home/dev", "/home/dev/src"))
+    fun aFolderGivenIsReadWithoutTheHomeFolder() {
+        model = ExplorerModel(line, folder = "/home/dev/src")
         model.start()
         nextOpen().result.complete(OpenResult.Opened(Session(source)))
         waitFor { listed() }
@@ -255,12 +229,12 @@ class ExplorerModelTest {
     }
 
     @Test
-    fun backWhileOpeningCancelsAndCloses() {
+    fun closeWhileOpeningCancelsAndCloses() {
         model.start()
         val open = nextOpen()
         // The open is Explorer's once its status is watched.
         waitFor { open.status.subscriptionCount.value > 0 }
-        model.back()
+        model.close()
         assertEquals(listOf("self"), open.cancelled)
         assertTrue(model.closed.value)
     }
@@ -369,7 +343,7 @@ class ExplorerModelTest {
         assertTrue(shown("gone").link is LinkTarget.Broken)
         assertTrue(shown("gone").closed)
         model.tap(shown("gone"))
-        assertEquals(listOf("/home/dev"), state.history)
+        assertEquals("/home/dev", state.folder)
         model.tap(shown("to-src"))
         assertEquals("/home/dev/to-src", state.folder)
     }
@@ -381,7 +355,7 @@ class ExplorerModelTest {
         val bad = shown("bad\uFFFDname")
         assertTrue(bad.closed)
         model.tap(bad)
-        assertEquals(listOf("/home/dev"), state.history)
+        assertEquals("/home/dev", state.folder)
     }
 
     @Test
@@ -405,16 +379,15 @@ class ExplorerModelTest {
         opened()
 
         model.tap(shown("small.png"))
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/small.png", "small.png", 2048u), state.viewer)
-        model.back()
-        assertNull(state.viewer)
-        assertEquals(listOf("/home/dev"), state.history)
+        waitFor { files.size == 1 }
+        assertEquals(ViewerFile("/home/dev/small.png", "small.png", 2048u), files.last())
+        // Explorer stays as it was.
+        assertEquals("/home/dev", state.folder)
+        assertTrue(listed())
 
         model.tap(shown("unknown.png"))
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/unknown.png", "unknown.png", null), state.viewer)
-        model.closeViewer()
+        waitFor { files.size == 2 }
+        assertEquals(ViewerFile("/home/dev/unknown.png", "unknown.png", null), files.last())
 
         model.tap(shown("huge.png"))
         waitFor { state.band != null }
@@ -426,11 +399,12 @@ class ExplorerModelTest {
         assertEquals(SizeAsk(file, 20u * mib, SizeLimit.IMAGE), state.ask?.copy(pick = 0L))
         model.answer(open = false)
         assertNull(state.ask)
-        assertNull(state.viewer)
+        assertEquals(2, files.size)
         model.tap(shown("big.png"))
         waitFor { state.ask != null }
         model.answer(open = true)
-        assertEquals(file, state.viewer)
+        assertEquals(file, files.last())
+        assertEquals(3, files.size)
     }
 
     @Test
@@ -444,10 +418,8 @@ class ExplorerModelTest {
         assertTrue(shown("README.md").opensViewer)
 
         model.tap(shown("README.md"))
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/README.md", "README.md", 2048u), state.viewer)
-        model.back()
-        assertNull(state.viewer)
+        waitFor { files.isNotEmpty() }
+        assertEquals(listOf(ViewerFile("/home/dev/README.md", "README.md", 2048u)), files.toList())
 
         // 9 MiB is over a document's 8 MiB, which an image's 50 MiB would let open.
         model.tap(shown("huge.svg"))
@@ -458,36 +430,6 @@ class ExplorerModelTest {
         waitFor { state.ask != null }
         val file = ViewerFile("/home/dev/big.html", "big.html", 2u * mib)
         assertEquals(SizeAsk(file, 2u * mib, SizeLimit.DOCUMENT), state.ask?.copy(pick = 0L))
-    }
-
-    @Test
-    fun theViewerOfAFileStartsOnTopAndBackEndsIt() {
-        class Recorded : FileViewer {
-            val calls = CopyOnWriteArrayList<String>()
-
-            override fun start() {
-                calls += "start"
-            }
-
-            override fun end() {
-                calls += "end"
-            }
-        }
-        val made = CopyOnWriteArrayList<Recorded>()
-        source.metadata["/home/dev/photo.png"] = meta(SftpFileKindRecord.FILE, 2048u)
-        model = ExplorerModel(line, viewers = { Recorded().also { made += it } })
-        opened()
-        model.tap(shown("photo.png"))
-        waitFor { model.stack.value.isNotEmpty() }
-        val viewer = made.single()
-        assertEquals(listOf<FileViewer>(viewer), model.stack.value)
-        assertEquals(listOf("start"), viewer.calls)
-
-        model.back()
-        waitFor { "end" in viewer.calls }
-        assertTrue(model.stack.value.isEmpty())
-        assertNull(state.viewer)
-        assertEquals(listOf("/home/dev"), state.history)
     }
 
     @Test
@@ -557,8 +499,8 @@ class ExplorerModelTest {
         assertEquals("/home/dev/photo.png", (state.band as ExplorerBand.FileFailed).entry.path)
         source.failures.clear()
         model.tryAgainFile()
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/photo.png", "photo.png", 2048u), state.viewer)
+        waitFor { files.isNotEmpty() }
+        assertEquals(listOf(ViewerFile("/home/dev/photo.png", "photo.png", 2048u)), files.toList())
         assertNull(state.band)
         assertEquals(listOf("list /home/dev"), source.calls.filter { it.startsWith("list ") })
     }
@@ -577,11 +519,11 @@ class ExplorerModelTest {
         waitFor { listed() }
         model.tap(shown("big.png"))
         model.tap(shown("small.png"))
-        waitFor { state.viewer != null }
+        waitFor { files.isNotEmpty() }
         gate.countDown()
         waitFor { "stat /home/dev/big.png" in synchronized(source) { source.calls.toList() } }
         Thread.sleep(200)
-        assertEquals(ViewerFile("/home/dev/small.png", "small.png", 2048u), state.viewer)
+        assertEquals(listOf(ViewerFile("/home/dev/small.png", "small.png", 2048u)), files.toList())
         assertNull(state.ask)
     }
 
@@ -605,11 +547,10 @@ class ExplorerModelTest {
         model.tap(shown("small.png"))
         assertNull(state.ask)
         model.answer(open = true)
-        assertNull(state.viewer)
+        assertTrue(files.isEmpty())
         gate.countDown()
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/small.png", "small.png", 2048u), state.viewer)
-        model.closeViewer()
+        waitFor { files.isNotEmpty() }
+        assertEquals(listOf(ViewerFile("/home/dev/small.png", "small.png", 2048u)), files.toList())
 
         // The same for the failure band of A.
         val again = CountDownLatch(1)
@@ -619,7 +560,7 @@ class ExplorerModelTest {
         model.tap(shown("small.png"))
         assertNull(state.band)
         again.countDown()
-        waitFor { state.viewer != null }
+        waitFor { files.size == 2 }
         assertNull(state.band)
     }
 
@@ -636,7 +577,7 @@ class ExplorerModelTest {
         waitFor { gated.lists.get() == 2 }
         // Back to the first folder while the inner one is still being read.
         gated.gates["/home/dev"] = home
-        model.back()
+        model.enter("/home/dev")
         inner.countDown()
         waitFor { gated.lists.get() == 3 }
         assertEquals("/home/dev", state.folder)
@@ -701,7 +642,7 @@ class ExplorerModelTest {
         gate.countDown()
         waitFor { "stat /home/dev/small.png" in synchronized(source) { source.calls.toList() } }
         Thread.sleep(200)
-        assertNull(state.viewer)
+        assertTrue(files.isEmpty())
         assertEquals(ExplorerBand.Unsupported("notes.txt"), state.band)
     }
 
@@ -723,8 +664,8 @@ class ExplorerModelTest {
         model.tap(shown("small.png"))
         assertNull(state.band)
         gate.countDown()
-        waitFor { state.viewer != null }
-        assertEquals(ViewerFile("/home/dev/small.png", "small.png", 2048u), state.viewer)
+        waitFor { files.isNotEmpty() }
+        assertEquals(listOf(ViewerFile("/home/dev/small.png", "small.png", 2048u)), files.toList())
     }
 
     @Test
@@ -750,40 +691,13 @@ class ExplorerModelTest {
         model.reload()
         waitFor { gated.lists.get() == 3 }
         model.enter("/home/dev/src")
-        model.back()
+        model.enter("/home/dev")
         model.enter("/home/dev/src")
         again.countDown()
         waitFor { state.folder == "/home/dev/src" && listed() }
         Thread.sleep(200)
         assertEquals(4, gated.lists.get())
         assertEquals(listOf("main.rs"), names())
-    }
-
-    @Test
-    fun aViewerClosedJustBeforeExplorerEndsIsEndedToo() {
-        val manual = Manual()
-        val made = CopyOnWriteArrayList<ImageViewerModel>()
-        source.metadata["/home/dev/photo.png"] = meta(SftpFileKindRecord.FILE, 2048u)
-        line.answer = OpenResult.Opened(Session(source))
-        model =
-            ExplorerModel(
-                line,
-                viewers = { file ->
-                    ImageViewerModel(file, line, scope = CoroutineScope(SupervisorJob() + Manual())).also { made += it }
-                },
-                scope = CoroutineScope(SupervisorJob() + manual),
-            )
-        model.start()
-        manual.runAll()
-        assertTrue(listed())
-        model.tap(shown("photo.png"))
-        manual.runAll()
-        val viewer = made.single()
-        // Its end waits its turn on Explorer's thread, which Explorer's end stops.
-        model.closeViewer()
-        model.end()
-        assertTrue(viewer in line.released)
-        assertTrue(model in line.released)
     }
 
     @Test

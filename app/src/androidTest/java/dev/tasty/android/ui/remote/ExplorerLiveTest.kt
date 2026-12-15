@@ -40,6 +40,7 @@ import uniffi.tasty_net.SftpFailure
 import java.io.File
 import java.security.KeyStore
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Explorer and the image viewer against a real SSH server over SFTP, through their models, with
@@ -149,9 +150,12 @@ class ExplorerLiveTest {
         }
     }
 
+    // The files Explorer gave to open.
+    private val files = CopyOnWriteArrayList<ViewerFile>()
+
     /** Explorer at the test folder, its listing shown and its links read. */
     private fun explorer(): ExplorerModel {
-        val model = ExplorerModel(line, history = listOf(checkNotNull(root)))
+        val model = ExplorerModel(line, folder = checkNotNull(root), onOpen = { files += it })
         ended += model::end
         model.start()
         waitListed(model)
@@ -210,26 +214,20 @@ class ExplorerLiveTest {
     }
 
     @Test
-    fun foldersOpenAndBackGoesBackThenCloses() {
+    fun foldersOpenAndUpGoesToTheParent() {
         val model = explorer()
         model.tap(model.row("sub"))
         waitListed(model)
         assertEquals(listOf("inner.txt"), model.names())
-        model.back()
+        model.up()
         waitListed(model)
+        assertEquals(root, model.state.value.folder)
         model.tap(model.row("to-dir"))
         waitListed(model)
         assertEquals(path("to-dir"), model.state.value.folder)
         assertEquals(listOf("inner.txt"), model.names())
-        model.up()
-        waitListed(model)
-        assertEquals(listOf(root, path("to-dir"), root), model.state.value.history)
-        model.back()
-        waitListed(model)
-        model.back()
-        waitListed(model)
         assertFalse(model.closed.value)
-        model.back()
+        model.close()
         assertTrue(model.closed.value)
     }
 
@@ -243,7 +241,7 @@ class ExplorerLiveTest {
         assertTrue(fault.failure is SftpFailure.PermissionDenied)
         assertEquals(SftpSessionState.Open, fault.session)
         assertTrue(model.state.value.connected)
-        model.back()
+        model.up()
         waitListed(model)
         assertEquals(1, model.state.value.opens)
     }
@@ -270,12 +268,8 @@ class ExplorerLiveTest {
         assertEquals(ExplorerBand.Unsupported("to-file"), model.state.value.band)
 
         model.tap(model.row("photo-link.png"))
-        waitFor("viewer") { model.state.value.viewer != null }
-        assertEquals(
-            path("photo-link.png"),
-            model.state.value.viewer
-                ?.path,
-        )
+        waitFor("file to open") { files.isNotEmpty() }
+        assertEquals(listOf(path("photo-link.png")), files.map { it.path })
     }
 
     /** The image viewer of [name], run until it shows an image or a failure. */

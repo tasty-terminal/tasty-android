@@ -142,7 +142,8 @@ private fun TitleButton(
  * A page that covers the area it is placed in, over whatever keeps running under it: the title
  * row, then [content] on the page ground, then an optional bottom [bar] such as a `FormBar`.
  * Taps do not reach what lies under the page. The system back does what the back button does:
- * both call [onBack].
+ * both call [onBack]. A surface of the workspace gives null: it has no back button, and the system
+ * back is the workspace's.
  *
  * The content area takes the height the title row and the bar leave, so the bar sits on the
  * area's bottom edge, above an open on-screen keyboard when the area ends there, and a `Replace`
@@ -151,7 +152,7 @@ private fun TitleButton(
 @Composable
 fun PageFrame(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     sub: String? = null,
     subIsPath: Boolean = false,
@@ -161,7 +162,7 @@ fun PageFrame(
     bar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    if (onBack != null) BackHandler(onBack = onBack)
     Column(
         modifier
             .fillMaxSize()

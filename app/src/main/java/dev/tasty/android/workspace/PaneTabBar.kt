@@ -88,7 +88,7 @@ internal fun PaneTabBar(
         Row(Modifier.width(layout.tabRowWidth).height(T.androidTabHeight).horizontalScroll(rememberScrollState())) {
             pane.tabs.forEachIndexed { index, tab ->
                 PaneTab(
-                    title = tabTitle(tab, context.statuses),
+                    title = tabTitle(tab, context.statuses, context.folderNames),
                     width = layout.tabWidth,
                     selected = tab.id == pane.activeTab,
                     paneFocused = focused,
@@ -302,7 +302,7 @@ private fun tabMenu(
     val labels = context.labels
     val model = context.model
     val id = tab.id.toLong()
-    val title = tabTitle(tab, context.statuses)
+    val title = tabTitle(tab, context.statuses, context.folderNames)
     val rename =
         Popup.Input(
             title = labels.renameTab,

@@ -58,7 +58,7 @@ fun fitZoom(
 /**
  * The image viewer of [file] in [state]: the image on the page ground with its info row, or what
  * takes its place. Two fingers zoom from fitted to [MAX_ZOOM] and move the image; Fit goes back to
- * fitted. Cancel and Back close the viewer ([onBack] and the Cancel action).
+ * fitted. Cancel closes the viewer (the Cancel action).
  */
 @Composable
 fun ImageViewerContent(
@@ -66,7 +66,6 @@ fun ImageViewerContent(
     state: ImageViewerState,
     place: FeedbackPlace,
     maybeLost: Boolean,
-    onBack: () -> Unit,
     onAction: (FeedbackAction) -> Unit,
 ) {
     val body = state.body
@@ -85,7 +84,7 @@ fun ImageViewerContent(
                 InfoRow(shown, file.size, zoom)
             }
         }
-    PageFrame(file.name, onBack, sub = file.path, subIsPath = true, actions = listOf(fit), bar = bar) {
+    PageFrame(file.name, onBack = null, sub = file.path, subIsPath = true, actions = listOf(fit), bar = bar) {
         val receiving = body is ImageBody.Receiving
         if (state.noNetwork && receiving) {
             FeedbackBand(

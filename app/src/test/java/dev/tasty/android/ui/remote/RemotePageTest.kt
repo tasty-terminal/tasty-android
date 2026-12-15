@@ -189,8 +189,10 @@ class RemotePageTest {
         val routes =
             listOf(
                 RemoteRoute.Hosts,
-                RemoteRoute.Destination(RemotePlace("git", "p1", "/srv/repo")),
-                RemoteRoute.Destination(RemotePlace("explorer", "p1", null)),
+                RemoteRoute.Host("p1"),
+                RemoteRoute.Keys,
+                RemoteRoute.Config,
+                RemoteRoute.AddHost,
             )
         for (route in routes) assertEquals(route, RemoteRoute.decode(RemoteRoute.encode(route)))
         assertNull(RemoteRoute.decode("something else"))
@@ -208,152 +210,5 @@ class RemotePageTest {
         // A command that cannot be kept in one line opens the page as without one.
         val split = RemoteRoute.Inspect("p1", "a\u001Fb")
         assertEquals(RemoteRoute.Inspect("p1"), RemoteRoute.decode(RemoteRoute.encode(split)))
-    }
-
-    private val host = RemoteRoute.Host("p1")
-    private val git = RemoteRoute.Destination(RemotePlace("git", "p1", "/srv/repo"))
-    private val explorer = RemoteRoute.Destination(RemotePlace("explorer", "p1", null))
-
-    @Test
-    fun aHostPageIsKeptOnlyUnderADestination() {
-        fun kept(vararg over: RemoteRoute): Boolean {
-            val stack = listOf(RemoteRoute.Hosts, host) + over
-            return KeptPages.keptUnder(stack, KeptPages.slotsOf(stack)[1])
-        }
-        assertTrue(kept(git))
-        assertTrue(kept(explorer))
-        assertTrue(kept(git, RemoteRoute.Inspect("p1")))
-        // Under the keys, the SSH config or the settings check, the page reads its host again when it comes back.
-        assertFalse(kept(RemoteRoute.Keys))
-        assertFalse(kept(RemoteRoute.Config))
-        assertFalse(kept(RemoteRoute.Inspect("p1")))
-        assertFalse(kept())
-        // Not in the stack any more.
-        val stack = listOf(RemoteRoute.Hosts, git)
-        assertFalse(KeptPages.keptUnder(stack, KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git))[1]))
-    }
-
-    @Test
-    fun aKeptHostPageIsReleasedWhenItLeavesTheStackAlsoAfterARecreation() {
-        val dropped = mutableListOf<String>()
-        val kept = KeptPages { dropped += it }
-        val stack = listOf(RemoteRoute.Hosts, host, git)
-        val slots = KeptPages.slotsOf(stack)
-        kept.keep(slots[1], "model-1")
-        assertEquals(emptyList<String>(), kept.settle(slots))
-        assertTrue(kept.holds(slots[1]))
-        // The activity is made again: nothing of the screen that kept the page is left but the
-        // kept pages themselves, and the new screen folds the stack to the Remote page.
-        assertEquals(listOf(slots[1]), kept.settle(KeptPages.slotsOf(listOf(RemoteRoute.Hosts))))
-        assertEquals(listOf("model-1"), dropped)
-        assertFalse(kept.holds(slots[1]))
-    }
-
-    @Test
-    fun aKeptHostPageThatShowsAgainIsNoLongerKept() {
-        val dropped = mutableListOf<String>()
-        val kept = KeptPages { dropped += it }
-        val slots = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git))
-        kept.keep(slots[1], "model-1")
-        // Back from Git: the host page is on top and owns its model again.
-        assertEquals(emptyList<String>(), kept.settle(slots.take(2)))
-        assertFalse(kept.holds(slots[1]))
-        assertEquals(emptyList<String>(), dropped)
-        // The remote screens close with a page kept: it is released.
-        kept.keep(slots[1], "model-2")
-        kept.dropAll()
-        assertEquals(listOf("model-2"), dropped)
-    }
-
-    @Test
-    fun explorerIsKeptOnlyUnderADestination() {
-        fun kept(vararg over: RemoteRoute): Boolean {
-            val stack = listOf(RemoteRoute.Hosts, host, explorer) + over
-            return KeptPages.keptUnder(stack, KeptPages.slotsOf(stack)[2])
-        }
-        assertTrue(kept(git))
-        assertTrue(kept(RemoteRoute.Destination(RemotePlace("explorer", "p1", "/srv/repo"))))
-        assertTrue(kept(git, RemoteRoute.Inspect("p1")))
-        assertFalse(kept(RemoteRoute.Inspect("p1")))
-        assertFalse(kept())
-    }
-
-    @Test
-    fun gitIsKeptOnlyUnderADestination() {
-        fun kept(vararg over: RemoteRoute): Boolean {
-            val stack = listOf(RemoteRoute.Hosts, host, git) + over
-            return KeptPages.keptUnder(stack, KeptPages.slotsOf(stack)[2])
-        }
-        assertTrue(kept(RemoteRoute.Destination(RemotePlace("explorer", "p1", "/srv/repo-side"))))
-        assertTrue(kept(explorer, RemoteRoute.Inspect("p1")))
-        // Under the settings check, the page reads its repository again when it comes back.
-        assertFalse(kept(RemoteRoute.Inspect("p1")))
-        assertFalse(kept())
-        // A destination this build does not know keeps nothing under it.
-        val unknown = RemoteRoute.Destination(RemotePlace("other", "p1", "/srv/repo"))
-        val stack = listOf(RemoteRoute.Hosts, host, unknown, explorer)
-        assertFalse(KeptPages.keptUnder(stack, KeptPages.slotsOf(stack)[2]))
-    }
-
-    @Test
-    fun aPageThatLeavesFromTheTopLeavesItsSavedStateToo() {
-        val withExplorer = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git, explorer))
-        val back = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git))
-        // Explorer closed on top: its place goes, though no kept page names it.
-        assertEquals(listOf(withExplorer[3]), KeptPages.leftBetween(withExplorer, back))
-        // Covered by another page, nothing leaves.
-        val covered = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git, explorer, git))
-        assertEquals(emptyList<String>(), KeptPages.leftBetween(withExplorer, covered))
-        // A fold to the Remote page takes every page above it.
-        assertEquals(withExplorer.drop(1), KeptPages.leftBetween(withExplorer, withExplorer.take(1)))
-        // Right after a recreation there is no composition before: nothing goes.
-        assertEquals(emptyList<String>(), KeptPages.leftBetween(emptyList(), withExplorer))
-        // Another page at the same depth is another place.
-        val other = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git, RemoteRoute.Inspect("p1")))
-        assertEquals(listOf(withExplorer[3]), KeptPages.leftBetween(withExplorer, other))
-    }
-
-    @Test
-    fun aKeptGitPageIsReleasedByItsOwnReleaseWhenItLeavesTheStack() {
-        val gitsDropped = mutableListOf<String>()
-        val kept = KeptPages { error("the host pages' release is not the Git page's") }
-        val slots = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, git, explorer))
-        kept.keep(slots[2], "git-1") { gitsDropped += it }
-        // Back from Explorer: Git is on top and owns its model again; nothing is released.
-        assertEquals(emptyList<String>(), kept.settle(slots.take(3)))
-        assertFalse(kept.holds(slots[2]))
-        assertEquals(emptyList<String>(), gitsDropped)
-        // Covered again, then the stack folds to the host page (also after a recreation).
-        kept.keep(slots[2], "git-1") { gitsDropped += it }
-        assertEquals(listOf(slots[2]), kept.settle(slots.take(2)))
-        assertEquals(listOf("git-1"), gitsDropped)
-        // The remote screens close with Git kept: its own release runs.
-        kept.keep(slots[2], "git-2") { gitsDropped += it }
-        kept.dropAll()
-        assertEquals(listOf("git-1", "git-2"), gitsDropped)
-    }
-
-    @Test
-    fun aKeptExplorerIsReleasedByItsOwnReleaseWhenItLeavesTheStack() {
-        val hostsDropped = mutableListOf<String>()
-        val explorersDropped = mutableListOf<String>()
-        val kept = KeptPages { hostsDropped += it }
-        val slots = KeptPages.slotsOf(listOf(RemoteRoute.Hosts, host, explorer, git))
-        kept.keep(slots[1], "host-1")
-        kept.keep(slots[2], "explorer-1") { explorersDropped += it }
-        // Back from Git: Explorer is on top and owns its model again; nothing is released.
-        assertEquals(emptyList<String>(), kept.settle(slots.take(3)))
-        assertFalse(kept.holds(slots[2]))
-        assertTrue(kept.holds(slots[1]))
-        assertEquals(emptyList<String>(), explorersDropped)
-        // Covered again, then the stack folds to the Remote page (also after a recreation).
-        kept.keep(slots[2], "explorer-1") { explorersDropped += it }
-        assertEquals(listOf(slots[1], slots[2]), kept.settle(KeptPages.slotsOf(listOf(RemoteRoute.Hosts))))
-        assertEquals(listOf("explorer-1"), explorersDropped)
-        assertEquals(listOf("host-1"), hostsDropped)
-        // The remote screens close with Explorer kept: its own release runs.
-        kept.keep(slots[2], "explorer-2") { explorersDropped += it }
-        kept.dropAll()
-        assertEquals(listOf("explorer-1", "explorer-2"), explorersDropped)
     }
 }

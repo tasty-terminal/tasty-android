@@ -130,8 +130,7 @@ class ImageViewerModel(
 
     private val closing = MutableStateFlow(false)
 
-    /** True once a cancel closed the viewer: the page goes back to Explorer. */
-    val closed: StateFlow<Boolean> = closing.asStateFlow()
+    override val closed: StateFlow<Boolean> = closing.asStateFlow()
 
     // Guarded by this.
     private var turn = 0L

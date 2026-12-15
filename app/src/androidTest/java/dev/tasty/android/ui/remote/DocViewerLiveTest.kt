@@ -51,6 +51,7 @@ import java.io.File
 import java.security.KeyStore
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Explorer and the document viewer on a real SSH server. The server is given as Explorer's live
@@ -122,6 +123,7 @@ class DocViewerLiveTest {
     @After
     fun tearDown() {
         if (!::dir.isInitialized) return
+        endViewers()
         for (end in ended.asReversed()) end()
         if (::connections.isInitialized) assertEquals(emptyList<SshHandle>(), connections.openHandles)
         if (::backend.isInitialized) backend.close()
@@ -153,16 +155,30 @@ class DocViewerLiveTest {
         }
     }
 
-    /** The document viewer Explorer opens, as Explorer's page makes it. */
-    private fun docViewer(file: ViewerFile): FileViewer {
+    // The viewers of the files Explorer gave to open, the last one last.
+    private val viewers = CopyOnWriteArrayList<DocViewerModel>()
+
+    /** The document viewer of [file], as the app makes it. */
+    private fun docViewer(file: ViewerFile): DocViewerModel {
         val format = (ViewerDispatch.viewerOf(file.name) as Viewer.Document).format
         val drawer = AppDiagramDrawer(context)
         return DocViewerModel(file, format, line, AppDocRenderer(WORDS, drawer), WORDS, onEnd = drawer::close)
     }
 
+    /** Ends the viewers open, as closing their tabs does. */
+    private fun endViewers() {
+        viewers.forEach(DocViewerModel::end)
+        viewers.clear()
+    }
+
     /** Explorer at the documents' folder, its listing shown. */
     private fun explorer(): ExplorerModel {
-        val model = ExplorerModel(line, history = listOf(checkNotNull(root)), viewers = ::docViewer)
+        val model =
+            ExplorerModel(
+                line,
+                folder = checkNotNull(root),
+                onOpen = { file -> docViewer(file).let { viewer -> viewers.add(viewer).also { viewer.start() } } },
+            )
         ended += model::end
         model.start()
         waitFor("listing") {
@@ -180,8 +196,8 @@ class DocViewerLiveTest {
     private fun ExplorerModel.open(name: String): DocViewerModel {
         assertTrue(name, row(name).opensViewer)
         tap(row(name))
-        waitFor("viewer $name") { stack.value.isNotEmpty() }
-        val viewer = stack.value.last() as DocViewerModel
+        waitFor("viewer $name") { viewers.isNotEmpty() }
+        val viewer = viewers.last()
         waitFor("document $name") {
             val body = viewer.state.value.body
             check(body !is DocBody.Failed) { "failed: ${kind((body as DocBody.Failed).fault)}" }
@@ -250,8 +266,7 @@ class DocViewerLiveTest {
         // No remote text in what the values say of themselves.
         val said = listOf(readme.state.value.toString(), (readme.state.value.body as DocBody.Shown).drawn.toString())
         for (text in said) assertFalse(text, text.contains(MARKER))
-        explorer.back()
-        assertEquals(null, explorer.state.value.viewer)
+        endViewers()
 
         val site = explorer.open("site.html")
         val siteAnswers = shown(site, answered = 2, shot = "doc-live-site")
@@ -259,11 +274,11 @@ class DocViewerLiveTest {
         assertEquals("bytes", siteAnswers.given["banner.png"])
         assertEquals("bytes", siteAnswers.given["site.css"])
         assertEquals(emptyList<BlockedKind>(), site.state.value.bands.blockedShown)
-        explorer.back()
+        endViewers()
 
         val logo = explorer.open("logo.svg")
         assertEquals(DocBody.Shown::class, logo.state.value.body::class)
-        explorer.back()
+        endViewers()
         waitFor("viewers ended") { connections.openHandles.size == 1 }
 
         // Nothing of the documents reached the app's log.
@@ -289,7 +304,7 @@ class DocViewerLiveTest {
         assertEquals(SizeLimit.DOCUMENT, ask.limit)
         assertEquals(ONE_PLUS_ONE.toULong(), ask.size)
         explorer.answer(open = true)
-        val viewer = explorer.stack.value.single() as DocViewerModel
+        val viewer = viewers.single()
         waitFor("document") { viewer.state.value.body is DocBody.Shown }
     }
 

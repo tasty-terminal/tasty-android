@@ -6,23 +6,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
 import dev.tasty.android.core.SshProfileException
@@ -55,7 +49,6 @@ import uniffi.tasty_net.SftpFileKindRecord
 import uniffi.tasty_net.SshSessionCauseKind
 import uniffi.tasty_net.SshSessionRecord
 import uniffi.tasty_net.SshSessionStateKind
-import java.util.UUID
 
 /** Explorer as a destination of a host: the remote files from the home folder, or from the path it is given. */
 object ExplorerDestination : RemoteDestination {
@@ -64,103 +57,31 @@ object ExplorerDestination : RemoteDestination {
     override val icon = TastyIcons.folder
     override val detail = R.string.host_open_explorer_sub
     override val needsPath = false
-
-    @Composable
-    override fun Page(
-        profileId: String,
-        path: String?,
-        navigator: RemoteNavigator,
-        keep: PageKeep,
-    ) {
-        ExplorerPage(
-            profileId,
-            path,
-            onClose = navigator::back,
-            onGoToRemote = navigator::toHosts,
-            onOpenGit = { folder -> navigator.open(GitDestination.id, profileId, folder) },
-            keep = keep,
-        )
-    }
-}
-
-/** The Explorer models of the open pages, kept across a recreation of the activity. */
-class ExplorerPages : ViewModel() {
-    private val models = HashMap<String, ExplorerModel>()
-
-    fun model(
-        key: String,
-        make: () -> ExplorerModel,
-    ): ExplorerModel = synchronized(models) { models.getOrPut(key) { make().also { it.start() } } }
-
-    fun drop(key: String) {
-        synchronized(models) { models.remove(key) }?.let { model -> Thread { model.end() }.start() }
-    }
-
-    override fun onCleared() {
-        val all = synchronized(models) { models.values.toList().also { models.clear() } }
-        Thread { all.forEach(ExplorerModel::end) }.start()
-    }
 }
 
 /**
- * Explorer of the profile [profileId]: the home folder first, or [path] when it opens at one. Back
- * goes to the folder shown before and from the first one closes it ([onClose]), as does a cancel
- * while it opens. A file with a viewer opens over it, after a size question when it is large: an
- * image in the image viewer, Markdown, HTML and SVG in the document viewer. Go to Remote, of a host
- * deleted, goes to the list of hosts ([onGoToRemote]) from Explorer and its viewers.
- *
- * The folders shown are kept across a recreation of the process, so the page comes back where it
- * was; the session opens again and the folder is read again. With [keep], a page another
- * destination covers keeps its model, its session and its folder until it leaves the stack.
- *
- * The first row of a folder read opens it in Git ([onOpenGit] with the folder's path) once the
- * host's shell, Git, path style and destination allow it; until then it says why not.
+ * The surface of [surface], an Explorer or a viewer. A cancel in it closes it ([onClose]). Go to
+ * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]). While something covers the
+ * workspace ([covered]) it asks nothing.
  */
 @Composable
-fun ExplorerPage(
-    profileId: String,
-    path: String?,
+fun RemoteSurfaceView(
+    surface: RemoteSurface,
+    covered: Boolean,
     onClose: () -> Unit,
     onGoToRemote: () -> Unit,
-    onOpenGit: (folder: String) -> Unit = {},
-    keep: PageKeep? = null,
+    onOpenGit: (folder: String) -> Unit,
 ) {
+    val closed by surface.closed.collectAsState()
+    LaunchedEffect(closed) { if (closed) onClose() }
     val context = LocalContext.current
     val net = remember(context) { AppNet.of(context) }
-    val app = context.applicationContext
-    val activity = LocalActivity.current
-    val pages: ExplorerPages = viewModel()
-    val key = rememberSaveable { UUID.randomUUID().toString() }
-    var kept by rememberSaveable { mutableStateOf(listOfNotNull(path)) }
-    val model =
-        remember(key) {
-            pages.model(key) {
-                val line = AppFilesLine(net.connections, profileId)
-                ExplorerModel(
-                    line,
-                    kept,
-                    viewers = { file -> viewerOf(file, line, app) },
-                    git = AppFolderGitCheck(net, profileId),
-                )
-            }
-        }
-    // The kept pages of the remote screens: a page a destination covers is released when it leaves the stack.
-    val keptPages = viewModel<HostPages>().kept
-    DisposableEffect(model) {
-        onDispose {
-            if (activity?.isChangingConfigurations == true) return@onDispose
-            if (keep?.held() == true) keptPages.keep(keep.slot, key, pages::drop) else pages.drop(key)
-        }
-    }
-    val state by model.state.collectAsState()
-    LaunchedEffect(state.history) { kept = state.history }
-    val closed by model.closed.collectAsState()
-    LaunchedEffect(closed) { if (closed) onClose() }
-
+    val profileId = surface.profileId
+    val activity = LocalActivity.current as? MainActivity
     val alias by produceState("", profileId) {
         value = withContext(Dispatchers.IO) { aliasOf(net, profileId) }.orEmpty()
     }
-    // Counts the returns to the page, so the local network button is read again on each.
+    // Counts the returns to the surface, so the local network button is read again on each.
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resumes++
@@ -169,53 +90,69 @@ fun ExplorerPage(
     val place =
         remember(alias, resumes) {
             FeedbackPlace(alias, net.sftpRequestTimeout.seconds) {
-                (activity as? MainActivity)?.localNetwork?.action() ?: FeedbackAction.TryAgain
+                activity?.localNetwork?.action() ?: FeedbackAction.TryAgain
             }
         }
+    when (surface) {
+        is ExplorerSurface -> {
+            Explorer(surface.model, profileId, alias, place, net, covered, onGoToRemote, onOpenGit)
+        }
+
+        is ViewerSurface -> {
+            when (val model = surface.model) {
+                is ImageViewerModel -> ImageViewer(model, surface.file, place, net, profileId, onGoToRemote)
+                is DocViewerModel -> DocViewer(surface, model, place, net, onGoToRemote)
+            }
+        }
+    }
+}
+
+/**
+ * Explorer of the profile [profileId]. A file with a viewer opens in a surface of its own, after a
+ * size question when it is large. The first row of a folder read opens it in Git ([onOpenGit] with
+ * the folder's path) once the host's shell, Git, path style and destination allow it; until then
+ * it says why not.
+ */
+@Composable
+private fun Explorer(
+    model: ExplorerModel,
+    profileId: String,
+    alias: String,
+    place: FeedbackPlace,
+    net: AppNet,
+    covered: Boolean,
+    onGoToRemote: () -> Unit,
+    onOpenGit: (folder: String) -> Unit,
+) {
+    val activity = LocalActivity.current as? MainActivity
+    val state by model.state.collectAsState()
     val maybeLost = rememberMaybeLost(net, profileId, state.opens)
-    val stack by model.stack.collectAsState()
     Box(Modifier.fillMaxSize()) {
         ExplorerContent(
             alias = alias,
             state = state,
             place = place,
             maybeLost = maybeLost,
-            onBack = model::back,
             onUp = model::up,
             onReload = model::reload,
             onTap = model::tap,
             onOpenGit = { state.folder?.let(onOpenGit) },
             onCloseBand = model::closeBand,
-            onAction = { action -> explorerAction(action, model, activity as? MainActivity, onGoToRemote) },
+            onAction = { action -> explorerAction(action, model, activity, onGoToRemote) },
             onBandAction = { action ->
                 if (action == FeedbackAction.TryAgain) {
                     model.tryAgainFile()
                 } else {
-                    explorerAction(action, model, activity as? MainActivity, onGoToRemote)
+                    explorerAction(action, model, activity, onGoToRemote)
                 }
             },
         )
-        state.ask?.let { ask -> SizeQuestion(ask, onAnswer = model::answer) }
-        // Every viewer of the stack stays composed, so a covered document keeps its frame and its
-        // place; the one on top is drawn last and takes Back.
-        stack.zip(state.viewers).forEach { (viewer, file) ->
-            key(viewer) {
-                when (viewer) {
-                    is ImageViewerModel -> {
-                        ImageViewer(viewer, file, place, net, profileId, model::closeViewer, onGoToRemote)
-                    }
-
-                    is DocViewerModel -> {
-                        DocViewer(viewer, file, place, net, profileId, model::closeViewer, onGoToRemote)
-                    }
-                }
-            }
-        }
+        state.ask?.takeUnless { covered }?.let { ask -> SizeQuestion(ask, onAnswer = model::answer) }
     }
 }
 
 /** The viewer of [file]: the document viewer for Markdown, HTML and SVG, the image viewer otherwise. */
-private fun viewerOf(
+internal fun viewerOf(
     file: ViewerFile,
     line: FilesLine,
     app: Context,
@@ -254,7 +191,7 @@ private fun explorerAction(
 
         FeedbackAction.Reconnect -> model.reconnect()
 
-        FeedbackAction.Cancel -> model.back()
+        FeedbackAction.Cancel -> model.close()
 
         FeedbackAction.CancelOther -> (model.state.value.body as? ExplorerBody.Opening)?.ahead?.let(model::cancelAhead)
 
@@ -301,7 +238,7 @@ internal fun rememberMaybeLost(
 }
 
 /**
- * The page of [state]: the title row, the bands, and the listing or what takes its place. The
+ * Explorer in [state]: the title row, the bands, and the listing or what takes its place. The
  * buttons of the band of a tapped file go to [onBandAction], the others to [onAction].
  */
 @Composable
@@ -310,7 +247,6 @@ fun ExplorerContent(
     state: ExplorerState,
     place: FeedbackPlace,
     maybeLost: Boolean,
-    onBack: () -> Unit,
     onUp: () -> Unit,
     onReload: () -> Unit,
     onTap: (ShownEntry) -> Unit,
@@ -331,7 +267,7 @@ fun ExplorerContent(
             ),
         )
     val rereading = (body as? ExplorerBody.Listing)?.rereading == true
-    PageFrame(alias, onBack, sub = state.folder, subIsPath = true, actions = actions, busy = rereading) {
+    PageFrame(alias, onBack = null, sub = state.folder, subIsPath = true, actions = actions, busy = rereading) {
         if (state.noNetwork) {
             FeedbackBand(
                 Feedback(
@@ -641,7 +577,7 @@ internal fun SizeQuestion(
     }
 }
 
-/** The image viewer over Explorer; a cancel in it closes it ([onClose]), Go to Remote goes to the hosts. */
+/** The image viewer; Go to Remote goes to the hosts. */
 @Composable
 private fun ImageViewer(
     model: ImageViewerModel,
@@ -649,12 +585,9 @@ private fun ImageViewer(
     place: FeedbackPlace,
     net: AppNet,
     profileId: String,
-    onClose: () -> Unit,
     onGoToRemote: () -> Unit,
 ) {
     val state by model.state.collectAsState()
-    val closed by model.closed.collectAsState()
-    LaunchedEffect(closed) { if (closed) onClose() }
     val activity = LocalActivity.current as? MainActivity
     val maybeLost = rememberMaybeLost(net, profileId, model)
     ImageViewerContent(
@@ -662,7 +595,6 @@ private fun ImageViewer(
         state = state,
         place = place,
         maybeLost = maybeLost,
-        onBack = onClose,
         onAction = { action ->
             when (action) {
                 FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
@@ -688,31 +620,26 @@ private fun ImageViewer(
     )
 }
 
-/**
- * The document viewer over Explorer; a cancel in it closes it ([onClose]), as Back does, and Go to
- * Remote goes to the hosts.
- */
+/** The document viewer, its document in the frame the [surface] keeps; Go to Remote goes to the hosts. */
 @Composable
 private fun DocViewer(
+    surface: ViewerSurface,
     model: DocViewerModel,
-    file: ViewerFile,
     place: FeedbackPlace,
     net: AppNet,
-    profileId: String,
-    onClose: () -> Unit,
     onGoToRemote: () -> Unit,
 ) {
     val state by model.state.collectAsState()
-    val closed by model.closed.collectAsState()
-    LaunchedEffect(closed) { if (closed) onClose() }
     val activity = LocalActivity.current as? MainActivity
-    val maybeLost = rememberMaybeLost(net, profileId, model)
+    val maybeLost = rememberMaybeLost(net, surface.profileId, model)
+    // A document that gave way to a failure or is received again needs its frame no more.
+    val shows = state.body is DocBody.Shown
+    LaunchedEffect(shows) { if (!shows) surface.dropFrame() }
     DocViewerContent(
-        file = file,
+        file = surface.file,
         state = state,
         place = place,
         maybeLost = maybeLost,
-        onBack = onClose,
         onAction = { action ->
             when (action) {
                 FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
@@ -737,5 +664,5 @@ private fun DocViewer(
         },
         onCloseBlocked = model::closeBlocked,
         onCloseEmptied = model::closeEmptied,
-    ) { drawn -> DocFrameView(drawn, model, Modifier.fillMaxSize()) }
+    ) { drawn -> KeptDocFrame(surface, drawn) }
 }

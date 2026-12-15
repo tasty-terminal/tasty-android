@@ -71,7 +71,7 @@ pub use ssh_files::{
 pub use ssh_key::{MadeSshKey, SshKeyError, make_ed25519_key, openssh_public_line};
 pub use tree::SplitOrientation;
 pub use workspace::{
-    PaneNode, StoreSnapshot, SurfaceNode, TabInfo, WorkspaceLayout, WorkspaceStore,
+    PaneNode, StoreSnapshot, SurfaceKind, SurfaceNode, TabInfo, WorkspaceLayout, WorkspaceStore,
     WorkspaceSummary,
 };
 pub use wrapped_keys::{

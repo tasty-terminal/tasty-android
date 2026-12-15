@@ -6,6 +6,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -32,9 +34,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.core.StoreSnapshot
+import dev.tasty.android.core.SurfaceKind
 import dev.tasty.android.core.SurfaceNode
 import dev.tasty.android.core.TabInfo
 import dev.tasty.android.terminal.TerminalStatus
@@ -55,7 +62,11 @@ import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.TastyTokens
+import dev.tasty.android.ui.remote.ExplorerDestination
+import dev.tasty.android.ui.remote.GitDestination
+import dev.tasty.android.ui.remote.GitPopup
 import dev.tasty.android.ui.remote.RemoteScreen
+import dev.tasty.android.ui.remote.RemoteSurfaceView
 import io.github.tasty_terminal.tasty.R
 
 /**
@@ -65,7 +76,9 @@ import io.github.tasty_terminal.tasty.R
  *
  * Menus open as a [ListPopup] over the whole screen area. That area ends above an open on-screen
  * keyboard, so the keyboard stays open and the popup sits above it. A [Page] such as About covers
- * the workspace, which keeps running under it; going back closes the page.
+ * the workspace, which keeps running under it; going back closes the page. Git of a remote host
+ * opens in a popup over both ([GitPopup]). Explorer and the viewers are surfaces, opened in a tab
+ * of their own.
  *
  * Going back cancels what is open over the workspace. With nothing open it opens the logo's menu,
  * and going back again from that menu leaves the app ([exitApp]), as the menu's Exit does. The menu
@@ -84,6 +97,23 @@ fun WorkspaceScreen(
     val statuses by model.statuses.collectAsStateWithLifecycle()
     var popup by remember { mutableStateOf<Popup?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
+    // The host whose page the Remote page opens at, and a count that starts it anew.
+    var remoteHost by rememberSaveable { mutableStateOf<String?>(null) }
+    var remoteVisit by rememberSaveable { mutableIntStateOf(0) }
+    // Git over all: the profile and the path.
+    var git by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    val folderNames by model.folderNames.collectAsStateWithLifecycle()
+    val openRemote = { host: String? ->
+        git = null
+        remoteHost = host
+        remoteVisit++
+        page = Page.Remote
+    }
+    val openExplorer = { profileId: String, path: String? ->
+        git = null
+        page = null
+        model.openExplorer(profileId, path)
+    }
     val labels = MenuLabels.load()
     val activity = LocalActivity.current
     val exit = { exitApp(activity) }
@@ -91,16 +121,21 @@ fun WorkspaceScreen(
         WorkspaceContext(
             snapshot,
             statuses,
+            folderNames,
             model,
             labels,
-            popupOpen = popup != null || page != null,
-            pageOpen = page != null,
-            openPage = { page = it },
+            popupOpen = popup != null || page != null || git != null,
+            pageOpen = page != null || git != null,
+            openPage = { if (it == Page.Remote) openRemote(null) else page = it },
+            openGit = { profileId, folder -> git = profileId to folder },
             exit = exit,
+            surfaceStates = rememberSaveableStateHolder(),
         ) { popup = it }
     // Before the popups, the pages and the overlay: the one opened last takes Back first.
     val appName = stringResource(R.string.app_name)
-    BackHandler(enabled = popup == null && page == null) { popup = tastyMenu(context, appName, onBack = exit) }
+    BackHandler(enabled = popup == null && page == null && git == null) {
+        popup = tastyMenu(context, appName, onBack = exit)
+    }
     Surface(modifier = modifier.fillMaxSize(), color = TastyTokens.bgApp) {
         Box(
             Modifier
@@ -136,7 +171,18 @@ fun WorkspaceScreen(
             }
             when (page) {
                 Page.Remote -> {
-                    RemoteScreen(onClose = { page = null })
+                    key(remoteVisit) {
+                        RemoteScreen(
+                            onClose = { page = null },
+                            onOpen = { id, profileId, path ->
+                                when (id) {
+                                    ExplorerDestination.id -> openExplorer(profileId, path)
+                                    GitDestination.id -> git = profileId to path.orEmpty()
+                                }
+                            },
+                            startHost = remoteHost,
+                        )
+                    }
                 }
 
                 Page.Settings -> {
@@ -153,6 +199,18 @@ fun WorkspaceScreen(
 
                 null -> {
                     Unit
+                }
+            }
+            git?.let { (profileId, path) ->
+                key(profileId, path) {
+                    GitPopup(
+                        profileId = profileId,
+                        path = path,
+                        onClose = { git = null },
+                        onOpenExplorer = { folder -> openExplorer(profileId, folder) },
+                        onSetShell = { openRemote(profileId) },
+                        onGoToRemote = { openRemote(null) },
+                    )
                 }
             }
             overlay()
@@ -201,17 +259,32 @@ internal sealed interface Popup {
 internal class WorkspaceContext(
     val snapshot: StoreSnapshot,
     val statuses: Map<Long, TerminalStatus>,
+    val folderNames: Map<Long, String>,
     val model: WorkspaceViewModel,
     val labels: MenuLabels,
     /** While a popup or a page is open the terminal leaves the focus to it. */
     val popupOpen: Boolean,
-    /** While a page is open no terminal takes the focus or any input. */
+    /** While a page or the Git popup is open no terminal takes the focus or any input. */
     val pageOpen: Boolean,
     val openPage: (Page) -> Unit,
+    /** Opens Git of a profile at a folder. */
+    val openGit: (profileId: String, folder: String) -> Unit,
     /** Leaves the app ([exitApp]). */
     val exit: () -> Unit,
+    /** What each surface of a remote host saves of its view, such as its scroll, while another tab shows. */
+    val surfaceStates: SaveableStateHolder,
     val openPopup: (Popup) -> Unit,
 ) {
+    /** Whether the surface in focus is a terminal. With another kind in focus no terminal takes keys. */
+    val terminalFocused: Boolean =
+        snapshot.focusedPane()?.let { pane ->
+            val tab = pane.tabs.firstOrNull { it.id == pane.activeTab }
+            tab
+                ?.nodes
+                ?.filterIsInstance<SurfaceNode.Surface>()
+                ?.firstOrNull { it.id == tab.focusedSurface }
+                ?.kind
+        } == SurfaceKind.TERMINAL
     val panes = snapshot.layout.nodes.associateBy { it.nodeId() }
     val logoPane = topRightPane(snapshot)
     val multiplePanes = snapshot.layout.nodes.size > 1
@@ -305,7 +378,7 @@ private fun SurfaceTree(
         }
 
         is SurfaceNode.Surface -> {
-            SurfaceView(node.id.toLong(), scope, modifier)
+            SurfaceView(node.id.toLong(), node.kind, scope, modifier)
         }
 
         null -> {
@@ -317,6 +390,7 @@ private fun SurfaceTree(
 @Composable
 private fun SurfaceView(
     surfaceId: Long,
+    kind: SurfaceKind,
     scope: SurfaceTreeScope,
     modifier: Modifier,
 ) {
@@ -326,16 +400,53 @@ private fun SurfaceView(
     val border = if (showFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
     Box(modifier.fillMaxSize().border(1.dp, border)) {
         key(surfaceId) {
-            AndroidView(
-                factory = { ctx -> TerminalView(ctx, model.session(surfaceId)) },
-                update = { view ->
-                    view.onTap = { if (!focused) model.focusSurface(surfaceId) }
-                    view.covered = scope.context.pageOpen
-                    view.active = focused
-                    // Take the focus back once a popup that held it closes.
-                    if (focused && !scope.context.popupOpen && !view.hasFocus()) view.requestFocus()
-                },
-                modifier = Modifier.fillMaxSize().padding(1.dp),
+            if (kind == SurfaceKind.TERMINAL) {
+                AndroidView(
+                    factory = { ctx -> TerminalView(ctx, model.session(surfaceId)) },
+                    update = { view ->
+                        view.onTap = { if (!focused) model.focusSurface(surfaceId) }
+                        view.covered = scope.context.pageOpen || !scope.context.terminalFocused
+                        view.active = focused
+                        // Take the focus back once a popup that held it closes.
+                        if (focused && !scope.context.popupOpen && !view.hasFocus()) view.requestFocus()
+                    },
+                    modifier = Modifier.fillMaxSize().padding(1.dp),
+                )
+            } else {
+                RemoteSurfaceBox(surfaceId, focused, scope.context)
+            }
+        }
+    }
+}
+
+/** A surface of a remote host: a touch anywhere in it focuses it, and what is touched still gets the touch. */
+@Composable
+private fun RemoteSurfaceBox(
+    surfaceId: Long,
+    focused: Boolean,
+    context: WorkspaceContext,
+) {
+    val model = context.model
+    val surface = model.remote(surfaceId) ?: return
+    val isFocused by rememberUpdatedState(focused)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(1.dp)
+            .pointerInput(surfaceId) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!isFocused) model.focusSurface(surfaceId)
+                }
+            },
+    ) {
+        context.surfaceStates.SaveableStateProvider(surfaceId) {
+            RemoteSurfaceView(
+                surface = surface,
+                covered = context.pageOpen,
+                onClose = { model.closeSurface(surfaceId) },
+                onGoToRemote = { context.openPage(Page.Remote) },
+                onOpenGit = { folder -> context.openGit(surface.profileId, folder) },
             )
         }
     }
@@ -375,12 +486,17 @@ private fun SplitView(
     }
 }
 
-/** The name the user gave the tab, else the shell's title, else the tab's own "Terminal N". */
+/**
+ * The name the user gave the tab, else the title of the surface in focus (the shell's, or the folder
+ * Explorer shows), else the tab's own: "Terminal N", or the file of a viewer.
+ */
 internal fun tabTitle(
     tab: TabInfo,
     statuses: Map<Long, TerminalStatus>,
+    folderNames: Map<Long, String>,
 ): String =
     tab.customTitle
+        ?: folderNames[tab.focusedSurface.toLong()]
         ?: statuses[tab.focusedSurface.toLong()]?.title?.takeIf { it.isNotBlank() }
         ?: tab.title
 

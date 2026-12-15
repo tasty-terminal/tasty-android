@@ -161,8 +161,7 @@ class DocViewerModel(
 
     private val closing = MutableStateFlow(false)
 
-    /** True once a cancel closed the viewer: the page goes back to the screen that opened it. */
-    val closed: StateFlow<Boolean> = closing.asStateFlow()
+    override val closed: StateFlow<Boolean> = closing.asStateFlow()
 
     /** The kind of page the document is. */
     val docKind: DocKind =
