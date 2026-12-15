@@ -83,6 +83,16 @@ class DocPlaceholderTest {
         assertTrue(width("a.png") < width("shots/a-much-longer-name.png"))
     }
 
+    @Test
+    fun wordsInWideCharactersKeepClearOfTheAddress() {
+        // An em is 14 pixels; a Korean, Japanese or Chinese character is up to one em wide.
+        for (words in listOf("불러오지못함", "読み込み失敗", "图像加载失败")) {
+            val texts = parse(DocPlaceholder.failedImage(words, "a.png")).all("text")
+            val room = texts[1].getAttribute("x").toInt() - texts[0].getAttribute("x").toInt()
+            assertTrue("$words: $room", room >= words.length * 14)
+        }
+    }
+
     private companion object {
         const val SVG = "http://www.w3.org/2000/svg"
     }

@@ -54,7 +54,7 @@ object DocPlaceholder {
      * since a Markdown page runs no script): on the code ground with the dashed edge, the image
      * glyph at `icon-size-md`, [words] in semibold `accent-danger-raised` and [address], as the
      * page gives it, in mono `text-muted-raised`. An image cannot wrap its words: the box is as
-     * wide as one line of them (measured roughly from the number of characters), and the page's
+     * wide as one line of them (measured roughly from their characters), and the page's
      * style scales it down to the column.
      */
     fun failedImage(
@@ -74,9 +74,9 @@ object DocPlaceholder {
         val line = Math.round(FONT_SIZE * LEADING).toInt()
         val height = padY * 2 + maxOf(icon, line)
         val wordsX = padX + icon + gap
-        val wordsWidth = Math.ceil(words.length * FONT_SIZE * SANS_ADVANCE).toInt()
+        val wordsWidth = advance(words, SANS_ADVANCE)
         val addressX = wordsX + wordsWidth + gap
-        val addressWidth = Math.ceil(address.length * FONT_SIZE * MONO_ADVANCE).toInt()
+        val addressWidth = advance(address, MONO_ADVANCE)
         val width = addressX + addressWidth + padX
         val baseline = height / 2 + Math.round(FONT_SIZE * BASELINE).toInt()
         val edge = px(TastyTokens.borderWidth)
@@ -100,6 +100,18 @@ object DocPlaceholder {
             append("</text>")
             append("</svg>")
         }
+    }
+
+    /**
+     * The rough width of [text] on one line at [FONT_SIZE]: [narrow] ems for a character, and a
+     * whole em for one from [WIDE_FROM] on, where Korean, Japanese and Chinese are.
+     */
+    private fun advance(
+        text: String,
+        narrow: Double,
+    ): Int {
+        val ems = text.codePoints().toArray().sumOf { if (it < WIDE_FROM) narrow else 1.0 }
+        return Math.ceil(ems * FONT_SIZE).toInt()
     }
 
     /** The name of [failedIcon] among the files the app makes for a Markdown page. */
@@ -178,6 +190,9 @@ object DocPlaceholder {
     private const val SANS_ADVANCE = 0.6
     private const val MONO_ADVANCE = 0.6
     private const val BASELINE = 0.35
+
+    /** The first character of the Hangul Jamo; the wide scripts come from here on. */
+    private const val WIDE_FROM = 0x1100
 
     private const val ALPHA_SHIFT = 24
     private const val RGB_MASK = 0xFFFFFF
