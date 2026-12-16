@@ -342,7 +342,8 @@ class DocLinkDeviceTest {
             bench.line.lose()
             bench.line.hold = CountDownLatch(1)
             bench.scenario.onActivity { bench.model.tapLink(FILE_LINK) }
-            waitFor("the list") { bench.model.state.value.link != null }
+            // On the screen, not only in the state: until then going back would leave the activity.
+            waitFor("the list") { find(bench.text(LinkRow.Open.label)) != null }
             bench.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             tap(bench.text(R.string.btn_reconnect))
             waitFor("the opening") { find(bench.text(R.string.btn_cancel)) != null }
