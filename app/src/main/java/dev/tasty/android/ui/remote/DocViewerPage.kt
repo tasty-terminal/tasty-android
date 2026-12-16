@@ -209,11 +209,15 @@ fun KeptDocFrame(
     }
 }
 
-/** The shown document [drawn] in a [DocFrame] of its own that answers to [listener]. */
+/**
+ * The shown document [drawn] in a [DocFrame] of its own that answers to [listener]. Its ground
+ * shows whether the viewer is [focused].
+ */
 @Composable
 fun DocFrameView(
     drawn: DocDrawn,
     listener: DocListener,
+    focused: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -222,6 +226,7 @@ fun DocFrameView(
         DisposableEffect(frame) { onDispose { frame.close() } }
         AndroidView(
             factory = { frame.view.also { frame.show(drawn.page) } },
+            update = { frame.focused = focused },
             modifier = modifier.fillMaxSize(),
         )
     }
