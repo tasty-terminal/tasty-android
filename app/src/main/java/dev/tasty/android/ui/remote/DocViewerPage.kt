@@ -217,8 +217,8 @@ fun KeptDocFrame(
 fun DocFrameView(
     drawn: DocDrawn,
     listener: DocListener,
-    focused: Boolean = true,
     modifier: Modifier = Modifier,
+    focused: Boolean = true,
 ) {
     val context = LocalContext.current
     key(drawn) {

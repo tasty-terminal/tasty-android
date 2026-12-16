@@ -111,7 +111,7 @@ class DocViewerShotsTest {
         focused: Boolean = true,
     ) = drawn(name, settle = if (listener != null) DOC_SETTLE_MS else 0L) {
         DocViewerContent(file, state, place, false, {}, {}, {}, focused = focused) { drawn ->
-            listener?.let { DocFrameView(drawn, it, focused) }
+            listener?.let { DocFrameView(drawn, it, focused = focused) }
         }
     }
 
