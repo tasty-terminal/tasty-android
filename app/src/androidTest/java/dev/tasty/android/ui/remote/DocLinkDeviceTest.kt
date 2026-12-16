@@ -241,8 +241,10 @@ class DocLinkDeviceTest {
         }
     }
 
+    /** [root] and what is under it, each read from the app again: the cached tree can miss a change for good. */
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
+            if (!root.refresh()) return@sequence
             yield(root)
             for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(nodes(it)) }
         }
