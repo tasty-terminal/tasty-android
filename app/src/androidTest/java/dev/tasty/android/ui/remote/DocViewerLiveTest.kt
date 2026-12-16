@@ -42,6 +42,7 @@ import dev.tasty.android.ui.theme.TastyTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -62,8 +63,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * The folder holds `README.md` (a paragraph and a link with the marker text, the images
  * `shots/a.png` that is there, `shots/missing.png` that is not, `../outside.png` outside the
  * folder and one on the web), `site.html` (a style sheet `site.css` and an image `img/banner.png`
- * that are there), `logo.svg`, `lost.md` (the images `shots/l1.png` and `shots/l2.png`, there),
- * `big.md` (1 MiB + 1 bytes) and `huge.md` (8 MiB + 1 bytes); `outside.png` is in the folder
+ * that are there), `logo.svg`, `lost.md` (the images `shots/l1.png` and `shots/l2.png`, there, and
+ * one link, to `README.md`), `big.md` (1 MiB + 1 bytes) and `huge.md` (8 MiB + 1 bytes); `outside.png` is in the folder
  * above. The logs carry counts and kinds only.
  */
 @RunWith(AndroidJUnit4::class)
@@ -319,6 +320,35 @@ class DocViewerLiveTest {
         assertEquals(mapOf("l1.png" to "placeholder", "l2.png" to "placeholder"), answers.given.toMap())
         assertTrue(lost.state.value.body is DocBody.Shown)
         assertEquals(DocBands(), lost.state.value.bands)
+    }
+
+    @Test
+    fun reconnectGivesTheShownDocumentANewConnection() {
+        assumeTrue("no command to end the connections", drop != null)
+        val explorer = explorer()
+        val lost = explorer.open("lost.md")
+        val body = lost.state.value.body
+        endConnections()
+        lost.tapLink(0)
+        waitFor("the band") { lost.state.value.connection is DocConnection.Gone }
+        assertFalse(lost.state.value.connected)
+        lost.closeLink()
+
+        lost.reconnect()
+        waitFor("the connection") {
+            val now = lost.state.value.connection
+            check(now !is DocConnection.Failed) { "failed: ${kind((now as DocConnection.Failed).fault)}" }
+            now == DocConnection.Opened
+        }
+        assertSame(body, lost.state.value.body)
+        // The link and what the document still loads are read through the new connection.
+        lost.tapLink(0)
+        waitFor("the list") { lost.state.value.link != null }
+        val linked = lost.state.value.link?.linked
+        assertTrue(kind(linked), linked is LinkedPath.File)
+        val answers = shown(lost, answered = 2)
+        say("reconnected", "answers" to answers.given.toSortedMap())
+        assertEquals(mapOf("l1.png" to "bytes", "l2.png" to "bytes"), answers.given.toMap())
     }
 
     /** The app's own lines in the device's log. */
