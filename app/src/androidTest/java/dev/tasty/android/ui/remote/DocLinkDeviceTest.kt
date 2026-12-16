@@ -226,11 +226,11 @@ class DocLinkDeviceTest {
             waitFor("the top") { scrollY() == 0 }
         }
 
-        fun text(id: Int): String {
-            var text = ""
-            scenario.onActivity { text = it.getString(id) }
-            return text
-        }
+        /**
+         * The words of [id]. Not through [scenario], which first waits for the main thread to be
+         * idle: while a band's bar runs, that can take until the bar stops.
+         */
+        fun text(id: Int): String = instrumentation.targetContext.getString(id)
 
         override fun close() {
             scenario.onActivity { surface.end() }
@@ -251,8 +251,7 @@ class DocLinkDeviceTest {
 
     /**
      * Where the app says [text] on the screen, in the window on top, or null. Read from Compose
-     * itself: a read of the accessibility tree goes through the whole page of the WebView, and took
-     * over 20 seconds at times.
+     * itself: the accessibility tree has the whole page of the WebView in it.
      */
     private fun find(text: String): Rect? {
         var place: Rect? = null
@@ -296,7 +295,6 @@ class DocLinkDeviceTest {
     ) {
         var place: Rect? = null
         waitFor(what) {
-            instrumentation.waitForIdleSync()
             val before = find()
             Thread.sleep(SETTLE_MS)
             place = find()
