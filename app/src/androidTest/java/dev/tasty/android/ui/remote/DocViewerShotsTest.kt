@@ -43,8 +43,8 @@ import java.time.Instant
  * the design: both bands over a Markdown document whose images did not load, receiving with and
  * without a size, past the limit, a document that cannot be shown, a renderer that ended, a
  * document left after its connection with the images it still had to load, the lists and bands of
- * links, and Explorer's size
- * question and over-the-limit band for a document. The documents are rendered by the app's
+ * links, a document in focus and out of it, and Explorer's size question and over-the-limit band for
+ * a document. The documents are rendered by the app's
  * renderer and shown in its frame; their images are answered as a read that failed, so no
  * connection is opened.
  */
@@ -176,6 +176,10 @@ class DocViewerShotsTest {
             val state = shown.copy(connection = connection, noNetwork = noNetwork, connected = false)
             viewer("doc-$tag-reconnect-$name", README, state, listener)
         }
+        // In line behind a connection that can be named: its words, and the button that cancels it.
+        val ahead = words(R.string.conn_queued_body, words(OwnerKind.Explorer.label), "staging-db")
+        val queued = checkNotNull(connectionBandFeedback(DocConnection.Queued(null), false, ahead, README.name, place))
+        drawn("doc-$tag-reconnect-queued-ahead") { FeedbackBand(queued, {}, busy = true) }
         // Every band at once: they take half of the height and scroll there.
         val bands = DocBands(blocked = BlockedKind.entries.toSet(), emptied = true)
         val opening = shown.copy(connection = DocConnection.Opening, connected = false)
@@ -221,6 +225,8 @@ class DocViewerShotsTest {
             for ((what, result) in copied) {
                 viewer("doc-$tag-$what-copied", README, shown.copy(linkResult = result), failing)
             }
+            viewer("doc-$tag-focused", README, shown, failing)
+            viewer("doc-$tag-unfocused", README, shown, failing, focused = false)
             reconnects(tag, shown, failing)
             links(tag, shown, failing)
 
