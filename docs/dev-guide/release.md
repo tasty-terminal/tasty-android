@@ -11,8 +11,8 @@
 
 판은 `app/build.gradle.kts`의 `defaultConfig`에 있는 두 값이다.
 
-- `versionName`: `MAJOR.MINOR.PATCH`. 태그 이름(`v` 뒤)과 같아야 한다.
-- `versionCode`: 정수. 릴리스마다 앞 릴리스보다 크게 올린다. 같거나 작으면 앞 판 위에 설치되지 않는다.
+- `versionName`: `MAJOR.MINOR.PATCH`, 시험판은 `MAJOR.MINOR.PATCH-alpha.N`(예: `0.1.0-alpha.1`, N은 1부터). 태그 이름(`v` 뒤)과 같아야 한다. `-`가 있는 판은 GitHub에 Pre-release로 올라가고 최신 릴리스로 표시되지 않는다. 시험판 뒤의 정식판은 접미사를 뗀 같은 판이다(`0.1.0-alpha.2` 다음 `0.1.0`).
+- `versionCode`: 정수. 릴리스마다 앞 릴리스보다 크게 올린다. 시험판도 한 번씩 센다. 같거나 작으면 앞 판 위에 설치되지 않는다.
 
 앱 id: `applicationId`와 `namespace`는 둘 다 `io.github.tasty_terminal.tasty`다(사용자 결정 2026-12-10). 데스크톱 macOS 번들 id `io.github.tasty-terminal.tasty`와 같은 계열이고, Android id에는 하이픈을 쓸 수 없어 `tasty_terminal`로 적는다. 배포 뒤에는 `applicationId`를 바꿀 수 없다. 바꾸면 다른 앱이 되어 이미 설치한 앱이 업데이트를 받지 못한다. `namespace`와 Kotlin 소스 패키지 `dev.tasty.android`는 내부 이름이라 배포 뒤에도 바꿀 수 있다.
 

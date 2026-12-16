@@ -52,8 +52,9 @@ jobs:
 
       # A versionCode that is not above the last release's cannot be installed over it. The last
       # release is the highest v* tag in the history of origin/main, so a v* tag that was refused
-      # for not being on main does not count. On a tag push the tag being released is left out by
-      # its name; a run by hand leaves out no tag.
+      # for not being on main does not count; a pre-release (v0.1.0-alpha.1) sorts below its release
+      # (v0.1.0). On a tag push the tag being released is left out by its name; a run by hand leaves
+      # out no tag.
       - name: versionCode is above the last release tag
         run: |
           version_code() {
@@ -69,7 +70,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             self=$GITHUB_REF_NAME
           fi
-          last=$(git tag --list 'v*' --merged origin/main --sort=-v:refname | awk -v self="$self" '$0 != self' | head -n 1)
+          last=$(git -c versionsort.suffix=- tag --list 'v*' --merged origin/main --sort=-v:refname | awk -v self="$self" '$0 != self' | head -n 1)
           if [ -z "$last" ]; then
             echo "no v* tag on origin/main${self:+ other than $self}, so this is the first release; versionCode $now is not compared"
             exit 0
@@ -279,5 +280,10 @@ jobs:
           tag=$GITHUB_REF_NAME
           apk="tasty-android-$tag.apk"
           mv signed/app-release.apk "$apk"
-          gh release create "$tag" --verify-tag --title "$tag" --generate-notes \
+          # A version with a suffix (0.1.0-alpha.1) is a pre-release, never the latest release.
+          kind=()
+          if [[ "$tag" == *-* ]]; then
+            kind=(--prerelease)
+          fi
+          gh release create "$tag" --verify-tag --title "$tag" --generate-notes "${kind[@]}" \
             "$apk" signed/THIRD_PARTY_NOTICES.txt
