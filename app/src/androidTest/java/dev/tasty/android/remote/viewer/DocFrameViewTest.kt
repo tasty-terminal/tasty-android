@@ -3,6 +3,7 @@ package dev.tasty.android.remote.viewer
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
+import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.remote.viewer.DocBench.Companion.settle
@@ -79,20 +80,18 @@ class DocFrameViewTest {
     }
 
     @Test
-    fun theGroundOfAMarkdownPageFollowsTheFocusAndAnHtmlPageKeepsItsOwn() =
+    fun aMarkdownPageShowsTheGroundBehindItAndAnHtmlPageItsOwn() =
         DocBench().use { bench ->
             val style = "<link rel=\"stylesheet\" href=\"/a/doc.css\">"
             val text = "<!doctype html><html><head>$style</head><body><p>view</p><img src=\"done.png\"></body></html>"
             val generation = bench.showAndWait(DocPage(DocKind.Markdown, "$folder/v.html", text))
-            assertTrue("focused", waitFor { bench.ground() == FOCUSED })
-            bench.onMain { bench.frame.focused = false }
-            assertTrue("unfocused", waitFor { bench.ground() == UNFOCUSED })
+            for (color in listOf(Color.BLACK, Color.BLUE, Color.BLACK)) {
+                bench.onMain { (bench.frame.view.parent as View).setBackgroundColor(color) }
+                assertTrue("$color", waitFor { bench.ground() == color })
+            }
             assertEquals(1, bench.requests(generation).count { it.route == DocRoute.Document })
             bench.showAndWait(page(DocKind.Html))
             assertTrue("an HTML page", waitFor { bench.ground() == Color.WHITE })
-            bench.onMain { bench.frame.focused = true }
-            settle()
-            assertEquals(Color.WHITE, bench.ground())
         }
 
     @Test
@@ -150,7 +149,5 @@ class DocFrameViewTest {
         const val FILLER = 120
         const val BETWEEN_TAPS_MS = 300L
         const val CORNER_PX = 60
-        const val FOCUSED = 0xFF000000.toInt()
-        const val UNFOCUSED = 0xFF1E1E2E.toInt()
     }
 }

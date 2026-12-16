@@ -9,7 +9,7 @@
     --tasty-doc-style: 1;
 }
 
-/* Bed: the WebView's own ground, md-doc-bg with focus and surface-markdown-unfocused-bg without.
+/* Bed: the ground behind the WebView, md-doc-bg with focus and surface-markdown-unfocused-bg without.
    Column: space-sm above and below, android-popup-padding-x at the sides, at most
    size-640 wide, in the middle. */
 html {

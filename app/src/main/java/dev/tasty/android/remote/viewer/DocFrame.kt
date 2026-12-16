@@ -249,23 +249,6 @@ class DocFrame(
         view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
-    /** Whether the frame's surface is in focus: the ground a Markdown page shows through it says so. */
-    var focused: Boolean = true
-        @MainThread
-        set(value) {
-            if (field == value) return
-            field = value
-            if (!closed) ground()
-        }
-
-    /** The ground under the page: the surface's bed for a Markdown page, white for one that sets its own. */
-    @MainThread
-    private fun ground() {
-        val fitted = view.settings.useWideViewPort
-        val bed = if (focused) MARKDOWN_BED else MARKDOWN_BED_UNFOCUSED
-        view.setBackgroundColor(if (fitted) Color.WHITE else bed)
-    }
-
     /** The generation of the page shown last, 0 before the first. */
     val currentGeneration: Long get() = generation
 
@@ -322,7 +305,7 @@ class DocFrame(
 
     /**
      * Sets the view for a page of [kind]. A Markdown page (and a diagram page) has no pinch zoom,
-     * and its text follows the system font size; its ground is the document's. An HTML or SVG page
+     * and its text follows the system font size; its ground is the one behind the view. An HTML or SVG page
      * wider than the screen opens fitted to the width and zooms with two fingers, with no zoom
      * buttons; its text is as the page sets it, on the WebView's white. The WebView never darkens a
      * page.
@@ -342,7 +325,9 @@ class DocFrame(
         settings.loadWithOverviewMode = fitted
         val fontScale = context.resources.configuration.fontScale
         settings.textZoom = if (fitted) FULL_TEXT_ZOOM else Math.round(fontScale * FULL_TEXT_ZOOM)
-        ground()
+        // A Markdown page shows what is behind the view, so the surface's bed can change with the focus
+        // under it: a WebView can keep the color it had when its page loaded.
+        view.setBackgroundColor(if (fitted) Color.WHITE else Color.TRANSPARENT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             settings.isAlgorithmicDarkeningAllowed = false
         } else {
@@ -741,12 +726,6 @@ class DocFrame(
 
         /** The text zoom of text at the size the page sets. */
         private const val FULL_TEXT_ZOOM = 100
-
-        /** The ground of a Markdown page (`md-doc-bg`), drawn before the page's own. */
-        private const val MARKDOWN_BED = 0xFF000000.toInt()
-
-        /** `surface-markdown-unfocused-bg`, the ground of a Markdown page without focus. */
-        private const val MARKDOWN_BED_UNFOCUSED = 0xFF1E1E2E.toInt()
 
         /** The generations of all frames of the process. */
         private val generations = AtomicLong()

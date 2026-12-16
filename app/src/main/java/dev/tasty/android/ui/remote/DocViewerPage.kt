@@ -186,13 +186,12 @@ private fun DocBandsShown(
 
 /**
  * The shown document [drawn] in the frame [surface] keeps for it: the document stays as it is while
- * another tab shows. Its ground shows whether the viewer is [focused].
+ * another tab shows. A Markdown document shows the surface's bed behind it.
  */
 @Composable
 fun KeptDocFrame(
     surface: ViewerSurface,
     drawn: DocDrawn,
-    focused: Boolean,
     modifier: Modifier = Modifier,
 ) {
     key(drawn) {
@@ -203,22 +202,17 @@ fun KeptDocFrame(
                     (view.parent as? ViewGroup)?.removeView(view)
                 }
             },
-            update = { surface.frameOf(drawn).focused = focused },
             modifier = modifier.fillMaxSize(),
         )
     }
 }
 
-/**
- * The shown document [drawn] in a [DocFrame] of its own that answers to [listener]. Its ground
- * shows whether the viewer is [focused].
- */
+/** The shown document [drawn] in a [DocFrame] of its own that answers to [listener]. */
 @Composable
 fun DocFrameView(
     drawn: DocDrawn,
     listener: DocListener,
     modifier: Modifier = Modifier,
-    focused: Boolean = true,
 ) {
     val context = LocalContext.current
     key(drawn) {
@@ -226,7 +220,6 @@ fun DocFrameView(
         DisposableEffect(frame) { onDispose { frame.close() } }
         AndroidView(
             factory = { frame.view.also { frame.show(drawn.page) } },
-            update = { frame.focused = focused },
             modifier = modifier.fillMaxSize(),
         )
     }

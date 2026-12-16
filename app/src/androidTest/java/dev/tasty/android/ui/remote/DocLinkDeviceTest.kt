@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -11,6 +12,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +28,7 @@ import dev.tasty.android.remote.files.FileSource
 import dev.tasty.android.remote.files.RemoteFiles
 import dev.tasty.android.remote.viewer.AppDocRenderer
 import dev.tasty.android.remote.viewer.DocLink
+import dev.tasty.android.ui.TastyTokens
 import dev.tasty.android.ui.theme.TastyTheme
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,13 +158,16 @@ class DocLinkDeviceTest {
                 onOpen = { opened += it },
             )
         private lateinit var surface: ViewerSurface
+        val focused = mutableStateOf(true)
         val scenario: ActivityScenario<ComponentActivity> = ActivityScenario.launch(ComponentActivity::class.java)
 
         init {
             scenario.onActivity { activity ->
                 surface = ViewerSurface(activity.applicationContext, "no-such-profile", file, model)
                 activity.setContent {
-                    TastyTheme(darkTheme = true) { RemoteSurfaceView(surface, false, {}, {}, {}, { folders += it }) }
+                    TastyTheme(darkTheme = true) {
+                        RemoteSurfaceView(surface, false, {}, {}, {}, { folders += it }, focused.value)
+                    }
                 }
                 surface.start()
             }
@@ -377,6 +384,33 @@ class DocLinkDeviceTest {
             assertTrue(bench.model.state.value.body is DocBody.Shown)
         }
 
+    /** The color at the right edge of the document, where its text does not reach. */
+    private fun Bench.ground(): Int {
+        var x = 0
+        var y = 0
+        scenario.onActivity {
+            val place = IntArray(2)
+            frame().getLocationOnScreen(place)
+            x = place[0] + frame().width - EDGE_PX
+            y = place[1] + frame().height / 2
+        }
+        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        return shot.copy(Bitmap.Config.ARGB_8888, false).getPixel(x, y)
+    }
+
+    @Test
+    fun theGroundFollowsTheFocusWhileTheDocumentShows() =
+        Bench().use { bench ->
+            for (focused in listOf(true, false, true)) {
+                bench.scenario.onActivity { bench.focused.value = focused }
+                val bed = if (focused) TastyTokens.surfaceBedFocused else TastyTokens.surfaceBedUnfocused
+                waitFor("the ground, focused $focused") { bench.ground() == bed.toArgb() }
+                // A document at rest keeps it, too.
+                Thread.sleep(REST_MS)
+                assertEquals(bed.toArgb(), bench.ground())
+            }
+        }
+
     @Test
     fun aDocumentOpenedAtAPlaceGoesThere() =
         Bench(target = "far").use { bench ->
@@ -391,6 +425,8 @@ class DocLinkDeviceTest {
         const val SETTLE_MS = 400L
         const val TAP_MS = 50L
         const val SCROLLED = 700
+        const val REST_MS = 2_000L
+        const val EDGE_PX = 8
 
         /** The number of the link to a file in [TEXT]. */
         const val FILE_LINK = 2

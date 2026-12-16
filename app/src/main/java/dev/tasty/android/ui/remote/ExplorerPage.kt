@@ -722,7 +722,7 @@ private fun DocViewer(
             onCloseLinkResult = model::closeLinkResult,
             onCloseConnection = model::closeConnection,
             onConnectionAction = { act(it, band = true) },
-        ) { drawn -> KeptDocFrame(surface, drawn, focused) }
+        ) { drawn -> KeptDocFrame(surface, drawn) }
         if (!covered) {
             val drawn = (state.body as? DocBody.Shown)?.drawn
             val link = state.link
