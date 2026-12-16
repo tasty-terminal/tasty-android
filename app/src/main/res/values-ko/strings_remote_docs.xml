@@ -12,6 +12,7 @@
   <!-- A document that cannot be shown -->
   <string name="doc_failed_title">이 문서를 표시할 수 없습니다</string>
   <string name="doc_failed_body">문서 내용이 손상되었거나 .%1$s 확장자와 일치하지 않습니다.</string>
+  <string name="doc_renderer_gone_body">뷰어가 예기치 않게 중단되었습니다.</string>
 
   <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
   <string name="doc_blocked_title">Tasty에서 이 문서가 불러오는 항목 일부를 차단했습니다</string>

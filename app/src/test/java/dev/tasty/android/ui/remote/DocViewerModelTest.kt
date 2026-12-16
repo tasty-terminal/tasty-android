@@ -36,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -304,10 +305,16 @@ class DocViewerModelTest {
     }
 
     @Test
-    fun aRendererThatEndedTakesTheDocumentsPlace() {
+    fun aRendererThatEndedTakesTheDocumentsPlaceUntilItIsReceivedAgain() {
         shownDoc()
+        val before = model.state.value.body
         model.observed(DocEvent.RendererGone(crashed = true))
         assertEquals(DocFault.Doc(WebViewFailure.RendererGone(crashed = true)), fault())
+        model.retry()
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        waitFor { body is DocBody.Shown }
+        // A document of its own, so the surface gives it a new frame.
+        assertNotSame(before, model.state.value.body)
     }
 
     @Test

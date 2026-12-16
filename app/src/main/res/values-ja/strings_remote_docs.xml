@@ -12,6 +12,7 @@
   <!-- A document that cannot be shown -->
   <string name="doc_failed_title">このドキュメントを表示できません</string>
   <string name="doc_failed_body">ドキュメントの内容が破損しているか、拡張子 .%1$s と一致しません。</string>
+  <string name="doc_renderer_gone_body">ビューアが予期せず停止しました。</string>
 
   <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
   <string name="doc_blocked_title">Tasty がこのドキュメントの読み込み対象の一部をブロックしました</string>

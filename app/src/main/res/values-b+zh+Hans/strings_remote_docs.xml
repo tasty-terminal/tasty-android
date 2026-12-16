@@ -12,6 +12,7 @@
   <!-- A document that cannot be shown -->
   <string name="doc_failed_title">无法显示此文档</string>
   <string name="doc_failed_body">文档内容已损坏，或与扩展名 .%1$s 不匹配。</string>
+  <string name="doc_renderer_gone_body">查看器意外停止。</string>
 
   <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
   <string name="doc_blocked_title">Tasty 已阻止此文档加载部分内容</string>

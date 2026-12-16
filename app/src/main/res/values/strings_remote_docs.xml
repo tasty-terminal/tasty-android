@@ -12,6 +12,7 @@
   <!-- A document that cannot be shown -->
   <string name="doc_failed_title">Can\'t show this document</string>
   <string name="doc_failed_body">Its content is damaged or does not match the .%1$s extension.</string>
+  <string name="doc_renderer_gone_body">The viewer stopped unexpectedly.</string>
 
   <!-- The bands over a document: what was blocked, one line for each kind, and what was left empty -->
   <string name="doc_blocked_title">Tasty blocked some of what this document loads</string>

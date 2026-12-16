@@ -27,8 +27,8 @@ fun docFeedback(
     }
 
 /**
- * The feedback of a document the frame cannot show. A renderer that ended has no design of its
- * own yet: it shows the title of a document that cannot be shown, with no reason it does not have.
+ * The feedback of a document the frame cannot show. A renderer that ended says nothing of the
+ * document, as Android can end it to free memory, so Try again receives the document again.
  */
 fun webViewFeedback(
     failure: WebViewFailure,
@@ -41,7 +41,11 @@ fun webViewFeedback(
         }
 
         is WebViewFailure.RendererGone -> {
-            failed(words(R.string.doc_failed_title))
+            failed(
+                words(R.string.doc_failed_title),
+                words(R.string.doc_renderer_gone_body),
+                actions = listOf(FeedbackAction.TryAgain),
+            )
         }
     }
 

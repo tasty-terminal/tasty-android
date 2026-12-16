@@ -128,9 +128,10 @@ class DocFeedbackTest {
         val upper = webViewFeedback(WebViewFailure.DocFailed(FileFormat.Html), "INDEX.HTM")
         assertEquals(words(R.string.doc_failed_body, "HTM"), upper.body)
 
-        // The renderer that ended has no design of its own: the title, no reason, no button.
         val gone = webViewFeedback(WebViewFailure.RendererGone(crashed = true), "a.md")
-        assertEquals(failed(words(R.string.doc_failed_title)), gone)
+        assertEquals(words(R.string.doc_failed_title), gone.title)
+        assertEquals(words(R.string.doc_renderer_gone_body), gone.body)
+        assertEquals(listOf(FeedbackAction.TryAgain), gone.actions)
     }
 
     @Test
