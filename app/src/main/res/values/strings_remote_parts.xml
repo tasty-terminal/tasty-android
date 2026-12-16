@@ -2,6 +2,7 @@
 <resources>
   <!-- Words the shared parts of the remote pages draw themselves. -->
   <string name="page_back">Back</string>
+  <string name="popup_close">Close</string>
   <string name="page_more">More</string>
   <plurals name="text_show_all">
     <item quantity="one">Show %1$d line</item>

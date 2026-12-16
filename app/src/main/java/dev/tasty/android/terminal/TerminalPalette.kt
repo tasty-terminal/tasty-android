@@ -17,6 +17,12 @@ class TerminalPalette(
         require(ansi.size == ANSI_COUNT) { "ANSI palette needs $ANSI_COUNT colors, got ${ansi.size}" }
     }
 
+    /** The same colors with another default text color and ground. */
+    fun on(
+        foreground: Int,
+        background: Int,
+    ) = TerminalPalette(foreground, background, cursor, ansi)
+
     /** Resolves a foreground color. Bold text uses the bright variant of the first eight colors. */
     fun foreground(
         color: CellColor,
@@ -79,11 +85,11 @@ class TerminalPalette(
             b: UByte,
         ): Int = opaque(r.toInt(), g.toInt(), b.toInt())
 
-        /** Dark default theme. */
+        /** Dark default theme, for the terminal in focus. */
         val DARK =
             TerminalPalette(
                 foreground = 0xFFCDD6F4.toInt(),
-                background = 0xFF1E1E2E.toInt(),
+                background = 0xFF000000.toInt(),
                 cursor = 0xFFF5E0DC.toInt(),
                 ansi =
                     intArrayOf(
@@ -105,5 +111,8 @@ class TerminalPalette(
                         0xFFA6ADC8.toInt(),
                     ),
             )
+
+        /** [DARK] for a terminal without focus. */
+        val DARK_UNFOCUSED = DARK.on(foreground = 0xFFA6ADC8.toInt(), background = 0xFF1E1E2E.toInt())
     }
 }

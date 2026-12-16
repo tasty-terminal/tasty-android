@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import dev.tasty.android.ui.parts.LineText
 import dev.tasty.android.ui.TastyTokens as T
 
 /** One item of a [ListPopup]. Every item is one row unit tall. */
@@ -78,7 +79,8 @@ sealed interface PopupItem {
  * The list is a whole number of rows tall and scrolling rests on row edges, so a row is never shown
  * in part. While rows are out of view a scroll lane stands at the right. Tapping the scrim or going
  * back closes the popup without a choice; choosing a row runs it and closes the popup. [onBack],
- * when given, is what going back does instead.
+ * when given, is what going back does instead. [sub] is a second line under the title, for words
+ * that stay in view while the rows scroll.
  */
 @Composable
 fun ListPopup(
@@ -87,8 +89,9 @@ fun ListPopup(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = onDismiss,
+    sub: String? = null,
 ) {
-    PopupFrame(title, onDismiss, modifier, onBack) { room ->
+    PopupFrame(title, onDismiss, modifier, onBack, sub) { room ->
         val listRoom = room - T.androidPopupTitleHeight - T.borderWidth * 2
         val fitting = (listRoom / T.androidPopupRowHeight).toInt()
         val rows = fitting.coerceIn(1, items.size.coerceAtLeast(1))
@@ -107,6 +110,7 @@ internal fun PopupFrame(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = onDismiss,
+    sub: String? = null,
     content: @Composable (room: Dp) -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -129,21 +133,24 @@ internal fun PopupFrame(
                 // Taps inside the popup must not reach the scrim.
                 .clickable(interactionSource = null, indication = null, onClick = {}),
         ) {
-            PopupTitle(title)
+            PopupTitle(title, sub)
             content(room)
         }
     }
 }
 
 @Composable
-private fun PopupTitle(title: String) {
-    Box(
+private fun PopupTitle(
+    title: String,
+    sub: String?,
+) {
+    Column(
         Modifier
             .fillMaxWidth()
             .height(T.androidPopupTitleHeight)
             .bottomRule(T.menuSeparator)
             .padding(horizontal = T.androidPopupPaddingX),
-        contentAlignment = Alignment.CenterStart,
+        verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = title,
@@ -153,6 +160,7 @@ private fun PopupTitle(title: String) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (sub != null) LineText(sub, T.fontSizeCaption, T.textSecondary)
     }
 }
 

@@ -107,8 +107,9 @@ class DocViewerShotsTest {
         file: ViewerFile,
         state: DocViewerState,
         listener: DocListener? = null,
+        focused: Boolean = true,
     ) = drawn(name, settle = if (listener != null) DOC_SETTLE_MS else 0L) {
-        DocViewerContent(file, state, place, false, {}, {}, {}) { drawn ->
+        DocViewerContent(file, state, place, false, {}, {}, {}, focused = focused) { drawn ->
             listener?.let { DocFrameView(drawn, it) }
         }
     }
@@ -167,6 +168,7 @@ class DocViewerShotsTest {
             viewer("doc-$tag-bands", README, DocViewerState(DocBody.Shown(readme), allBands), failing)
             viewer("doc-$tag-shown-lost", README, DocViewerState(DocBody.Shown(readme)), failing)
             val site = rendered(words, FileFormat.Html, SITE.name, SITE_TEXT)
+            viewer("doc-$tag-html-unfocused", SITE, DocViewerState(DocBody.Shown(site)), failing(words, false), false)
             viewer("doc-$tag-shown-lost-html", SITE, DocViewerState(DocBody.Shown(site)), failing(words, false))
 
             val shown = DocViewerState(DocBody.Shown(readme))

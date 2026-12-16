@@ -14,23 +14,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.tasty.android.remote.files.FileFormat
+import dev.tasty.android.remote.files.Viewer
+import dev.tasty.android.remote.files.ViewerDispatch
 import dev.tasty.android.remote.viewer.DocDrawn
 import dev.tasty.android.remote.viewer.DocFrame
 import dev.tasty.android.remote.viewer.DocListener
 import dev.tasty.android.remote.viewer.DocLoadLimit
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
-import dev.tasty.android.ui.parts.PageFrame
+import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.lineStyle
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * The document viewer of [file] in [state]: the title row (the name, and the path under it),
+ * The document viewer of [file] in [state]: the head (the host, and the path under it),
  * the bands, and the document ([document]) or what takes its place. The bands sit under the title
  * row over the document, blocked first, then emptied; each closes ([onCloseBlocked],
  * [onCloseEmptied]), and last the result of a link ([onCloseLinkResult], its button
  * [onLinkResultAction]). Cancel closes the viewer (the Cancel action).
+ * An HTML or SVG document paints its own ground, so an edge shows whether the viewer is [focused].
  */
 @Composable
 fun DocViewerContent(
@@ -43,10 +47,12 @@ fun DocViewerContent(
     onCloseEmptied: () -> Unit,
     onCloseLinkResult: () -> Unit = {},
     onLinkResultAction: (FeedbackAction) -> Unit = {},
+    focused: Boolean = true,
     document: @Composable (DocDrawn) -> Unit,
 ) {
     val body = state.body
-    PageFrame(file.name, onBack = null, sub = file.path, subIsPath = true) {
+    val format = (ViewerDispatch.viewerOf(file.name) as? Viewer.Document)?.format
+    SurfaceFrame(place.alias, file.path, focused, edge = format != FileFormat.Markdown) {
         val receiving = body is DocBody.Receiving
         if (state.noNetwork && receiving) {
             FeedbackBand(
@@ -139,12 +145,13 @@ private fun DocBandsShown(
 
 /**
  * The shown document [drawn] in the frame [surface] keeps for it: the document stays as it is while
- * another tab shows.
+ * another tab shows. Its ground shows whether the viewer is [focused].
  */
 @Composable
 fun KeptDocFrame(
     surface: ViewerSurface,
     drawn: DocDrawn,
+    focused: Boolean,
     modifier: Modifier = Modifier,
 ) {
     key(drawn) {
@@ -155,6 +162,7 @@ fun KeptDocFrame(
                     (view.parent as? ViewGroup)?.removeView(view)
                 }
             },
+            update = { surface.frameOf(drawn).focused = focused },
             modifier = modifier.fillMaxSize(),
         )
     }

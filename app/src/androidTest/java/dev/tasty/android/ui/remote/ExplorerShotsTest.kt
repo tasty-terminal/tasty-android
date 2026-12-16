@@ -91,9 +91,10 @@ class ExplorerShotsTest {
         name: String,
         state: ExplorerState,
         maybeLost: Boolean = false,
+        focused: Boolean = true,
         popup: @Composable () -> Unit = {},
     ) = drawn(name) {
-        ExplorerContent(ALIAS, state, place, maybeLost, {}, {}, {}, {}, {})
+        ExplorerContent(ALIAS, state, place, maybeLost, {}, {}, {}, {}, {}, focused = focused)
         popup()
     }
 
@@ -101,7 +102,8 @@ class ExplorerShotsTest {
         name: String,
         body: ImageBody,
         file: ViewerFile = PHOTO,
-    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false) {} }
+        focused: Boolean = true,
+    ) = drawn(name) { ImageViewerContent(file, ImageViewerState(body), place, false, focused) {} }
 
     private fun failed(fault: ExplorerFault) = listing.copy(body = ExplorerBody.Failed(fault))
 
@@ -150,6 +152,8 @@ class ExplorerShotsTest {
             viewer("viewer-$tag-receiving", ImageBody.Receiving(1_048_576, 2_457_600u))
             viewer("viewer-$tag-receiving-unknown", ImageBody.Receiving(786_432, null), PHOTO.copy(size = null))
             viewer("viewer-$tag-shown", ImageBody.Shown(image))
+            viewer("viewer-$tag-unfocused", ImageBody.Shown(image), focused = false)
+            explorer("explorer-$tag-unfocused", listing, focused = false)
             val tooBig = ViewerFailure.DecodeTooLarge(9000, 120, DecodeExcess.Side, DecodeLimit.IMAGE)
             viewer("viewer-$tag-too-big", ImageBody.Failed(ImageFault.File(tooBig)))
             val tooMany = ViewerFailure.DecodeTooLarge(8000, 6000, DecodeExcess.Pixels, DecodeLimit.IMAGE)

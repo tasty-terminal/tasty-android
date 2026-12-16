@@ -41,8 +41,19 @@ import kotlin.math.max
 class TerminalView(
     context: Context,
     private val model: SurfaceSession,
-    private val palette: TerminalPalette = TerminalPalette.DARK,
+    private val focusedPalette: TerminalPalette = TerminalPalette.DARK,
+    private val unfocusedPalette: TerminalPalette = TerminalPalette.DARK_UNFOCUSED,
 ) : View(context) {
+    private val palette get() = if (lit) focusedPalette else unfocusedPalette
+
+    /** Whether the terminal shows that it is the surface in focus: its ground and its default text say so. */
+    var lit: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            setBackgroundColor(palette.background)
+        }
+
     var onTap: () -> Unit = {}
 
     var active: Boolean = false

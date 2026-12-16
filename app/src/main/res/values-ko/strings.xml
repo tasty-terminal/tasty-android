@@ -23,6 +23,7 @@
   <string name="tab_move_right">오른쪽으로 이동</string>
   <string name="about">정보</string>
   <string name="menu_exit">종료</string>
+  <string name="menu_exit_hint">한 번 더 뒤로 가면 종료됩니다</string>
   <string name="about_version">버전 %1$s</string>
   <string name="open_source_licenses">오픈소스 라이선스</string>
   <string name="ssh_password_title">비밀번호</string>

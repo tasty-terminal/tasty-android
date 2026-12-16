@@ -70,6 +70,8 @@ class BackMenuTest {
             scenario.back()
             waitUntil("the menu opens") { find { it.text?.toString() == heading } != null }
             assertFalse(scenario.finishing())
+            val hint = scenario.text(R.string.menu_exit_hint)
+            assertTrue(find { it.text?.toString() == hint } != null)
             shot("back-menu")
             scenario.back()
             waitUntil("the activity ends") { scenario.state == Lifecycle.State.DESTROYED }
@@ -84,6 +86,8 @@ class BackMenuTest {
             waitUntil("the logo is there") { find { clickLabel(it) == open } != null }
             assertTrue(checkNotNull(find { clickLabel(it) == open }).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             waitUntil("the menu opens") { find { it.text?.toString() == heading } != null }
+            val hint = scenario.text(R.string.menu_exit_hint)
+            assertEquals(null, find { it.text?.toString() == hint })
             scenario.back()
             waitUntil("the menu closes") { find { it.text?.toString() == heading } == null }
             assertFalse(scenario.finishing())

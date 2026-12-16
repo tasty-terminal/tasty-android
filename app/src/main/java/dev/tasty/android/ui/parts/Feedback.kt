@@ -198,6 +198,7 @@ fun Replace(
  * [actions] are [FrameButton]s in a row under the words, at the end, the main one last; they wrap
  * to a new line when they do not fit. A band for a past result takes [onClose] and gets a close
  * button; a band for a condition has none and goes when the condition goes.
+ * The close button stands beside the title and the words only: [detail] and [actions] run under it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -210,80 +211,100 @@ fun Band(
     actions: (@Composable FlowRowScope.() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
-    Row(
+    Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = T.androidPopupRowHeight)
             .background(T.bgSidebar)
             .bottomRule(T.separator)
             .drawBehind { drawRect(tone.ink, size = Size(T.tintEdgeWidth.toPx(), size.height)) }
-            .padding(
-                start = T.tintEdgeWidth + T.androidPopupPaddingX,
-                end = if (onClose == null) T.androidPopupPaddingX else 0.dp,
-            ).semantics { liveRegion = tone.liveRegion },
-        horizontalArrangement = Arrangement.spacedBy(T.spaceMd),
+            .semantics { liveRegion = tone.liveRegion },
     ) {
-        if (tone.glyph != null) {
-            Box(
-                Modifier.padding(top = T.spaceMd).height(lineHeight(T.fontSizeBody)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    tone.glyph,
-                    contentDescription = null,
-                    tint = tone.ink,
-                    modifier = Modifier.size(T.iconSizeMd),
-                )
-            }
-        }
-        Column(
-            // The rule on the bottom edge is inside the band's least height.
-            Modifier.weight(1f).padding(top = T.spaceMd, bottom = T.spaceMd + T.borderWidth),
-            verticalArrangement = Arrangement.spacedBy(T.spaceSm),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = T.tintEdgeWidth + T.androidPopupPaddingX, end = T.androidPopupPaddingX),
+            horizontalArrangement = Arrangement.spacedBy(T.spaceMd),
         ) {
-            Column {
-                if (title != null) {
-                    Text(text = title, style = lineStyle(T.fontSizeBody, T.textPrimary, T.fontWeightSemibold))
-                }
-                if (text != null) {
-                    val ink = if (title != null) T.textSecondary else T.textPrimary
-                    Text(text = text, style = lineStyle(T.fontSizeBody, ink))
+            if (tone.glyph != null) {
+                Box(
+                    Modifier.padding(top = T.spaceMd).height(lineHeight(T.fontSizeBody)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        tone.glyph,
+                        contentDescription = null,
+                        tint = tone.ink,
+                        modifier = Modifier.size(T.iconSizeMd),
+                    )
                 }
             }
-            detail?.invoke()
-            if (actions != null) {
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(T.spaceSm, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(T.spaceSm),
-                    content = actions,
-                )
-            }
-        }
-        if (onClose != null) {
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val dismiss = stringResource(R.string.btn_dismiss)
-            Box(
-                Modifier
-                    .size(T.androidPopupRowHeight)
-                    .background(if (pressed) T.overlayActive else Color.Transparent)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClose,
-                    ).semantics { contentDescription = dismiss },
-                contentAlignment = Alignment.Center,
+            Column(
+                // The rule on the bottom edge is inside the band's least height.
+                Modifier.weight(1f).padding(top = T.spaceMd, bottom = T.spaceMd + T.borderWidth),
+                verticalArrangement = Arrangement.spacedBy(T.spaceSm),
             ) {
-                Icon(
-                    TastyIcons.close,
-                    contentDescription = null,
-                    tint = T.iconButtonFg,
-                    modifier = Modifier.size(T.iconSizeMd),
-                )
+                val under = if (detail != null || actions != null) T.spaceSm else T.spaceMd
+                // Only the words leave the close button its room; what comes after them starts under it.
+                val beside =
+                    if (onClose == null) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .padding(end = T.androidPopupRowHeight + T.spaceMd - T.androidPopupPaddingX)
+                            .heightIn(min = T.androidPopupRowHeight - T.spaceMd - under)
+                    }
+                Column(beside) {
+                    if (title != null) {
+                        Text(text = title, style = lineStyle(T.fontSizeBody, T.textPrimary, T.fontWeightSemibold))
+                    }
+                    if (text != null) {
+                        val ink = if (title != null) T.textSecondary else T.textPrimary
+                        Text(text = text, style = lineStyle(T.fontSizeBody, ink))
+                    }
+                }
+                detail?.invoke()
+                if (actions != null) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(T.spaceSm, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(T.spaceSm),
+                        content = actions,
+                    )
+                }
             }
         }
+        if (onClose != null) CloseButton(onClose, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** The button that closes a band, one row unit square. */
+@Composable
+private fun CloseButton(
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val dismiss = stringResource(R.string.btn_dismiss)
+    Box(
+        modifier
+            .size(T.androidPopupRowHeight)
+            .background(if (pressed) T.overlayActive else Color.Transparent)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClose,
+            ).semantics { contentDescription = dismiss },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            TastyIcons.close,
+            contentDescription = null,
+            tint = T.iconButtonFg,
+            modifier = Modifier.size(T.iconSizeMd),
+        )
     }
 }
 

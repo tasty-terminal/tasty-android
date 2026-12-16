@@ -23,6 +23,7 @@
   <string name="tab_move_right">右へ移動</string>
   <string name="about">このアプリについて</string>
   <string name="menu_exit">終了</string>
+  <string name="menu_exit_hint">もう一度戻ると終了します</string>
   <string name="about_version">バージョン %1$s</string>
   <string name="open_source_licenses">オープンソースライセンス</string>
   <string name="ssh_password_title">パスワード</string>

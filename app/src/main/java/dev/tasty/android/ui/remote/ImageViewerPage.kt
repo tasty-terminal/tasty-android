@@ -28,7 +28,7 @@ import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.ListRow
-import dev.tasty.android.ui.parts.PageFrame
+import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.parts.TitleAction
@@ -66,6 +66,7 @@ fun ImageViewerContent(
     state: ImageViewerState,
     place: FeedbackPlace,
     maybeLost: Boolean,
+    focused: Boolean = true,
     onAction: (FeedbackAction) -> Unit,
 ) {
     val body = state.body
@@ -84,7 +85,7 @@ fun ImageViewerContent(
                 InfoRow(shown, file.size, zoom)
             }
         }
-    PageFrame(file.name, onBack = null, sub = file.path, subIsPath = true, actions = listOf(fit), bar = bar) {
+    SurfaceFrame(place.alias, file.path, focused, actions = listOf(fit), bar = bar) {
         val receiving = body is ImageBody.Receiving
         if (state.noNetwork && receiving) {
             FeedbackBand(
@@ -183,7 +184,7 @@ private fun InfoRow(
 }
 
 /**
- * The image in the middle of the area, on the page ground, fitted or at [zoom] and moved by
+ * The image in the middle of the area, on the surface's bed, fitted or at [zoom] and moved by
  * [offset] from the middle. An image with transparent parts has a checker under its own rectangle.
  */
 @Composable

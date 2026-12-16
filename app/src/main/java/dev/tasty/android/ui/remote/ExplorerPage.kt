@@ -38,7 +38,7 @@ import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.Mark
 import dev.tasty.android.ui.parts.MarkTone
-import dev.tasty.android.ui.parts.PageFrame
+import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowList
@@ -65,7 +65,7 @@ object ExplorerDestination : RemoteDestination {
  * The surface of [surface], an Explorer or a viewer. A cancel in it closes it ([onClose]). Go to
  * Remote, of a host deleted, goes to the list of hosts ([onGoToRemote]). A document's link to a
  * folder opens Explorer there ([onOpenExplorer]). While something covers the workspace ([covered])
- * it asks nothing.
+ * it asks nothing. It shows whether it is the surface in focus ([focused]).
  */
 @Composable
 fun RemoteSurfaceView(
@@ -75,6 +75,7 @@ fun RemoteSurfaceView(
     onGoToRemote: () -> Unit,
     onOpenGit: (folder: String) -> Unit,
     onOpenExplorer: (folder: String) -> Unit,
+    focused: Boolean = true,
 ) {
     val closed by surface.closed.collectAsState()
     LaunchedEffect(closed) { if (closed) onClose() }
@@ -99,13 +100,13 @@ fun RemoteSurfaceView(
         }
     when (surface) {
         is ExplorerSurface -> {
-            Explorer(surface.model, profileId, alias, place, net, covered, onGoToRemote, onOpenGit)
+            Explorer(surface.model, profileId, alias, place, net, covered, focused, onGoToRemote, onOpenGit)
         }
 
         is ViewerSurface -> {
             when (val model = surface.model) {
-                is ImageViewerModel -> ImageViewer(model, surface.file, place, net, profileId, onGoToRemote)
-                is DocViewerModel -> DocViewer(surface, model, place, net, covered, onGoToRemote, onOpenExplorer)
+                is ImageViewerModel -> ImageViewer(model, surface.file, place, net, profileId, focused, onGoToRemote)
+                is DocViewerModel -> DocViewer(surface, model, place, net, covered, focused, onGoToRemote, onOpenExplorer)
             }
         }
     }
@@ -125,6 +126,7 @@ private fun Explorer(
     place: FeedbackPlace,
     net: AppNet,
     covered: Boolean,
+    focused: Boolean,
     onGoToRemote: () -> Unit,
     onOpenGit: (folder: String) -> Unit,
 ) {
@@ -141,6 +143,7 @@ private fun Explorer(
             onReload = model::reload,
             onTap = model::tap,
             onOpenGit = { state.folder?.let(onOpenGit) },
+            focused = focused,
             onCloseBand = model::closeBand,
             onAction = { action -> explorerAction(action, model, activity, onGoToRemote) },
             onBandAction = { action ->
@@ -263,6 +266,7 @@ fun ExplorerContent(
     onAction: (FeedbackAction) -> Unit,
     onBandAction: (FeedbackAction) -> Unit = onAction,
     onOpenGit: () -> Unit = {},
+    focused: Boolean = true,
 ) {
     val body = state.body
     val actions =
@@ -276,7 +280,7 @@ fun ExplorerContent(
             ),
         )
     val rereading = (body as? ExplorerBody.Listing)?.rereading == true
-    PageFrame(alias, onBack = null, sub = state.folder, subIsPath = true, actions = actions, busy = rereading) {
+    SurfaceFrame(alias, state.folder, focused, actions = actions, busy = rereading) {
         if (state.noNetwork) {
             FeedbackBand(
                 Feedback(
@@ -593,6 +597,7 @@ private fun ImageViewer(
     place: FeedbackPlace,
     net: AppNet,
     profileId: String,
+    focused: Boolean,
     onGoToRemote: () -> Unit,
 ) {
     val state by model.state.collectAsState()
@@ -603,6 +608,7 @@ private fun ImageViewer(
         state = state,
         place = place,
         maybeLost = maybeLost,
+        focused = focused,
         onAction = { action ->
             when (action) {
                 FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
@@ -636,6 +642,7 @@ private fun DocViewer(
     place: FeedbackPlace,
     net: AppNet,
     covered: Boolean,
+    focused: Boolean,
     onGoToRemote: () -> Unit,
     onOpenExplorer: (folder: String) -> Unit,
 ) {
@@ -652,6 +659,7 @@ private fun DocViewer(
             state = state,
             place = place,
             maybeLost = maybeLost,
+            focused = focused,
             onAction = { action ->
                 when (action) {
                     FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
@@ -679,7 +687,7 @@ private fun DocViewer(
             onCloseLinkResult = model::closeLinkResult,
             // Its only button is Reconnect.
             onLinkResultAction = { model.retry() },
-        ) { drawn -> KeptDocFrame(surface, drawn) }
+        ) { drawn -> KeptDocFrame(surface, drawn, focused) }
         if (!covered) {
             val drawn = (state.body as? DocBody.Shown)?.drawn
             val link = state.link

@@ -23,6 +23,7 @@
   <string name="tab_move_right">向右移动</string>
   <string name="about">关于</string>
   <string name="menu_exit">退出</string>
+  <string name="menu_exit_hint">再返回一次即可退出</string>
   <string name="about_version">版本 %1$s</string>
   <string name="open_source_licenses">开源许可证</string>
   <string name="ssh_password_title">密码</string>

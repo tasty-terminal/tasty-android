@@ -74,6 +74,16 @@ object TastyTokens {
     val accentSuccessStrong = Color(0xFFA6E3A1)
     val accentWarningGlyph = Color(0xFFF9E2AF)
     val accentWarningRaised = Color(0xFFF9E2AF)
+
+    /** `surface-bed-focused`, also `surface-terminal-focused-bg` and `md-doc-bg`: the ground of the surface in focus. */
+    val surfaceBedFocused = Color(0xFF000000)
+
+    /** `surface-bed-unfocused`, also `surface-terminal-unfocused-bg`: the ground of any other surface. */
+    val surfaceBedUnfocused = Color(0xFF1E1E2E)
+    val surfaceTerminalFocusedFg = Color(0xFFCDD6F4)
+    val surfaceTerminalUnfocusedFg = Color(0xFFA6ADC8)
+    val surfaceFocusEdgeFocused = Color(0xFFBAC2DE)
+    val surfaceFocusEdgeUnfocused = Color(0xFF181825)
     val progressFillBg = Color(0xFF89B4FA)
 
     /** `git-diff-hunk-bg`: tint-info-bg, accent-info at the tint fill alpha (0.12). */
@@ -104,6 +114,7 @@ object TastyTokens {
     val iconSizeLg = 24.dp
     val selectionEdgeWidth = 2.dp
     val tintEdgeWidth = 2.dp
+    val surfaceFocusEdgeWidth = 2.dp
     val progressHeight = 4.dp
     val progressRadius = 2.dp
 

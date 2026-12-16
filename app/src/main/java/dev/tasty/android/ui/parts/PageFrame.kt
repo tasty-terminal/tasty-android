@@ -49,7 +49,8 @@ const val TITLE_ACTIONS_MAX = 2
  * The title row of a page: a back button, the [title] with an optional second line, up to
  * [TITLE_ACTIONS_MAX] icon [actions] and a More button. Every target in it is one row unit square.
  *
- * [onBack] null leaves the back button out. [sub] is the second line: an alias, cut at its end,
+ * [onBack] null leaves the back button out; with [closes] the button is a close button, for the first
+ * page of a popup. [head] gives the row the ground of a surface's head. [sub] is the second line: an alias, cut at its end,
  * or with [subIsPath] a path in the mono face, cut at its start so its last part stays in view.
  * [onMore] adds the More button after the actions; the page opens its list popup from it. [busy]
  * draws an indeterminate progress bar on the row's bottom edge while the page loads.
@@ -64,6 +65,8 @@ fun TitleRow(
     actions: List<TitleAction> = emptyList(),
     onMore: (() -> Unit)? = null,
     busy: Boolean = false,
+    closes: Boolean = false,
+    head: Boolean = false,
 ) {
     require(actions.size <= TITLE_ACTIONS_MAX) { "a title row holds at most $TITLE_ACTIONS_MAX actions" }
     val ends = actions.isNotEmpty() || onMore != null
@@ -71,12 +74,13 @@ fun TitleRow(
         modifier
             .fillMaxWidth()
             .height(T.androidPopupTitleHeight)
-            .background(T.bgPanel)
-            .bottomRule(T.menuSeparator),
+            .background(if (head) T.bgSidebar else T.bgPanel)
+            .bottomRule(if (head) T.separator else T.menuSeparator),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
-                TitleButton(TastyIcons.chevronLeft, stringResource(R.string.page_back), true, onBack)
+                val icon = if (closes) TastyIcons.close else TastyIcons.chevronLeft
+                TitleButton(icon, stringResource(if (closes) R.string.popup_close else R.string.page_back), true, onBack)
             }
             Column(
                 Modifier
@@ -142,8 +146,7 @@ private fun TitleButton(
  * A page that covers the area it is placed in, over whatever keeps running under it: the title
  * row, then [content] on the page ground, then an optional bottom [bar] such as a `FormBar`.
  * Taps do not reach what lies under the page. The system back does what the back button does:
- * both call [onBack]. A surface of the workspace gives null: it has no back button, and the system
- * back is the workspace's.
+ * both call [onBack].
  *
  * The content area takes the height the title row and the bar leave, so the bar sits on the
  * area's bottom edge, above an open on-screen keyboard when the area ends there, and a `Replace`
@@ -152,25 +155,63 @@ private fun TitleButton(
 @Composable
 fun PageFrame(
     title: String,
-    onBack: (() -> Unit)?,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
     sub: String? = null,
     subIsPath: Boolean = false,
     actions: List<TitleAction> = emptyList(),
     onMore: (() -> Unit)? = null,
     busy: Boolean = false,
+    closes: Boolean = false,
     bar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (onBack != null) BackHandler(onBack = onBack)
+    BackHandler(onBack = onBack)
     Column(
         modifier
             .fillMaxSize()
             .background(T.bgApp)
             .clickable(interactionSource = null, indication = null, onClick = {}),
     ) {
-        TitleRow(title, Modifier, sub, subIsPath, onBack, actions, onMore, busy)
+        TitleRow(title, Modifier, sub, subIsPath, onBack, actions, onMore, busy, closes)
         Column(Modifier.weight(1f).fillMaxWidth(), content = content)
         bar?.invoke()
+    }
+}
+
+/**
+ * A surface of a remote host, beside the terminals of a tab. Its head says where the content is: the
+ * host's [alias] and the whole [path], cut at its start; the tab says what it is. It has no back
+ * button: the system back is the workspace's.
+ *
+ * The bed under [content] shows whether the surface is [focused], as a terminal's does. With [edge]
+ * the content paints a ground of its own, so an edge over the head shows it, whose place is kept
+ * without focus. [bar] is a row under the content, on the panel ground.
+ */
+@Composable
+fun SurfaceFrame(
+    alias: String,
+    path: String?,
+    focused: Boolean,
+    edge: Boolean = false,
+    actions: List<TitleAction> = emptyList(),
+    busy: Boolean = false,
+    bar: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val bed =
+        when {
+            edge -> T.bgPanel
+            focused -> T.surfaceBedFocused
+            else -> T.surfaceBedUnfocused
+        }
+    Column(Modifier.fillMaxSize().background(bed)) {
+        if (edge) {
+            val ink = if (focused) T.surfaceFocusEdgeFocused else T.surfaceFocusEdgeUnfocused
+            Box(Modifier.fillMaxWidth().height(T.surfaceFocusEdgeWidth).background(ink))
+        }
+        TitleRow(alias, sub = path, subIsPath = true, actions = actions, busy = busy, head = true)
+        Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+        if (bar != null) Box(Modifier.fillMaxWidth().background(T.bgPanel)) { bar() }
     }
 }

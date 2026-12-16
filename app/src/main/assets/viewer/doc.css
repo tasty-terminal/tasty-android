@@ -10,12 +10,13 @@
     color-scheme: dark;
 }
 
-/* Bed: md-doc-bg. Column: space-sm above and below, android-popup-padding-x at the sides, at most
+/* Bed: the WebView's own ground, md-doc-bg with focus and surface-markdown-unfocused-bg without.
+   Column: space-sm above and below, android-popup-padding-x at the sides, at most
    size-640 wide, in the middle. */
 html {
     margin: 0;
     padding: 0;
-    background: #000000;
+    background: transparent;
 }
 
 body {
@@ -23,7 +24,6 @@ body {
     max-width: 640px;
     margin: 0 auto;
     padding: 8px 16px;
-    background: #000000;
     /* Body: font-size-max, leading 1.6, md-doc-fg, the system sans. */
     color: #bac2de;
     font-family: sans-serif;

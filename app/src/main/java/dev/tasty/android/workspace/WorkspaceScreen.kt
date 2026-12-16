@@ -4,7 +4,6 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,11 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +67,7 @@ import dev.tasty.android.ui.remote.GitPopup
 import dev.tasty.android.ui.remote.RemoteScreen
 import dev.tasty.android.ui.remote.RemoteSurfaceView
 import io.github.tasty_terminal.tasty.R
+import kotlin.math.roundToInt
 
 /**
  * The main screen: the active workspace with the desktop's two layout levels. Panes are placed
@@ -81,7 +81,7 @@ import io.github.tasty_terminal.tasty.R
  * of their own.
  *
  * Going back cancels what is open over the workspace. With nothing open it opens the logo's menu,
- * and going back again from that menu leaves the app ([exitApp]), as the menu's Exit does. The menu
+ * and going back again from that menu leaves the app ([exitApp]), as the menu's Quit does. The menu
  * opened from the logo only closes.
  *
  * [overlay] is drawn over all of it in the same area, so a popup the activity puts there (an SSH
@@ -133,8 +133,9 @@ fun WorkspaceScreen(
         ) { popup = it }
     // Before the popups, the pages and the overlay: the one opened last takes Back first.
     val appName = stringResource(R.string.app_name)
+    val exitHint = stringResource(R.string.menu_exit_hint)
     BackHandler(enabled = popup == null && page == null && git == null) {
-        popup = tastyMenu(context, appName, onBack = exit)
+        popup = tastyMenu(context, appName, exitHint, onBack = exit)
     }
     Surface(modifier = modifier.fillMaxSize(), color = TastyTokens.bgApp) {
         Box(
@@ -150,7 +151,7 @@ fun WorkspaceScreen(
             when (val open = popup) {
                 is Popup.Menu -> {
                     val dismiss = { popup = null }
-                    ListPopup(open.title, open.items, onDismiss = dismiss, onBack = open.onBack ?: dismiss)
+                    ListPopup(open.title, open.items, onDismiss = dismiss, onBack = open.onBack ?: dismiss, sub = open.sub)
                 }
 
                 is Popup.Input -> {
@@ -240,6 +241,8 @@ internal sealed interface Popup {
         val items: List<PopupItem>,
         /** What going back does; null closes the menu. */
         val onBack: (() -> Unit)? = null,
+        /** A second line under the title. */
+        val sub: String? = null,
     ) : Popup
 
     class Input(
@@ -283,7 +286,6 @@ internal class WorkspaceContext(
         } == SurfaceKind.TERMINAL
     val panes = snapshot.layout.nodes.associateBy { it.nodeId() }
     val logoPane = topRightPane(snapshot)
-    val multiplePanes = snapshot.layout.nodes.size > 1
 }
 
 @Composable
@@ -388,9 +390,9 @@ private fun SurfaceView(
 ) {
     val model = scope.context.model
     val focused = scope.paneFocused && scope.tab.focusedSurface.toLong() == surfaceId
-    val showFocus = focused && (scope.context.multiplePanes || scope.nodes.size > 1)
-    val border = if (showFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    Box(modifier.fillMaxSize().border(1.dp, border)) {
+    // What is open over the workspace has the focus while it is there.
+    val lit = focused && !scope.context.popupOpen
+    Box(modifier.fillMaxSize()) {
         key(surfaceId) {
             if (kind == SurfaceKind.TERMINAL) {
                 AndroidView(
@@ -399,13 +401,14 @@ private fun SurfaceView(
                         view.onTap = { if (!focused) model.focusSurface(surfaceId) }
                         view.covered = scope.context.pageOpen || !scope.context.terminalFocused
                         view.active = focused
+                        view.lit = lit
                         // Take the focus back once a popup that held it closes.
                         if (focused && !scope.context.popupOpen && !view.hasFocus()) view.requestFocus()
                     },
-                    modifier = Modifier.fillMaxSize().padding(1.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                RemoteSurfaceBox(surfaceId, focused, scope.context)
+                RemoteSurfaceBox(surfaceId, focused, lit, scope.context)
             }
         }
     }
@@ -416,6 +419,7 @@ private fun SurfaceView(
 private fun RemoteSurfaceBox(
     surfaceId: Long,
     focused: Boolean,
+    lit: Boolean,
     context: WorkspaceContext,
 ) {
     val model = context.model
@@ -424,7 +428,6 @@ private fun RemoteSurfaceBox(
     Box(
         Modifier
             .fillMaxSize()
-            .padding(1.dp)
             .pointerInput(surfaceId) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -440,12 +443,16 @@ private fun RemoteSurfaceBox(
                 onGoToRemote = { context.openPage(Page.Remote) },
                 onOpenGit = { folder -> context.openGit(surface.profileId, folder) },
                 onOpenExplorer = { folder -> model.openExplorer(surface.profileId, folder) },
+                focused = lit,
             )
         }
     }
 }
 
-/** Two children with a draggable divider. Used by both layout levels. */
+/**
+ * Two children with a line between them. The line is dragged by a wider strip over it. Used by both
+ * layout levels.
+ */
 @Composable
 private fun SplitView(
     splitId: Long,
@@ -460,22 +467,29 @@ private fun SplitView(
     val currentRatio by rememberUpdatedState(ratio)
     val sideBySide = orientation == SplitOrientation.SIDE_BY_SIDE
     val dragState = rememberDraggableState { delta -> model.setSplitRatio(splitId, currentRatio + delta / size) }
-    val divider =
-        Modifier
-            .background(MaterialTheme.colorScheme.outlineVariant)
-            .draggable(dragState, if (sideBySide) Orientation.Horizontal else Orientation.Vertical)
-    if (sideBySide) {
-        Row(modifier.fillMaxSize().onSizeChanged { size = it.width.coerceAtLeast(1) }) {
-            first(Modifier.weight(ratio))
-            Box(divider.fillMaxHeight().width(DIVIDER))
-            second(Modifier.weight(1f - ratio))
+    val line = Modifier.background(TastyTokens.borderFrame)
+    Box(modifier.fillMaxSize().onSizeChanged { size = (if (sideBySide) it.width else it.height).coerceAtLeast(1) }) {
+        if (sideBySide) {
+            Row(Modifier.fillMaxSize()) {
+                first(Modifier.weight(ratio))
+                Box(line.fillMaxHeight().width(TastyTokens.borderWidth))
+                second(Modifier.weight(1f - ratio))
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                first(Modifier.weight(ratio))
+                Box(line.fillMaxWidth().height(TastyTokens.borderWidth))
+                second(Modifier.weight(1f - ratio))
+            }
         }
-    } else {
-        Column(modifier.fillMaxSize().onSizeChanged { size = it.height.coerceAtLeast(1) }) {
-            first(Modifier.weight(ratio))
-            Box(divider.fillMaxWidth().height(DIVIDER))
-            second(Modifier.weight(1f - ratio))
-        }
+        val strip =
+            Modifier
+                .offset {
+                    val middle = (size - TastyTokens.borderWidth.toPx()) * currentRatio + TastyTokens.borderWidth.toPx() / 2
+                    val start = (middle - DIVIDER.toPx() / 2).roundToInt()
+                    if (sideBySide) IntOffset(start, 0) else IntOffset(0, start)
+                }.draggable(dragState, if (sideBySide) Orientation.Horizontal else Orientation.Vertical)
+        Box(if (sideBySide) strip.fillMaxHeight().width(DIVIDER) else strip.fillMaxWidth().height(DIVIDER))
     }
 }
 
@@ -522,4 +536,5 @@ private fun SurfaceNode.nodeId(): Long =
         is SurfaceNode.Split -> id.toLong()
     }
 
+/** The strip over the line between two surfaces or panes that drags it. */
 private val DIVIDER = 4.dp

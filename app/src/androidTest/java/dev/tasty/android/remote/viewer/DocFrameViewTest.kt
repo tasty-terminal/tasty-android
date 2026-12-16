@@ -1,7 +1,10 @@
 package dev.tasty.android.remote.viewer
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.remote.viewer.DocBench.Companion.settle
 import dev.tasty.android.remote.viewer.DocBench.Companion.waitFor
 import org.junit.Assert.assertEquals
@@ -63,6 +66,35 @@ class DocFrameViewTest {
         }
     }
 
+    /** The ground in the lower right corner of the view, where the page of [page] has nothing. */
+    private fun DocBench.ground(): Int {
+        val place = IntArray(2)
+        val (right, bottom) =
+            onMain {
+                frame.view.getLocationOnScreen(place)
+                place[0] + frame.view.width to place[1] + frame.view.height
+            }
+        val shot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        return shot.copy(Bitmap.Config.ARGB_8888, false).getPixel(right - CORNER_PX, bottom - CORNER_PX)
+    }
+
+    @Test
+    fun theGroundOfAMarkdownPageFollowsTheFocusAndAnHtmlPageKeepsItsOwn() =
+        DocBench().use { bench ->
+            val style = "<link rel=\"stylesheet\" href=\"/a/doc.css\">"
+            val text = "<!doctype html><html><head>$style</head><body><p>view</p><img src=\"done.png\"></body></html>"
+            val generation = bench.showAndWait(DocPage(DocKind.Markdown, "$folder/v.html", text))
+            assertTrue("focused", waitFor { bench.ground() == FOCUSED })
+            bench.onMain { bench.frame.focused = false }
+            assertTrue("unfocused", waitFor { bench.ground() == UNFOCUSED })
+            assertEquals(1, bench.requests(generation).count { it.route == DocRoute.Document })
+            bench.showAndWait(page(DocKind.Html))
+            assertTrue("an HTML page", waitFor { bench.ground() == Color.WHITE })
+            bench.onMain { bench.frame.focused = true }
+            settle()
+            assertEquals(Color.WHITE, bench.ground())
+        }
+
     @Test
     fun goingToAnElementStaysInThePage() =
         DocBench().use { bench ->
@@ -117,5 +149,8 @@ class DocFrameViewTest {
     private companion object {
         const val FILLER = 120
         const val BETWEEN_TAPS_MS = 300L
+        const val CORNER_PX = 60
+        const val FOCUSED = 0xFF000000.toInt()
+        const val UNFOCUSED = 0xFF1E1E2E.toInt()
     }
 }

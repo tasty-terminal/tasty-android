@@ -324,12 +324,13 @@ private fun tabMenu(
 
 /**
  * The menu the logo opens: workspaces, then the focused pane's and surface's actions, then the
- * pages that cover the workspace: Remote, Settings and About, then Exit. [onBack] is what going back
- * from the menu does; null closes it.
+ * pages that cover the workspace: Remote, Settings and About, then Quit. [onBack] is what going back
+ * from the menu does, which [sub] says under the title; null closes it.
  */
 internal fun tastyMenu(
     context: WorkspaceContext,
     title: String,
+    sub: String? = null,
     onBack: (() -> Unit)? = null,
 ): Popup {
     val labels = context.labels
@@ -378,5 +379,5 @@ internal fun tastyMenu(
     items += PopupItem.Action(labels.settings) { context.openPage(Page.Settings) }
     items += PopupItem.Action(labels.about) { context.openPage(Page.About) }
     items += PopupItem.Action(labels.exit, rule = true) { context.exit() }
-    return Popup.Menu(title, items, onBack)
+    return Popup.Menu(title, items, onBack, sub)
 }

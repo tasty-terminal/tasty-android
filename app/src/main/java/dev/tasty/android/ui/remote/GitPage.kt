@@ -265,7 +265,15 @@ private fun GitViews(
                 onDiagnose?.invoke()
             },
         )
-    PageFrame(alias, onBack, sub = path, subIsPath = true, actions = actions, busy = state.rerunning) {
+    PageFrame(
+        alias,
+        onBack,
+        sub = path,
+        subIsPath = true,
+        actions = actions,
+        busy = state.rerunning,
+        closes = true,
+    ) {
         state.head?.let { HeadRow(it) }
         when (val stage = state.stage) {
             is GitStage.Opening -> {

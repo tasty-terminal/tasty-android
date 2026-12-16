@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.dp
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
@@ -44,6 +46,8 @@ fun GitPopup(
         Box(
             Modifier
                 .fillMaxSize()
+                .shadow(16.dp, shape)
+                .background(T.bgPanel, shape)
                 .border(T.borderWidth, T.borderFrame, shape)
                 .padding(T.borderWidth)
                 .clip(shape),
