@@ -8,12 +8,20 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -241,18 +249,45 @@ class DocLinkDeviceTest {
         }
     }
 
-    /** [root] and what is under it, each read from the app again: the cached tree can miss a change for good. */
-    private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
-        sequence {
-            if (!root.refresh()) return@sequence
-            yield(root)
-            for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(nodes(it)) }
+    /**
+     * Where the app says [text] on the screen, in the window on top, or null. Read from Compose
+     * itself: a read of the accessibility tree goes through the whole page of the WebView, and took
+     * over 20 seconds at times.
+     */
+    private fun find(text: String): Rect? {
+        var place: Rect? = null
+        instrumentation.runOnMainSync {
+            // Only the window on top: a tap on what is under a list that is still closing goes to the list.
+            val roots = WindowInspector.getGlobalWindowViews().map(::composeRoots).lastOrNull { it.isNotEmpty() }
+            place =
+                roots
+                    .orEmpty()
+                    .flatMap { root ->
+                        root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).map { root to it }
+                    }.lastOrNull { (_, node) -> node.says(text) }
+                    ?.let { (root, node) -> node.onScreen(root.view) }
+        }
+        return place
+    }
+
+    private fun composeRoots(view: View): List<ViewRootForTest> =
+        when (view) {
+            is ViewRootForTest -> listOf(view)
+            is ViewGroup -> view.children.flatMap(::composeRoots).toList()
+            else -> emptyList()
         }
 
-    private fun find(text: String): AccessibilityNodeInfo? =
-        instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
-            nodes(root).lastOrNull { it.text?.toString() == text || it.contentDescription?.toString() == text }
+    private fun SemanticsNode.says(text: String): Boolean =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } ||
+            text in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+    private fun SemanticsNode.onScreen(view: View): Rect {
+        val window = IntArray(2)
+        view.rootView.getLocationOnScreen(window)
+        return boundsInWindow.run {
+            Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()).apply { offset(window[0], window[1]) }
         }
+    }
 
     /** Taps the middle of the place [find] gives for [what], with injected touch events, once it has settled. */
     private fun tapAt(
@@ -274,10 +309,7 @@ class DocLinkDeviceTest {
     }
 
     /** Taps what the app says [text] on. */
-    private fun tap(text: String) =
-        tapAt(text) {
-            find(text)?.let { node -> Rect().also(node::getBoundsInScreen) }?.takeUnless { it.isEmpty }
-        }
+    private fun tap(text: String) = tapAt(text) { find(text)?.takeUnless { it.isEmpty } }
 
     /**
      * Taps the link [text] of the document. The page itself tells where it is: the accessibility
@@ -357,8 +389,7 @@ class DocLinkDeviceTest {
             tap(bench.text(R.string.btn_reconnect))
             waitFor("the opening") { find(bench.text(R.string.btn_cancel)) != null }
             assertEquals(DocConnection.Opening, bench.model.state.value.connection)
-            // The tree can still hold the last band's button for a moment after Cancel is in it.
-            waitFor("no close") { find(bench.text(R.string.btn_dismiss)) == null }
+            assertEquals("a close while it opens", null, find(bench.text(R.string.btn_dismiss)))
             tap(bench.text(R.string.btn_cancel))
             tap(bench.text(R.string.btn_reconnect))
             waitFor("the opening again") { find(bench.text(R.string.btn_cancel)) != null }
@@ -386,16 +417,19 @@ class DocLinkDeviceTest {
             assertTrue(bench.model.state.value.body is DocBody.Shown)
         }
 
-    /** The color at the right edge of the document, where its text does not reach. */
-    private fun Bench.ground(): Int {
+    /** The color at the right edge of the document, where its text does not reach; null before it is laid out. */
+    private fun Bench.ground(): Int? {
         var x = 0
         var y = 0
+        var laidOut = false
         scenario.onActivity {
+            laidOut = frame().isLaidOut && frame().width > 0
             val place = IntArray(2)
             frame().getLocationOnScreen(place)
             x = place[0] + frame().width - EDGE_PX
             y = place[1] + frame().height / 2
         }
+        if (!laidOut) return null
         val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         return shot.copy(Bitmap.Config.ARGB_8888, false).getPixel(x, y)
     }
