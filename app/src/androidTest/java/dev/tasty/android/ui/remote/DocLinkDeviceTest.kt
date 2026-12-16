@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
@@ -40,6 +41,7 @@ import uniffi.tasty_net.SftpMetadataRecord
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Links of a document tapped in its frame on a device, on the viewer's surface with a session over
@@ -50,12 +52,17 @@ class DocLinkDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     /** A session over [TEXT], a folder and a file; any other path is not there. */
-    private class Source : FileSource {
+    private class Source(
+        private val gone: AtomicBoolean,
+    ) : FileSource {
         override fun canonicalize(path: String): SftpResult<String> = SftpResult.Ok(path)
 
         override fun list(path: String): SftpResult<List<SftpEntryRecord>> = SftpResult.Failed(SftpFailure.NotFound())
 
         override fun stat(path: String): SftpResult<SftpMetadataRecord> =
+            if (gone.get()) SftpResult.Failed(SftpFailure.SessionLost()) else there(path)
+
+        private fun there(path: String): SftpResult<SftpMetadataRecord> =
             when (path) {
                 "$FOLDER/docs" -> SftpResult.Ok(SftpMetadataRecord(SftpFileKindRecord.DIR, null, null, null))
                 "$FOLDER/docs/setup.md" -> SftpResult.Ok(SftpMetadataRecord(SftpFileKindRecord.FILE, 10u, null, null))
@@ -91,13 +98,25 @@ class DocLinkDeviceTest {
         override fun close() = Unit
     }
 
-    private class Session : FilesSession {
-        override val files = RemoteFiles(Source())
+    private class Session(
+        gone: AtomicBoolean,
+    ) : FilesSession {
+        override val files = RemoteFiles(Source(gone))
 
         override fun close() = Unit
     }
 
+    /** Opens at once, or once [hold] is let go; [gone] ends the sessions opened until then. */
     private class Line : FilesLine {
+        @Volatile private var gone = AtomicBoolean()
+
+        @Volatile var hold = CountDownLatch(0)
+
+        fun lose() {
+            gone.set(true)
+            gone = AtomicBoolean()
+        }
+
         override fun start(owner: SshOwner): FilesAttempt =
             object : FilesAttempt {
                 override val status = MutableStateFlow<AttemptStatus>(AttemptStatus.Running)
@@ -106,7 +125,10 @@ class DocLinkDeviceTest {
 
                 override fun cancelAhead(ahead: AttemptInfo) = Unit
 
-                override fun await(): OpenResult<FilesSession> = OpenResult.Opened(Session())
+                override fun await(): OpenResult<FilesSession> {
+                    hold.await(WAIT_MS, TimeUnit.MILLISECONDS)
+                    return OpenResult.Opened(Session(gone))
+                }
             }
 
         override fun release(owner: SshOwner) = Unit
@@ -120,12 +142,13 @@ class DocLinkDeviceTest {
     ) : AutoCloseable {
         val opened = CopyOnWriteArrayList<ViewerFile>()
         val folders = CopyOnWriteArrayList<String>()
+        val line = Line()
         private val file = ViewerFile("$FOLDER/README.md", "README.md", null, target)
         val model =
             DocViewerModel(
                 file,
                 FileFormat.Markdown,
-                Line(),
+                line,
                 AppDocRenderer("Image did not load") { error("no diagrams here") },
                 "Image did not load",
                 onOpen = { opened += it },
@@ -146,9 +169,12 @@ class DocLinkDeviceTest {
 
         private val drawn get() = (model.state.value.body as DocBody.Shown).drawn
 
+        /** The view of the document, on the main thread. */
+        fun frame(): WebView = surface.frameOf(drawn).view
+
         fun scrollY(): Int {
             var y = 0
-            scenario.onActivity { y = surface.frameOf(drawn).view.scrollY }
+            scenario.onActivity { y = frame().scrollY }
             return y
         }
 
@@ -308,6 +334,37 @@ class DocLinkDeviceTest {
         }
 
     @Test
+    fun reconnectLeavesTheDocumentWhereItIs() =
+        Bench().use { bench ->
+            val body = bench.model.state.value.body
+            bench.scenario.onActivity { bench.frame().scrollTo(0, SCROLLED) }
+            waitFor("the place") { bench.scrollY() == SCROLLED }
+            bench.line.lose()
+            bench.line.hold = CountDownLatch(1)
+            bench.scenario.onActivity { bench.model.tapLink(FILE_LINK) }
+            waitFor("the list") { bench.model.state.value.link != null }
+            bench.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            tap(bench.text(R.string.btn_reconnect))
+            waitFor("the opening") { find(bench.text(R.string.btn_cancel)) != null }
+            assertEquals(DocConnection.Opening, bench.model.state.value.connection)
+            assertTrue("no close", find(bench.text(R.string.btn_dismiss)) == null)
+            tap(bench.text(R.string.btn_cancel))
+            tap(bench.text(R.string.btn_reconnect))
+            waitFor("the opening again") { find(bench.text(R.string.btn_cancel)) != null }
+            bench.line.hold.countDown()
+            waitFor("the connection") { find(bench.text(R.string.doc_link_reconnected)) != null }
+            // Not received again, and still at the same place.
+            assertSame(body, bench.model.state.value.body)
+            assertEquals(SCROLLED, bench.scrollY())
+
+            bench.scenario.onActivity { bench.model.tapLink(FILE_LINK) }
+            tap(bench.text(LinkRow.Open.label))
+            waitFor("the file") { bench.opened.isNotEmpty() }
+            assertEquals("setup.md", bench.opened.single().name)
+            assertEquals(null, bench.model.state.value.connection)
+        }
+
+    @Test
     fun goingBackClosesTheListOnly() =
         Bench().use { bench ->
             bench.tapLink("to-web")
@@ -331,6 +388,10 @@ class DocLinkDeviceTest {
         const val STEP_MS = 50L
         const val SETTLE_MS = 400L
         const val TAP_MS = 50L
+        const val SCROLLED = 700
+
+        /** The number of the link to a file in [TEXT]. */
+        const val FILE_LINK = 2
 
         /** The edges of the link that says `TEXT`, in widths of the page's view: left, top, right, bottom. */
         const val LINK_PLACE =

@@ -42,5 +42,6 @@
   <string name="doc_link_copy">Copy link</string>
   <string name="doc_link_copy_path">Copy path</string>
   <string name="doc_link_copied">Link copied</string>
+  <string name="doc_link_reconnected">Reconnected. Tap the link again.</string>
   <string name="doc_path_copied">Path copied</string>
 </resources>

@@ -1,9 +1,15 @@
 package dev.tasty.android.ui.remote
 
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,8 +38,10 @@ import dev.tasty.android.ui.TastyTokens as T
  * The document viewer of [file] in [state]: the head (the host, and the path under it),
  * the bands, and the document ([document]) or what takes its place. The bands sit under the title
  * row over the document, blocked first, then emptied; each closes ([onCloseBlocked],
- * [onCloseEmptied]), and last the result of a link ([onCloseLinkResult], its button
- * [onLinkResultAction]). Cancel closes the viewer (the Cancel action).
+ * [onCloseEmptied]), then its connection ([onCloseConnection], its buttons [onConnectionAction])
+ * and last the result of a link ([onCloseLinkResult]). Together they take at most half of the
+ * height under the head and scroll there past that, so half of the document stays in view. Cancel
+ * while the document is received closes the viewer (the Cancel action).
  * An HTML or SVG document paints its own ground, so an edge shows whether the viewer is [focused].
  */
 @Composable
@@ -46,7 +54,8 @@ fun DocViewerContent(
     onCloseBlocked: () -> Unit,
     onCloseEmptied: () -> Unit,
     onCloseLinkResult: () -> Unit = {},
-    onLinkResultAction: (FeedbackAction) -> Unit = {},
+    onCloseConnection: () -> Unit = {},
+    onConnectionAction: (FeedbackAction) -> Unit = {},
     focused: Boolean = true,
     document: @Composable (DocDrawn) -> Unit,
 ) {
@@ -82,9 +91,23 @@ fun DocViewerContent(
             }
 
             is DocBody.Shown -> {
-                DocBandsShown(state.bands, onCloseBlocked, onCloseEmptied)
-                state.linkResult?.let { LinkResultBand(it, place, onLinkResultAction, onCloseLinkResult) }
-                document(body.drawn)
+                BandsOverDocument(
+                    bands = {
+                        DocBandsShown(state.bands, onCloseBlocked, onCloseEmptied)
+                        state.connection?.let { connection ->
+                            DocConnectionBand(
+                                connection,
+                                state.noNetwork,
+                                file.name,
+                                place,
+                                onConnectionAction,
+                                onCloseConnection,
+                            )
+                        }
+                        state.linkResult?.let { LinkResultBand(it, place, onCloseLinkResult) }
+                    },
+                    document = { document(body.drawn) },
+                )
             }
 
             is DocBody.Failed -> {
@@ -99,6 +122,24 @@ fun DocViewerContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/** [bands] over [document]: at most half of the height, where they scroll past that, and the document the rest. */
+@Composable
+private fun BandsOverDocument(
+    bands: @Composable ColumnScope.() -> Unit,
+    document: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val most = maxHeight / 2
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()),
+                content = bands,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) { document() }
         }
     }
 }

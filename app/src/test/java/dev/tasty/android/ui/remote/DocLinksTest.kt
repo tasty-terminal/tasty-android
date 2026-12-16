@@ -1,8 +1,12 @@
 package dev.tasty.android.ui.remote
 
+import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.remote.viewer.DocLink
+import dev.tasty.android.ui.parts.FeedbackTone
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.tasty_net.SftpFailure
 import uniffi.tasty_net.SftpFileKindRecord
@@ -20,7 +24,7 @@ class DocLinksTest {
     ): String {
         val link = DocLink.of(text, DOCUMENT)
         val path = if (link is DocLink.Remote) link.path else DOCUMENT.takeIf { link is DocLink.Self }
-        return linkChoices(TappedLink(text, link, path, linked), listOf("settings"), connected, handled)
+        return linkChoices(TappedLink(text, link, path, linked, connected), listOf("settings"), handled)
             .joinToString(" ") { (if (it.enabled) "" else "-") + it.row }
     }
 
@@ -58,17 +62,60 @@ class DocLinksTest {
     }
 
     @Test
-    fun onlyALostConnectionOffersReconnect() {
+    fun aLinkThatCouldNotBeFollowedOffersNoButton() {
         val gone = LinkResult.Failed("secret.md", SftpFailure.NotFound())
         val feedback = linkFailedFeedback(gone, place)
         assertEquals(fileFeedback(SftpFailure.NotFound(), place)?.title, feedback.title)
         assertEquals(emptyList<FeedbackAction>(), feedback.actions)
         assertFalse(gone.toString().contains("secret"))
-        for (failure in listOf(null, SftpFailure.SessionLost())) {
-            val lost = linkFailedFeedback(LinkResult.Failed("a.md", failure), place)
-            assertEquals(lostFeedback().title, lost.title)
-            assertEquals(listOf(FeedbackAction.Reconnect), lost.actions)
-        }
+        assertTrue(feedback.closable)
+    }
+
+    private fun band(
+        connection: DocConnection,
+        noNetwork: Boolean = false,
+        ahead: Words? = null,
+    ) = checkNotNull(connectionBandFeedback(connection, noNetwork, ahead, "README.md", place))
+
+    @Test
+    fun aConnectionUnderWayHasCancelAndNoClose() {
+        val opening = band(DocConnection.Opening)
+        assertEquals(words(R.string.conn_opening, "build-box"), opening.title)
+        assertEquals(listOf(FeedbackAction.Cancel), opening.actions)
+
+        val ahead = words(R.string.conn_queued_title)
+        val queued = band(DocConnection.Queued(null), ahead = ahead)
+        assertEquals(words(R.string.conn_queued_title) to ahead, queued.title to queued.body)
+        // A band draws the first one last.
+        assertEquals(listOf(FeedbackAction.Cancel, FeedbackAction.CancelOther), queued.actions)
+        assertEquals(listOf(FeedbackAction.Cancel), band(DocConnection.Queued(null)).actions)
+
+        val waiting = band(DocConnection.Opening, noNetwork = true)
+        assertEquals(FeedbackTone.Warning, waiting.tone)
+        assertEquals(words(R.string.conn_no_network_wait), waiting.body)
+        assertEquals(listOf(FeedbackAction.Cancel), waiting.actions)
+        for (feedback in listOf(opening, queued, waiting)) assertFalse(feedback.closable)
+    }
+
+    @Test
+    fun aConnectionThatEndedItsTryCloses() {
+        val gone = band(DocConnection.Gone("secret.md"))
+        assertEquals(words(R.string.file_lost), gone.title)
+        assertEquals(listOf(FeedbackAction.Reconnect), gone.actions)
+        assertFalse(DocConnection.Gone("secret.md").toString().contains("secret"))
+
+        val opened = band(DocConnection.Opened)
+        assertEquals(FeedbackTone.Success, opened.tone)
+        assertEquals(emptyList<FeedbackAction>(), opened.actions)
+
+        // A failure has the words and the buttons it has in a document's place.
+        val missing = DocFault.Open(OpenFailure.ProfileMissing)
+        val failed = band(DocConnection.Failed(missing))
+        assertEquals(docFeedback(missing, "README.md", place)?.copy(closable = true), failed)
+        assertEquals(listOf(FeedbackAction.GoToRemote), failed.actions)
+        val back = band(DocConnection.Failed(DocFault.NoNetwork(back = true)))
+        assertEquals(words(R.string.conn_network_back_body), back.body)
+        for (feedback in listOf(gone, opened, failed, back)) assertTrue(feedback.closable)
     }
 
     private companion object {

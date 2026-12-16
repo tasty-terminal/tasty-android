@@ -41,5 +41,6 @@
   <string name="doc_link_copy">リンクをコピー</string>
   <string name="doc_link_copy_path">パスをコピー</string>
   <string name="doc_link_copied">リンクをコピーしました</string>
+  <string name="doc_link_reconnected">再接続しました。リンクをもう一度タップしてください。</string>
   <string name="doc_path_copied">パスをコピーしました</string>
 </resources>

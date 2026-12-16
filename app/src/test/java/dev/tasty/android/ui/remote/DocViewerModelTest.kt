@@ -3,6 +3,7 @@ package dev.tasty.android.ui.remote
 import dev.tasty.android.net.AttemptInfo
 import dev.tasty.android.net.AttemptStatus
 import dev.tasty.android.net.CloseReason
+import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.net.OpenResult
 import dev.tasty.android.net.ReopenReason
 import dev.tasty.android.net.SftpResult
@@ -317,7 +318,7 @@ class DocViewerModelTest {
         }
         shownDoc()
         model.tapLink(0)
-        model.showLinkResult(LinkResult.Failed(SECRET, null))
+        model.showLinkResult(LinkResult.Failed(SECRET, SftpFailure.NotFound()))
         assertTrue(model.state.value.link != null)
         val said = model.state.value.toString()
         assertFalse(said, SECRET in said)
@@ -401,7 +402,7 @@ class DocViewerModelTest {
     @Test
     fun aPathThatCannotBeAskedForShowsItsBandAndKeepsTheDocument() {
         source.failures["/home/dev/gone.md"] = SftpFailure.NotFound()
-        linked("gone.md", "other.md", "README.md")
+        linked("gone.md")
         model.tapLink(0)
         waitFor { link != null }
         assertEquals(LinkedPath.Unknown, link?.linked)
@@ -410,22 +411,208 @@ class DocViewerModelTest {
         model.closeLink()
         // The band stays when the list closes.
         assertTrue(model.state.value.linkResult is LinkResult.Failed)
+        assertNull(connection)
+    }
 
+    private val connection get() = model.state.value.connection
+
+    /** The document shown with [links], its connection closed by the app and found so by a tap on the first. */
+    private fun disconnected(vararg links: String): Session {
+        val session = linked(*links)
         source.closed = CloseReason.Background
         model.onNotice(SshNotice.Closed(CloseReason.Background))
+        // Nothing is said until a link needs it.
+        assertNull(connection)
         assertFalse(model.state.value.connected)
-        model.tapLink(1)
+        model.tapLink(0)
         waitFor { link != null }
-        assertTrue((model.state.value.linkResult as LinkResult.Failed).lost)
-        assertTrue(body is DocBody.Shown)
-        // Reconnect receives the document again, and nothing of the links stays.
-        source.closed = null
-        model.retry()
-        assertNull(link)
+        assertEquals(links.first(), (connection as DocConnection.Gone).text)
         assertNull(model.state.value.linkResult)
-        nextOpen().result.complete(OpenResult.Opened(Session(source)))
-        waitFor { body is DocBody.Shown }
+        model.closeLink()
+        source.closed = null
+        return session
+    }
+
+    @Test
+    fun reconnectOpensTheConnectionAndLeavesTheDocument() {
+        source.metadata["/home/dev/other.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 10u)
+        val session = disconnected("other.md")
+        model.showLinkResult(LinkResult.LinkCopied)
+        val before = body
+        model.reconnect()
+        assertEquals(DocConnection.Opening, connection)
+        // A second tap starts nothing.
+        model.reconnect()
+        val open = nextOpen()
+        assertNull(line.opens.poll(100, TimeUnit.MILLISECONDS))
+        waitFor { session.closes.get() == 1 }
+        val next = FakeSource().apply { metadata["/home/dev/other.md"] = FakeSource.meta(SftpFileKindRecord.DIR) }
+        open.result.complete(OpenResult.Opened(Session(next)))
+        waitFor { connection == DocConnection.Opened }
         assertTrue(model.state.value.connected)
+        assertSame(before, body)
+        assertEquals(1, rendered.size)
+        // The link's own band is another one, and no link is followed by itself.
+        assertEquals(LinkResult.LinkCopied, model.state.value.linkResult)
+        assertNull(link)
+        // Links and what the document still loads go through the new connection.
+        model.resource(DocResource(1, PATH, "/home/dev/late.png", PNG, "late.png"))
+        assertTrue(next.calls.toString(), "canonicalize /home/dev/late.png" in next.calls)
+        model.tapLink(0)
+        waitFor { link != null }
+        assertEquals(LinkedPath.Folder, link?.linked)
+        // The list says enough: the band that the connection is there again goes.
+        assertNull(connection)
+    }
+
+    @Test
+    fun cancellingAReconnectShowsTheLostConnectionAgain() {
+        disconnected("other.md")
+        val before = body
+        model.reconnect()
+        val open = nextOpen()
+        val ahead = AttemptInfo(5, {}, "p2")
+        open.status.value = AttemptStatus.Waiting(ahead)
+        waitFor { connection == DocConnection.Queued(ahead) }
+        model.closeConnection()
+        assertEquals(DocConnection.Queued(ahead), connection)
+        model.cancelAhead(ahead)
+        model.cancelReconnect()
+        assertEquals(listOf("ahead 5", "self"), open.cancelled)
+        assertEquals("other.md", (connection as DocConnection.Gone).text)
+        // A session that comes late is closed and changes nothing.
+        val late = Session(source)
+        open.result.complete(OpenResult.Opened(late))
+        waitFor { late.closes.get() == 1 }
+        assertTrue(connection is DocConnection.Gone)
+        assertFalse(model.closed.value)
+        assertSame(before, body)
+        model.closeConnection()
+        assertNull(connection)
+    }
+
+    @Test
+    fun aReconnectThatFailsKeepsTheDocumentAndCanBeTriedAgain() {
+        disconnected("other.md")
+        val before = body
+        val failure = OpenFailure.NoSignals
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Failed(failure))
+        waitFor { connection == DocConnection.Failed(DocFault.Open(failure)) }
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Stopped(StopReason.NetworkChanged))
+        waitFor { connection == DocConnection.Failed(DocFault.NetworkChanged) }
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Stopped(StopReason.PassphraseTimedOut))
+        waitFor { connection is DocConnection.Gone }
+        assertSame(before, body)
+        // A link that needs the connection says again that it is gone, also once a failure was closed.
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Failed(failure))
+        waitFor { connection is DocConnection.Failed }
+        model.closeConnection()
+        model.tapLink(0)
+        waitFor { link != null }
+        assertTrue(connection is DocConnection.Gone)
+        assertFalse(model.state.value.connected)
+    }
+
+    @Test
+    fun aReconnectFollowsTheNetwork() {
+        disconnected("other.md")
+        model.onNotice(SshNotice.NetworkMissing)
+        assertTrue(model.state.value.noNetwork)
+        model.onNotice(SshNotice.CanReopen(ReopenReason.NetworkReturned))
+        assertFalse(model.state.value.noNetwork)
+        model.reconnect()
+        model.onNotice(SshNotice.NetworkMissing)
+        assertEquals(DocConnection.Opening, connection)
+        nextOpen().result.complete(OpenResult.Stopped(StopReason.NetworkLost))
+        waitFor { connection == DocConnection.Failed(DocFault.NoNetwork(back = false)) }
+        model.onNotice(SshNotice.Closed(CloseReason.NetworkLost))
+        assertTrue(model.state.value.noNetwork)
+        model.onNotice(SshNotice.CanReopen(ReopenReason.NetworkAppeared))
+        assertEquals(DocConnection.Failed(DocFault.NoNetwork(back = true)), connection)
+        assertFalse(model.state.value.noNetwork)
+        // It is not opened by itself.
+        assertNull(line.opens.poll(100, TimeUnit.MILLISECONDS))
+        // Another network in the place of a lost one is heard of only once it settled.
+        model.onNotice(SshNotice.NetworkMissing)
+        model.onNotice(SshNotice.CanReopen(ReopenReason.NetworkSettled))
+        assertFalse(model.state.value.noNetwork)
+    }
+
+    @Test
+    fun aReconnectStoppedInTheBackgroundOpensAgainOnceOnReturn() {
+        disconnected("other.md")
+        val before = body
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Stopped(StopReason.Background))
+        waitFor {
+            assertEquals(DocConnection.Opening, connection)
+            model.onNotice(SshNotice.CanReopen(ReopenReason.Foreground))
+            line.opens.isNotEmpty()
+        }
+        nextOpen().result.complete(OpenResult.Opened(Session(source)))
+        waitFor { connection == DocConnection.Opened }
+        assertSame(before, body)
+        // The connection lost again takes the band away, and is not opened by itself.
+        model.onNotice(SshNotice.Closed(CloseReason.Background))
+        assertNull(connection)
+        assertFalse(model.state.value.connected)
+        model.onNotice(SshNotice.CanReopen(ReopenReason.Foreground))
+        assertNull(line.opens.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aReconnectCancelledBeforeTheReturnStaysCancelled() {
+        disconnected("other.md")
+        model.reconnect()
+        nextOpen().result.complete(OpenResult.Stopped(StopReason.Background))
+        Thread.sleep(50)
+        model.cancelReconnect()
+        assertTrue(connection is DocConnection.Gone)
+        model.onNotice(SshNotice.CanReopen(ReopenReason.Foreground))
+        assertNull(line.opens.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aLinkTappedWhileTheConnectionOpensIsNotAsked() {
+        source.metadata["/home/dev/other.md"] = FakeSource.meta(SftpFileKindRecord.FILE, 10u)
+        disconnected("other.md", "README.md")
+        model.reconnect()
+        val open = nextOpen()
+
+        fun wait(): LinkWait? {
+            model.tapLink(0)
+            waitFor { link != null }
+            return link?.wait.also {
+                assertEquals(LinkedPath.Unknown, link?.linked)
+                model.closeLink()
+            }
+        }
+
+        val asked = source.calls.size
+        assertEquals(LinkWait.Opening, wait())
+        open.status.value = AttemptStatus.Waiting(null)
+        waitFor { connection == DocConnection.Queued(null) }
+        assertEquals(LinkWait.Line, wait())
+        model.onNotice(SshNotice.NetworkMissing)
+        assertEquals(LinkWait.Network, wait())
+        assertEquals(asked, source.calls.size)
+        assertEquals(DocConnection.Queued(null), connection)
+        assertNull(model.state.value.linkResult)
+
+        // A list that is open stays as it opened.
+        model.tapLink(1)
+        val before = checkNotNull(link)
+        assertFalse(before.connected)
+        open.result.complete(OpenResult.Opened(Session(source)))
+        waitFor { connection == DocConnection.Opened }
+        assertSame(before, link)
+        model.closeLink()
+        model.tapLink(1)
+        assertEquals(true, link?.connected)
     }
 
     @Test

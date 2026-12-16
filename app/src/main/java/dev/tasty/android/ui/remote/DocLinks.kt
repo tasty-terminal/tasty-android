@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -13,16 +15,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import dev.tasty.android.remote.files.SftpPath
-import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.files.Viewer
 import dev.tasty.android.remote.files.ViewerDispatch
-import dev.tasty.android.remote.files.sftpSessionState
 import dev.tasty.android.remote.viewer.DocLink
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
+import dev.tasty.android.ui.parts.Reason
+import dev.tasty.android.ui.parts.ReasonTone
+import dev.tasty.android.ui.parts.RemoteTextFold
 import dev.tasty.android.ui.parts.lineStyle
 import io.github.tasty_terminal.tasty.R
 import uniffi.tasty_net.SftpFailure
@@ -50,7 +53,19 @@ sealed interface LinkedPath {
     }
 }
 
-/** A tapped link whose list is open. The link stays out of logs, so this is no data class. */
+/** What a link that needs the document's connection waits for while that opens again. */
+enum class LinkWait {
+    Opening,
+
+    /** In line behind another connection. */
+    Line,
+    Network,
+}
+
+/**
+ * A tapped link whose list is open. The list stays as it opened, whatever the connection does.
+ * The link stays out of logs, so this is no data class.
+ */
 class TappedLink(
     /** The link as the document gives it. */
     val text: String,
@@ -59,6 +74,10 @@ class TappedLink(
     val path: String?,
     /** What a [DocLink.Remote] is; null for any other link. */
     val linked: LinkedPath? = null,
+    /** Whether the document's connection was there when the list opened. */
+    val connected: Boolean = true,
+    /** What was waited for when the list opened, for a link that could not be asked for. */
+    val wait: LinkWait? = null,
 ) {
     /** Whether the link is a file a viewer opens. */
     val opens: Boolean
@@ -82,14 +101,11 @@ sealed interface LinkResult {
         val limit: SizeLimit,
     ) : LinkResult
 
-    /** Asking what the link [text] is failed; [failure] is null when the app had closed the session. */
+    /** Asking what the link [text] is failed, and the document's connection is still there. */
     class Failed(
         val text: String,
-        val failure: SftpFailure?,
-    ) : LinkResult {
-        /** Whether the document's connection is gone. */
-        val lost: Boolean get() = failure == null || sftpSessionState(failure) == SftpSessionState.Lost
-    }
+        val failure: SftpFailure,
+    ) : LinkResult
 }
 
 /** A row of a link's list. */
@@ -114,13 +130,12 @@ data class LinkChoice(
 )
 
 /**
- * The rows of [tapped] in order. [targets] are the ids of the document's elements, [connected]
- * whether its connection is there, and [handled] whether the device has an app for the address.
+ * The rows of [tapped] in order. [targets] are the ids of the document's elements, and [handled]
+ * says whether the device has an app for the address.
  */
 fun linkChoices(
     tapped: TappedLink,
     targets: Collection<String>,
-    connected: Boolean,
     handled: Boolean,
 ): List<LinkChoice> {
     fun go(name: String?) =
@@ -134,7 +149,7 @@ fun linkChoices(
             }
 
             is DocLink.Self -> {
-                listOf(go(link.name), LinkChoice(LinkRow.ShowInExplorer, connected))
+                listOf(go(link.name), LinkChoice(LinkRow.ShowInExplorer, tapped.connected))
             }
 
             is DocLink.Web -> {
@@ -169,10 +184,14 @@ fun linkChoices(
     return before + copies.map { LinkChoice(it) }
 }
 
-/** The list a tapped link opens over the document; its title is the link as the document gives it. */
+/**
+ * The list a tapped link opens over the document; its title is the link as the document gives it.
+ * Under it, for a link that waits for the connection to [alias], the words of that band's first line.
+ */
 @Composable
 fun LinkList(
     tapped: TappedLink,
+    alias: String,
     choices: List<LinkChoice>,
     onChoose: (LinkRow) -> Unit,
     onDismiss: () -> Unit,
@@ -181,21 +200,28 @@ fun LinkList(
         choices.map { choice ->
             PopupItem.Action(stringResource(choice.row.label), choice.enabled) { onChoose(choice.row) }
         }
-    ListPopup(tapped.text, items, onDismiss)
+    val sub =
+        when (tapped.wait) {
+            LinkWait.Opening -> words(R.string.conn_opening, alias)
+            LinkWait.Line -> words(R.string.conn_queued_title)
+            LinkWait.Network -> words(R.string.conn_no_network_title)
+            null -> null
+        }
+    ListPopup(tapped.text, items, onDismiss, sub = sub?.text())
 }
 
 /** [LinkList] with the rows the device and the document allow now. */
 @Composable
 fun LinkListOf(
     tapped: TappedLink,
+    alias: String,
     targets: Collection<String>,
-    connected: Boolean,
     onChoose: (LinkRow) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val handled = remember(tapped) { linkIntent(tapped.link)?.resolveActivity(context.packageManager) != null }
-    LinkList(tapped, linkChoices(tapped, targets, connected, handled), onChoose, onDismiss)
+    LinkList(tapped, alias, linkChoices(tapped, targets, handled), onChoose, onDismiss)
 }
 
 /** The band of [result] over the document. */
@@ -203,7 +229,6 @@ fun LinkListOf(
 fun LinkResultBand(
     result: LinkResult,
     place: FeedbackPlace,
-    onAction: (FeedbackAction) -> Unit,
     onClose: () -> Unit,
 ) {
     when (result) {
@@ -217,33 +242,126 @@ fun LinkResultBand(
 
         is LinkResult.TooLarge -> {
             val band = ExplorerBand.TooLarge(result.name, result.size, result.limit)
-            FeedbackBand(explorerBandFeedback(band, place), onAction, onClose = onClose)
+            FeedbackBand(explorerBandFeedback(band, place), onAction = {}, onClose = onClose)
         }
 
         is LinkResult.Failed -> {
             FeedbackBand(
                 linkFailedFeedback(result, place),
-                onAction,
+                onAction = {},
                 onClose = onClose,
-                text = {
-                    Text(result.text, style = lineStyle(T.fontSizeBody, T.textSecondary, family = T.fontMono))
-                },
+                text = { LinkText(result.text) },
             )
         }
     }
 }
 
+/** The link [text] in a band, as the document gives it. */
+@Composable
+private fun LinkText(text: String) {
+    Text(text, style = lineStyle(T.fontSizeBody, T.textSecondary, family = T.fontMono))
+}
+
 /**
- * The words of a link that could not be followed: the failure's title. The document stays, so the
- * only button is Reconnect, when its connection is gone: it receives the document again.
+ * The band of the shown document's [connection], its one place: the next state takes the place of
+ * the last. While the connection opens, the band has a bar on its edge, Cancel and no close. With
+ * [noNetwork] an opening waits for a network, and Reconnect cannot be used.
+ */
+@Composable
+fun DocConnectionBand(
+    connection: DocConnection,
+    noNetwork: Boolean,
+    name: String,
+    place: FeedbackPlace,
+    onAction: (FeedbackAction) -> Unit,
+    onClose: () -> Unit,
+) {
+    val ahead = (connection as? DocConnection.Queued)?.ahead?.let { queuedWords(it) }
+    val feedback = connectionBandFeedback(connection, noNetwork, ahead, name, place) ?: return
+    val gone = connection as? DocConnection.Gone
+    FeedbackBand(
+        feedback,
+        onAction,
+        onClose = onClose,
+        enabled = { action -> action != FeedbackAction.Reconnect || !noNetwork },
+        text =
+            gone?.let {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(T.spaceSm)) {
+                        LinkText(it.text)
+                        if (noNetwork) Reason(stringResource(R.string.conn_no_network_title), tone = ReasonTone.Warning)
+                    }
+                }
+            },
+        rows = RemoteTextFold.ROWS_OVER_DOCUMENT,
+        busy = connection.underWay,
+    )
+}
+
+/**
+ * The words and buttons of the band of [connection]; [ahead] names the connection in front of one
+ * in line, when known. Null for a failure with nothing to say, which the viewer never shows.
+ */
+internal fun connectionBandFeedback(
+    connection: DocConnection,
+    noNetwork: Boolean,
+    ahead: Words?,
+    name: String,
+    place: FeedbackPlace,
+): Feedback? =
+    when (connection) {
+        is DocConnection.Gone -> {
+            lostFeedback().copy(closable = true)
+        }
+
+        is DocConnection.Opening, is DocConnection.Queued -> {
+            openingFeedback(connection is DocConnection.Queued, noNetwork, ahead, place)
+        }
+
+        is DocConnection.Opened -> {
+            Feedback(FeedbackTone.Success, body = words(R.string.doc_link_reconnected), closable = true)
+        }
+
+        is DocConnection.Failed -> {
+            docFeedback(connection.fault, name, place)?.copy(closable = true)
+        }
+    }
+
+/** A connection being opened; a band puts the first action last, so Cancel keeps its place. */
+private fun openingFeedback(
+    queued: Boolean,
+    noNetwork: Boolean,
+    ahead: Words?,
+    place: FeedbackPlace,
+): Feedback {
+    val cancel = listOf(FeedbackAction.Cancel)
+    return when {
+        noNetwork -> {
+            val wait = words(R.string.conn_no_network_wait)
+            Feedback(FeedbackTone.Warning, words(R.string.conn_no_network_title), wait, actions = cancel)
+        }
+
+        queued -> {
+            val actions = if (ahead == null) cancel else cancel + FeedbackAction.CancelOther
+            Feedback(FeedbackTone.Info, words(R.string.conn_queued_title), ahead, actions = actions)
+        }
+
+        else -> {
+            Feedback(FeedbackTone.Info, words(R.string.conn_opening, place.alias), actions = cancel)
+        }
+    }
+}
+
+/**
+ * The words of a link that could not be followed: the failure's title. It has no button: the
+ * connection is there, so a tap on the link asks again.
  */
 internal fun linkFailedFeedback(
     result: LinkResult.Failed,
     place: FeedbackPlace,
 ): Feedback {
-    val words = result.failure?.let { fileFeedback(it, place) } ?: lostFeedback()
-    val actions = if (result.lost) listOf(FeedbackAction.Reconnect) else emptyList()
-    return failed(words.title ?: words(R.string.file_lost), actions = actions).copy(closable = true)
+    val title = (fileFeedback(result.failure, place) ?: lostFeedback()).title
+    return Feedback(FeedbackTone.Error, title, closable = true)
 }
 
 /** What hands [link] to the device, or null for a link that is not for it. */

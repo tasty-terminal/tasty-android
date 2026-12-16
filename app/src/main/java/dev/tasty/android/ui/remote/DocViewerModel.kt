@@ -15,10 +15,12 @@ import dev.tasty.android.remote.files.ReadMode
 import dev.tasty.android.remote.files.Received
 import dev.tasty.android.remote.files.Receiving
 import dev.tasty.android.remote.files.SftpPath
+import dev.tasty.android.remote.files.SftpSessionState
 import dev.tasty.android.remote.files.SizeLimit
 import dev.tasty.android.remote.files.SizeVerdict
 import dev.tasty.android.remote.files.ViewerDispatch
 import dev.tasty.android.remote.files.ViewerFailure
+import dev.tasty.android.remote.files.sftpSessionState
 import dev.tasty.android.remote.viewer.BlockedKind
 import dev.tasty.android.remote.viewer.DocDrawn
 import dev.tasty.android.remote.viewer.DocEvent
@@ -121,15 +123,51 @@ data class DocBands(
 }
 
 /**
- * What the viewer shows: the document or what takes its place, its bands, and the band of a wait
- * for a network. Over a shown document, [link] is the tapped link whose list is open, [linkResult]
- * what came of a link and [ask] the size question of a linked file; [connected] says whether the
- * document's connection is there, as far as the viewer knows.
+ * The one band of a shown document's connection: gone, opening again, and how that ended. The
+ * next state takes the place of the last; the document stays under each of them.
+ */
+sealed interface DocConnection {
+    /** Gone, as the tapped link [text] found. The link stays out of logs, so this is no data class. */
+    class Gone(
+        val text: String,
+    ) : DocConnection
+
+    data object Opening : DocConnection
+
+    /** Opening, in line behind [ahead] (null between two). */
+    data class Queued(
+        val ahead: AttemptInfo?,
+    ) : DocConnection
+
+    /** There again. */
+    data object Opened : DocConnection
+
+    /** It did not open. */
+    data class Failed(
+        val fault: DocFault,
+    ) : DocConnection
+
+    /** Whether the connection is being opened; its band then has Cancel and no close. */
+    val underWay: Boolean
+        get() =
+            when (this) {
+                is Opening, is Queued -> true
+                is Gone, is Opened, is Failed -> false
+            }
+}
+
+/**
+ * What the viewer shows: the document or what takes its place, its bands, and whether the app has
+ * no network ([noNetwork]). Over a shown document, [connection] is the band of its connection,
+ * [link] the tapped link whose list is open, [linkResult] what came of a link and [ask] the size
+ * question of a linked file; [connected] says whether the document's connection is there, as far
+ * as the viewer knows.
  */
 data class DocViewerState(
     val body: DocBody,
     val bands: DocBands = DocBands(),
     val noNetwork: Boolean = false,
+    val connection: DocConnection? = null,
     val link: TappedLink? = null,
     val linkResult: LinkResult? = null,
     val ask: SizeAsk? = null,
@@ -145,6 +183,11 @@ data class DocViewerState(
  * state replaces it and no band names it; what it still asks for after the session is gone gets a
  * loading error ([DocResources]).
  *
+ * [reconnect] opens the connection of a shown document again and nothing else (decided
+ * 2026-12-16): the document, its place and its other bands stay, nothing is received again and no
+ * link is followed by itself. A cancel or a failure leaves the document too. An open the app
+ * stopped in the background starts again once when the app comes back, as a receive does.
+ *
  * While the body is received, the image viewer's rules hold: a cancel while it receives, opens
  * again or waits in line closes the viewer ([closed]); a session the app closed in the background
  * opens again once when the app comes back and receives again; Reconnect and Try again receive
@@ -156,7 +199,8 @@ data class DocViewerState(
  *
  * A tapped link ([tapLink]) is read first; only a path of the remote other than the document's own
  * is asked for, with one stat on the document's session, and nothing changes on the screen until it
- * answers. Only the last link tapped counts. A linked file to show goes to [onOpen].
+ * answers. While the connection opens again nothing is asked: the list has the copies only and says
+ * what it waits for. Only the last link tapped counts. A linked file to show goes to [onOpen].
  */
 class DocViewerModel(
     private val file: ViewerFile,
@@ -209,6 +253,12 @@ class DocViewerModel(
     // The number of the last link tapped. Guarded by this.
     private var tapped = 0L
 
+    // The number of the last reconnect, whether it is under way, and the link whose tap found the
+    // connection gone. Guarded by this.
+    private var joining = 0L
+    private var joins = false
+    private var goneFor = ""
+
     /** Opens, receives and renders the document. */
     override fun start() {
         val (mine, before) =
@@ -216,6 +266,8 @@ class DocViewerModel(
                 if (ended) return
                 reopen = false
                 resources = null
+                joins = false
+                ++joining
                 ++turn to session.also { session = null }
             }
         shown.value = DocViewerState(DocBody.Receiving(0, file.size))
@@ -225,28 +277,174 @@ class DocViewerModel(
         }
     }
 
-    /** Reconnect or Try again: receives the document again. */
+    /** Reconnect or Try again where no document is shown: receives it again. */
     fun retry() = start()
 
     @WorkerThread
     private fun run(mine: Long) {
-        val open = line.start(this)
-        synchronized(this) {
-            if (ended || mine != turn) open.cancel()
-            attempt = open
-            watch?.cancel()
-            watch = scope.launch { open.status.collect { showStatus(mine, it) } }
-        }
-        val result = open.await()
-        synchronized(this) {
-            if (attempt === open) attempt = null
-            watch?.cancel()
-        }
-        when (result) {
+        when (val result = open({ !ended && mine == turn }) { showStatus(mine, it) }) {
             is OpenResult.Opened -> receive(mine, result.value)
             is OpenResult.Failed -> failedOpen(mine, result.failure)
             is OpenResult.Stopped -> stopped(mine, result.reason)
         }
+    }
+
+    /**
+     * Opens a session, telling [onStatus] where the attempt is. An attempt no longer [wanted], asked
+     * under the lock once it started, is cancelled.
+     */
+    @WorkerThread
+    private fun open(
+        wanted: () -> Boolean,
+        onStatus: (AttemptStatus) -> Unit,
+    ): OpenResult<FilesSession> {
+        val open = line.start(this)
+        synchronized(this) {
+            if (wanted()) {
+                attempt = open
+                watch?.cancel()
+                watch = scope.launch { open.status.collect { onStatus(it) } }
+            } else {
+                open.cancel()
+            }
+        }
+        val result = open.await()
+        synchronized(this) {
+            if (attempt === open) {
+                attempt = null
+                watch?.cancel()
+            }
+        }
+        return result
+    }
+
+    /** Opens the connection of the shown document again; the document stays as it is. */
+    fun reconnect() {
+        val (mine, before) =
+            synchronized(this) {
+                if (ended || joins || resources == null || shown.value.body !is DocBody.Shown) return
+                reopen = false
+                joins = true
+                shown.update { it.copy(connection = DocConnection.Opening, connected = false) }
+                ++joining to session.also { session = null }
+            }
+        scope.launch {
+            before?.close()
+            join(mine)
+        }
+    }
+
+    @WorkerThread
+    private fun join(mine: Long) {
+        when (val result = open({ !ended && mine == joining }) { showJoining(mine, it) }) {
+            is OpenResult.Opened -> {
+                val opened = result.value
+                val keep = {
+                    session = opened
+                    resources?.source = opened.files.source
+                }
+                val kept = endJoin(mine, keep) { it.copy(connection = DocConnection.Opened, connected = true) }
+                if (!kept) opened.close()
+            }
+
+            is OpenResult.Failed -> {
+                val quiet = openFeedback(result.failure, QUIET_PLACE) == null
+                val ended = if (quiet) null else DocConnection.Failed(DocFault.Open(result.failure))
+                endJoin(mine) { it.copy(connection = ended ?: DocConnection.Gone(goneFor)) }
+            }
+
+            is OpenResult.Stopped -> {
+                joinStopped(mine, result.reason)
+            }
+        }
+    }
+
+    @WorkerThread
+    private fun joinStopped(
+        mine: Long,
+        reason: StopReason,
+    ) {
+        when (reason) {
+            StopReason.UserCancel,
+            StopReason.PassphraseTimedOut,
+            StopReason.ProfileChanged,
+            StopReason.RegistrationChanged,
+            -> {
+                endJoin(mine) { it.copy(connection = DocConnection.Gone(goneFor)) }
+            }
+
+            StopReason.Background -> {
+                // Opens again on return; its band stays as it is until then.
+                val again = endJoin(mine, { reopen = true }) { it.copy(connection = DocConnection.Opening) }
+                if (again && line.foreground()) reopenOn(ReopenReason.Foreground)
+            }
+
+            StopReason.NetworkChanged -> {
+                endJoin(mine) { it.copy(connection = DocConnection.Failed(DocFault.NetworkChanged), noNetwork = false) }
+            }
+
+            StopReason.NetworkLost -> {
+                val lost = DocConnection.Failed(DocFault.NoNetwork(back = false))
+                endJoin(mine) { it.copy(connection = lost, noNetwork = true) }
+            }
+
+            StopReason.OwnerGone -> {}
+        }
+    }
+
+    /**
+     * Ends the reconnect [mine]: [also] runs under the lock and [change] shows. False, and nothing
+     * runs, when it is no longer the one under way.
+     */
+    private fun endJoin(
+        mine: Long,
+        also: () -> Unit = {},
+        change: (DocViewerState) -> DocViewerState,
+    ): Boolean =
+        synchronized(this) {
+            if (ended || mine != joining || !joins) return false
+            joins = false
+            also()
+            shown.update { if (it.body is DocBody.Shown) change(it) else it }
+            true
+        }
+
+    private fun showJoining(
+        mine: Long,
+        status: AttemptStatus,
+    ) {
+        val now =
+            when (status) {
+                is AttemptStatus.Waiting -> DocConnection.Queued(status.ahead)
+                is AttemptStatus.Held, is AttemptStatus.Running -> DocConnection.Opening
+                is AttemptStatus.Done -> return
+            }
+        synchronized(this) {
+            if (ended || mine != joining || !joins) return
+            shown.update { if (it.connection?.underWay == true) it.copy(connection = now) else it }
+        }
+    }
+
+    /** Cancels the reconnect under way: the band says again that the connection is gone. */
+    fun cancelReconnect() {
+        val open =
+            synchronized(this) {
+                // One the app stopped in the background is no longer under way and waits for the return.
+                if (!joins && !reopen) return
+                joins = false
+                reopen = false
+                ++joining
+                shown.update {
+                    if (it.connection?.underWay == true) it.copy(connection = DocConnection.Gone(goneFor)) else it
+                }
+                attempt.also { attempt = null }
+            }
+        open?.cancel()
+    }
+
+    /** Closes the band of the connection; one under way has no close. */
+    fun closeConnection() {
+        shown.update { if (it.connection?.underWay == true) it else it.copy(connection = null) }
     }
 
     private fun current(mine: Long) = synchronized(this) { !ended && mine == turn }
@@ -338,7 +536,7 @@ class DocViewerModel(
                     shown.update {
                         var bands = DocBands()
                         for (kind in drawn.blocked) bands = bands.withBlocked(kind)
-                        DocViewerState(DocBody.Shown(drawn), bands)
+                        DocViewerState(DocBody.Shown(drawn), bands, noNetwork = it.noNetwork)
                     }
                 }
             }
@@ -406,7 +604,7 @@ class DocViewerModel(
             }
 
             is DocLink.Self -> {
-                showLink(mine, tap) { it.copy(link = TappedLink(text, link, file.path)) }
+                showLink(mine, tap) { it.copy(link = TappedLink(text, link, file.path, connected = it.connected)) }
             }
 
             is DocLink.Place, is DocLink.Web, is DocLink.App, is DocLink.Other -> {
@@ -415,7 +613,10 @@ class DocViewerModel(
         }
     }
 
-    /** Asks the server what [link] is, and opens its list; a failure shows its band under the list. */
+    /**
+     * Asks the server through [open] what [link] is, and opens its list; a failure shows its band
+     * under the list. While the connection opens again it is not asked, and no failure is shown.
+     */
     @WorkerThread
     private fun lookAt(
         text: String,
@@ -424,21 +625,53 @@ class DocViewerModel(
         mine: Long,
         tap: Long,
     ) {
+        if (shownWaiting(text, link, mine, tap)) return
         val looked = open?.files?.source?.stat(link.path)
         if (looked is SftpResult.Ok) {
             val linked = LinkedPath.of(looked.value.kind, looked.value.size)
             showLink(mine, tap) { it.copy(link = TappedLink(text, link, link.path, linked)) }
             return
         }
-        val failed = LinkResult.Failed(text, (looked as? SftpResult.Failed)?.failure)
-        showLink(mine, tap) {
-            it.copy(
-                link = TappedLink(text, link, link.path, LinkedPath.Unknown),
-                linkResult = failed,
-                connected = it.connected && !failed.lost,
-            )
+        val failure = (looked as? SftpResult.Failed)?.failure
+        val unknown = TappedLink(text, link, link.path, LinkedPath.Unknown)
+        if (failure != null && sftpSessionState(failure) != SftpSessionState.Lost) {
+            showLink(mine, tap) { it.copy(link = unknown, linkResult = LinkResult.Failed(text, failure)) }
+            return
         }
+        val now =
+            synchronized(this) {
+                // The connection was opened again, or is being opened, since the question went out.
+                if (session !== open || shown.value.connection?.underWay == true) return@synchronized session
+                showLink(mine, tap) {
+                    goneFor = text
+                    it.copy(link = unknown, connection = DocConnection.Gone(text), connected = false)
+                }
+                return
+            }
+        lookAt(text, link, now, mine, tap)
     }
+
+    /** Opens the list of a link that needs the connection while that opens again; false when it does not. */
+    private fun shownWaiting(
+        text: String,
+        link: DocLink.Remote,
+        mine: Long,
+        tap: Long,
+    ): Boolean =
+        synchronized(this) {
+            val state = shown.value
+            val connection = state.connection?.takeIf { it.underWay } ?: return false
+            val wait =
+                when {
+                    state.noNetwork -> LinkWait.Network
+                    connection is DocConnection.Queued -> LinkWait.Line
+                    else -> LinkWait.Opening
+                }
+            showLink(mine, tap) {
+                it.copy(link = TappedLink(text, link, link.path, LinkedPath.Unknown, wait = wait))
+            }
+            true
+        }
 
     /** Changes what shows of the link [tap], while it is the last one tapped on the document shown. */
     private fun showLink(
@@ -447,7 +680,15 @@ class DocViewerModel(
         change: (DocViewerState) -> DocViewerState,
     ) = synchronized(this) {
         if (!ended && mine == turn && tap == tapped) {
-            shown.update { if (it.body is DocBody.Shown) change(it) else it }
+            shown.update {
+                if (it.body is DocBody.Shown) {
+                    val next = change(it)
+                    // The list shows that the connection is there again, so its band goes.
+                    if (next.connection == DocConnection.Opened) next.copy(connection = null) else next
+                } else {
+                    it
+                }
+            }
         }
     }
 
@@ -567,7 +808,9 @@ class DocViewerModel(
             }
 
             is SshNotice.NetworkMissing -> {
-                shown.update { if (it.body is DocBody.Receiving) it.copy(noNetwork = true) else it }
+                shown.update {
+                    if (it.body is DocBody.Receiving || it.body is DocBody.Shown) it.copy(noNetwork = true) else it
+                }
             }
 
             is SshNotice.CanReopen -> {
@@ -581,7 +824,7 @@ class DocViewerModel(
             synchronized(this) {
                 // A shown document stays as it is (C22): what it still asks for gets a loading error.
                 if (resources != null) {
-                    shown.update { it.copy(connected = false) }
+                    shownLost(reason)
                     return
                 }
                 session.also { session = null }
@@ -597,17 +840,42 @@ class DocViewerModel(
         }
     }
 
+    /** The app closed the connection of the shown document: only the band that said it was there goes. */
+    private fun shownLost(reason: CloseReason) {
+        val noNetwork =
+            when (reason) {
+                CloseReason.NetworkLost -> true
+                CloseReason.NetworkChanged -> false
+                CloseReason.Background, CloseReason.ProfileRemoved -> null
+                CloseReason.Owner, CloseReason.Late, CloseReason.Ended -> return
+            }
+        shown.update {
+            it.copy(
+                connected = false,
+                connection = it.connection.takeIf { band -> band != DocConnection.Opened },
+                noNetwork = noNetwork ?: it.noNetwork,
+            )
+        }
+    }
+
     private fun reopenOn(reason: ReopenReason) {
         when (reason) {
             ReopenReason.Foreground -> {
-                val again = synchronized(this) { reopen.also { reopen = false } }
-                if (again) start()
+                val (again, kept) = synchronized(this) { reopen.also { reopen = false } to (resources != null) }
+                when {
+                    !again -> {}
+                    kept -> reconnect()
+                    else -> start()
+                }
             }
 
             ReopenReason.NetworkAppeared, ReopenReason.NetworkReturned -> {
                 val closed = DocBody.Failed(DocFault.NoNetwork(back = false))
+                val lost = DocConnection.Failed(DocFault.NoNetwork(back = false))
+                val back = DocConnection.Failed(DocFault.NoNetwork(back = true))
                 shown.update {
                     when {
+                        it.connection == lost -> it.copy(connection = back, noNetwork = false)
                         it.body == closed -> DocViewerState(DocBody.Failed(DocFault.NoNetwork(back = true)))
                         it.noNetwork -> it.copy(noNetwork = false)
                         else -> it
@@ -615,7 +883,10 @@ class DocViewerModel(
                 }
             }
 
-            ReopenReason.NetworkSettled -> {}
+            ReopenReason.NetworkSettled -> {
+                // A viewer with nothing open hears of a network that came in another's place only here.
+                shown.update { if (it.body is DocBody.Shown) it.copy(noNetwork = false) else it }
+            }
         }
     }
 

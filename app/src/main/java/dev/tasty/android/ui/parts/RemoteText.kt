@@ -41,8 +41,14 @@ internal object RemoteTextFold {
     /** Rows shown while folded. */
     const val ROWS = 8
 
-    /** Whether a text of [rows] rows gets the row that opens and closes it. */
-    fun tall(rows: Int): Boolean = rows > ROWS
+    /** Rows shown while folded in a band over a document, which is to stay in view. */
+    const val ROWS_OVER_DOCUMENT = 2
+
+    /** Whether a text of [rows] rows, [fold] of them shown while folded, gets the row that opens and closes it. */
+    fun tall(
+        rows: Int,
+        fold: Int = ROWS,
+    ): Boolean = rows > fold
 }
 
 /**
@@ -51,7 +57,7 @@ internal object RemoteTextFold {
  * app's own words. The text is in the mono face on its own ground and wraps; nothing scrolls
  * sideways.
  *
- * Its length has no bound. The block shows its first rows and folds the rest behind a row that
+ * Its length has no bound. The block shows its first [fold] rows and folds the rest behind a row that
  * opens the whole text in place; the page scrolls, the block does not. Rows are counted after
  * wrapping, so one long line folds too, and folding stops on a row edge. The text can be selected
  * and copied with the system's long press. Nothing here keeps it: it lives as long as the caller
@@ -62,12 +68,13 @@ fun RemoteText(
     label: String,
     text: String,
     modifier: Modifier = Modifier,
+    fold: Int = RemoteTextFold.ROWS,
 ) {
     var open by remember(text) { mutableStateOf(false) }
     var rows by remember(text) { mutableIntStateOf(0) }
     // The bottom edge of the last row shown while folded, in pixels; 0 until the text is laid out.
     var foldEdge by remember(text) { mutableIntStateOf(0) }
-    val tall = RemoteTextFold.tall(rows)
+    val tall = RemoteTextFold.tall(rows, fold)
     val folded = tall && !open
     val shape = RoundedCornerShape(T.radius)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(T.spaceXs)) {
@@ -84,9 +91,9 @@ fun RemoteText(
                     text = text,
                     style = lineStyle(T.fontSizeCaption, T.textSecondary, family = T.fontMono),
                     onTextLayout = { layout ->
-                        val tallNow = RemoteTextFold.tall(layout.lineCount)
+                        val tallNow = RemoteTextFold.tall(layout.lineCount, fold)
                         rows = layout.lineCount
-                        foldEdge = if (tallNow) layout.getLineBottom(RemoteTextFold.ROWS - 1).toInt() else 0
+                        foldEdge = if (tallNow) layout.getLineBottom(fold - 1).toInt() else 0
                     },
                     modifier =
                         Modifier

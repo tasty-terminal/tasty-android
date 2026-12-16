@@ -199,6 +199,7 @@ fun Replace(
  * to a new line when they do not fit. A band for a past result takes [onClose] and gets a close
  * button; a band for a condition has none and goes when the condition goes.
  * The close button stands beside the title and the words only: [detail] and [actions] run under it.
+ * [busy] runs a bar on the bottom edge while what the band names is under way.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -210,6 +211,7 @@ fun Band(
     detail: (@Composable () -> Unit)? = null,
     actions: (@Composable FlowRowScope.() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    busy: Boolean = false,
 ) {
     Box(
         modifier
@@ -275,6 +277,8 @@ fun Band(
             }
         }
         if (onClose != null) CloseButton(onClose, Modifier.align(Alignment.TopEnd))
+        // On the band's bottom edge, over its rule.
+        if (busy) ProgressBar(Modifier.align(Alignment.BottomStart))
     }
 }
 

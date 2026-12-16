@@ -70,7 +70,7 @@ interface DocResourceListener {
  * path or its bytes is logged.
  */
 class DocResources(
-    private val source: FileSource,
+    source: FileSource,
     private val kind: DocKind,
     /** The document's SFTP path, as its [DocPage] has it. */
     private val documentPath: String,
@@ -80,6 +80,9 @@ class DocResources(
     /** The PNG of a TIFF file, or null when it cannot be decoded. */
     private val toPng: (ByteArray) -> ByteArray? = ::tiffAsPng,
 ) {
+    /** What the resources are read from; a document whose connection was opened again gets the new one's. */
+    @Volatile var source: FileSource = source
+
     private val reads = Semaphore(CONCURRENT_READS)
     private val lock = Any()
 

@@ -12,6 +12,7 @@ import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.RemoteText
+import dev.tasty.android.ui.parts.RemoteTextFold
 import dev.tasty.android.ui.parts.Replace
 import io.github.tasty_terminal.tasty.R
 
@@ -157,17 +158,21 @@ fun localNetworkAction(
         else -> FeedbackAction.OpenSettings
     }
 
-/** The text that came with a feedback, under its label. */
+/** The text that came with a feedback, under its label; [rows] of it show while it is folded. */
 @Composable
-private fun DetailText(detail: FeedbackText) {
-    RemoteText(stringResource(detail.source.label), detail.text, Modifier.fillMaxWidth())
+private fun DetailText(
+    detail: FeedbackText,
+    rows: Int = RemoteTextFold.ROWS,
+) {
+    RemoteText(stringResource(detail.source.label), detail.text, Modifier.fillMaxWidth(), fold = rows)
 }
 
 /**
  * [feedback] as a band over a screen's content. [onAction] gets a tapped button; [onClose], when
  * the feedback is [Feedback.closable], its close button. [enabled] says which buttons can be used
  * now, such as Reconnect while no network is there. [text], when given, is drawn under the words
- * in place of the feedback's detail.
+ * in place of the feedback's detail. [rows] of the detail show while it is folded, and [busy] runs
+ * a bar on the band's bottom edge.
  */
 @Composable
 fun FeedbackBand(
@@ -177,6 +182,8 @@ fun FeedbackBand(
     onClose: (() -> Unit)? = null,
     enabled: (FeedbackAction) -> Boolean = { true },
     text: (@Composable () -> Unit)? = null,
+    rows: Int = RemoteTextFold.ROWS,
+    busy: Boolean = false,
 ) {
     val buttons: (@Composable FlowRowScope.() -> Unit)? =
         feedback.actions.takeIf { it.isNotEmpty() }?.let { actions ->
@@ -192,9 +199,10 @@ fun FeedbackBand(
         tone = feedback.tone,
         title = feedback.title?.text(),
         text = feedback.body?.text(),
-        detail = text ?: feedback.detail?.let { { DetailText(it) } },
+        detail = text ?: feedback.detail?.let { { DetailText(it, rows) } },
         actions = buttons,
         onClose = onClose.takeIf { feedback.closable },
+        busy = busy,
     )
 }
 

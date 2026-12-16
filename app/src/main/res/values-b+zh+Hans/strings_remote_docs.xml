@@ -41,5 +41,6 @@
   <string name="doc_link_copy">复制链接</string>
   <string name="doc_link_copy_path">复制路径</string>
   <string name="doc_link_copied">链接已复制</string>
+  <string name="doc_link_reconnected">已重新连接。再次点按链接。</string>
   <string name="doc_path_copied">路径已复制</string>
 </resources>

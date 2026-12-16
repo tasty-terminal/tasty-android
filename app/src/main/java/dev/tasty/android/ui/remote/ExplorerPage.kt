@@ -653,6 +653,37 @@ private fun DocViewer(
     val shows = state.body is DocBody.Shown
     LaunchedEffect(shows) { if (!shows) surface.dropFrame() }
     val context = LocalContext.current
+
+    // [band]: of the band of a shown document's connection; else of what takes the document's place.
+    fun act(
+        action: FeedbackAction,
+        band: Boolean,
+    ) {
+        when (action) {
+            FeedbackAction.TryAgain, FeedbackAction.Reconnect -> if (band) model.reconnect() else model.retry()
+
+            FeedbackAction.Cancel -> if (band) model.cancelReconnect() else model.cancel()
+
+            FeedbackAction.CancelOther -> {
+                val queued = (state.connection as? DocConnection.Queued)?.ahead
+                val ahead = if (band) queued else (state.body as? DocBody.Queued)?.ahead
+                ahead?.let(model::cancelAhead)
+            }
+
+            FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
+
+            FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
+
+            FeedbackAction.GoToRemote -> onGoToRemote()
+
+            FeedbackAction.SetShell,
+            FeedbackAction.EditConfig,
+            FeedbackAction.Reload,
+            FeedbackAction.RemoveFromHosts,
+            FeedbackAction.FinishDelete,
+            -> Unit
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         DocViewerContent(
             file = surface.file,
@@ -660,33 +691,12 @@ private fun DocViewer(
             place = place,
             maybeLost = maybeLost,
             focused = focused,
-            onAction = { action ->
-                when (action) {
-                    FeedbackAction.TryAgain, FeedbackAction.Reconnect -> model.retry()
-
-                    FeedbackAction.Cancel -> model.cancel()
-
-                    FeedbackAction.CancelOther -> (state.body as? DocBody.Queued)?.ahead?.let(model::cancelAhead)
-
-                    FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
-
-                    FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
-
-                    FeedbackAction.GoToRemote -> onGoToRemote()
-
-                    FeedbackAction.SetShell,
-                    FeedbackAction.EditConfig,
-                    FeedbackAction.Reload,
-                    FeedbackAction.RemoveFromHosts,
-                    FeedbackAction.FinishDelete,
-                    -> Unit
-                }
-            },
+            onAction = { act(it, band = false) },
             onCloseBlocked = model::closeBlocked,
             onCloseEmptied = model::closeEmptied,
             onCloseLinkResult = model::closeLinkResult,
-            // Its only button is Reconnect.
-            onLinkResultAction = { model.retry() },
+            onCloseConnection = model::closeConnection,
+            onConnectionAction = { act(it, band = true) },
         ) { drawn -> KeptDocFrame(surface, drawn, focused) }
         if (!covered) {
             val drawn = (state.body as? DocBody.Shown)?.drawn
@@ -694,8 +704,8 @@ private fun DocViewer(
             if (drawn != null && link != null) {
                 LinkListOf(
                     tapped = link,
+                    alias = place.alias,
                     targets = drawn.targets,
-                    connected = state.connected,
                     onChoose = { row -> followLink(row, link, context, surface, model, onOpenExplorer) },
                     onDismiss = model::closeLink,
                 )

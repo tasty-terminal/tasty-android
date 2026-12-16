@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.net.OpenFailure
 import dev.tasty.android.remote.files.FileFormat
 import dev.tasty.android.remote.files.RemoteEntry
 import dev.tasty.android.remote.files.SizeLimit
@@ -144,7 +145,51 @@ class DocViewerShotsTest {
                     DocViewerContent(README, shown.copy(linkResult = failed), place, false, {}, {}, {}) { drawn ->
                         DocFrameView(drawn, listener)
                     }
-                    LinkList(tapped, linkChoices(tapped, listOf("settings"), true, true), {}, {})
+                    LinkList(tapped, ALIAS, linkChoices(tapped, listOf("settings"), true), {}, {})
+                }
+            }
+        }
+    }
+
+    /** Each state of the band of the connection over the document [shown], and the list of a link meanwhile. */
+    private fun reconnects(
+        tag: String,
+        shown: DocViewerState,
+        listener: DocListener,
+    ) {
+        val gone = DocConnection.Gone("docs/remote-setup.md#steps")
+        val states =
+            listOf(
+                Triple("gone", gone, false),
+                Triple("gone-no-network", gone, true),
+                Triple("opening", DocConnection.Opening, false),
+                Triple("queued", DocConnection.Queued(null), false),
+                Triple("no-network-wait", DocConnection.Opening, true),
+                Triple("done", DocConnection.Opened, false),
+                Triple("failed", DocConnection.Failed(DocFault.Open(ENDED)), false),
+                Triple("no-button", DocConnection.Failed(DocFault.Open(NO_SFTP)), false),
+                Triple("no-network", DocConnection.Failed(DocFault.NoNetwork(back = false)), true),
+                Triple("network-back", DocConnection.Failed(DocFault.NoNetwork(back = true)), false),
+                Triple("network-changed", DocConnection.Failed(DocFault.NetworkChanged), false),
+            )
+        for ((name, connection, noNetwork) in states) {
+            val state = shown.copy(connection = connection, noNetwork = noNetwork, connected = false)
+            viewer("doc-$tag-reconnect-$name", README, state, listener)
+        }
+        // Every band at once: they take half of the height and scroll there.
+        val bands = DocBands(blocked = BlockedKind.entries.toSet(), emptied = true)
+        val opening = shown.copy(connection = DocConnection.Opening, connected = false)
+        val all = opening.copy(bands = bands, linkResult = LinkResult.LinkCopied)
+        viewer("doc-$tag-reconnect-all-bands", README, all, listener)
+        viewer("doc-$tag-reconnect-copied", README, opening.copy(linkResult = LinkResult.LinkCopied), listener)
+        val link = DocLink.of(gone.text, README.path)
+        for (wait in LinkWait.entries) {
+            val path = (link as DocLink.Remote).path
+            val tapped = TappedLink(gone.text, link, path, LinkedPath.Unknown, connected = false, wait = wait)
+            drawn("doc-$tag-reconnect-link-${wait.name.lowercase()}") {
+                Box {
+                    DocViewerContent(README, opening, place, false, {}, {}, {}) {}
+                    LinkList(tapped, ALIAS, linkChoices(tapped, emptyList(), true), {}, {})
                 }
             }
         }
@@ -176,8 +221,7 @@ class DocViewerShotsTest {
             for ((what, result) in copied) {
                 viewer("doc-$tag-$what-copied", README, shown.copy(linkResult = result), failing)
             }
-            val lostLink = LinkResult.Failed("docs/remote-setup.md#steps", null)
-            viewer("doc-$tag-link-lost", README, shown.copy(linkResult = lostLink), failing)
+            reconnects(tag, shown, failing)
             links(tag, shown, failing)
 
             viewer("doc-$tag-receiving", LARGE, DocViewerState(DocBody.Receiving(1_153_434, LARGE.size)))
@@ -227,6 +271,9 @@ class DocViewerShotsTest {
         const val DOC_SETTLE_MS = 2_000L
         const val ALIAS = "build-box"
         const val FOLDER = "/home/dev/work"
+        val LONG_TEXT = (1..12).joinToString("\n") { "line $it of what the remote sent before it ended" }
+        val ENDED = OpenFailure.Sftp(SftpFailure.EndedBeforeSftp(null, LONG_TEXT))
+        val NO_SFTP = OpenFailure.Sftp(SftpFailure.SubsystemUnavailable())
         val TIME: Instant = Instant.parse("2026-11-30T05:02:17Z")
         val README = ViewerFile("$FOLDER/README.md", "README.md", 4_096u)
         val SITE = ViewerFile("$FOLDER/site.html", "site.html", 6_144u)

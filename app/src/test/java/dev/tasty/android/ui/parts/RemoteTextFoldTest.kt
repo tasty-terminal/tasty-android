@@ -22,5 +22,8 @@ class RemoteTextFoldTest {
     fun aTextOfMoreThanEightRowsFolds() {
         assertTrue(RemoteTextFold.tall(9))
         assertTrue(RemoteTextFold.tall(400))
+        // In a band over a document.
+        assertFalse(RemoteTextFold.tall(2, RemoteTextFold.ROWS_OVER_DOCUMENT))
+        assertTrue(RemoteTextFold.tall(3, RemoteTextFold.ROWS_OVER_DOCUMENT))
     }
 }
