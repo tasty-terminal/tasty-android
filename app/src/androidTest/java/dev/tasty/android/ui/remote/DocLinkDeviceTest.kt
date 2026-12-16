@@ -348,7 +348,8 @@ class DocLinkDeviceTest {
             tap(bench.text(R.string.btn_reconnect))
             waitFor("the opening") { find(bench.text(R.string.btn_cancel)) != null }
             assertEquals(DocConnection.Opening, bench.model.state.value.connection)
-            assertTrue("no close", find(bench.text(R.string.btn_dismiss)) == null)
+            // The tree can still hold the last band's button for a moment after Cancel is in it.
+            waitFor("no close") { find(bench.text(R.string.btn_dismiss)) == null }
             tap(bench.text(R.string.btn_cancel))
             tap(bench.text(R.string.btn_reconnect))
             waitFor("the opening again") { find(bench.text(R.string.btn_cancel)) != null }
