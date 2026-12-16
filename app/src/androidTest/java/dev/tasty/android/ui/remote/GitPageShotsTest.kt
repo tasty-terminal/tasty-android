@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -180,6 +181,9 @@ class GitPageShotsTest {
     // The Back of the page on top: the Remote page stays under the Git popup with its own.
     private fun back() = click(rule.onAllNodesWithContentDescription(text(R.string.page_back)).onLast())
 
+    // The Close of the Git popup's first page, in its title row: a band under it has one too.
+    private fun closeGit() = click(rule.onAllNodesWithContentDescription(text(R.string.popup_close)).onFirst())
+
     private fun profileOf(alias: String): String {
         val profile = net.profiles.list().first { it.alias == alias }
         return profile.id
@@ -262,20 +266,20 @@ class GitPageShotsTest {
                 LanguageDevice.activity().getString(R.string.git_wt_explorer_off, text(R.string.cross_not_checked))
             rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText(unchecked).fetchSemanticsNodes().isEmpty() }
             name("worktrees")
-            back()
+            closeGit()
 
             waitForText(text(R.string.host_open_git))
             openGit(checkNotNull(root))
             waitForText(text(R.string.git_not_repo_title))
             name("not-repo")
-            back()
+            closeGit()
 
             waitForText(text(R.string.host_open_git))
             openGit("$root/page.git")
             waitForText(text(R.string.git_off_status_bare))
             waitForText("second")
             name("bare")
-            back()
+            closeGit()
 
             waitForText(text(R.string.host_open_git))
             if (roomForLargeOutput("the status cut short")) {
@@ -283,7 +287,7 @@ class GitPageShotsTest {
                 // Megabytes of status come and are read before the band: more than a page's usual wait.
                 waitForText(text(R.string.git_cut_band), BIG_WAIT_MS)
                 name("status-cut")
-                back()
+                closeGit()
                 waitForText(text(R.string.host_open_git))
             }
             back()
@@ -294,7 +298,7 @@ class GitPageShotsTest {
                 openGit(repo)
                 waitForText(text(R.string.git_missing_title))
                 name("git-missing")
-                back()
+                closeGit()
                 waitForText(text(R.string.host_open_git))
                 back()
                 waitForText(ALIAS)
@@ -305,7 +309,7 @@ class GitPageShotsTest {
                 waitForText(LanguageDevice.activity().getString(R.string.git_old_band, OLD_VERSION))
                 waitForText("new file.txt")
                 name("status-old")
-                back()
+                closeGit()
                 waitForText(text(R.string.host_open_git))
                 back()
                 waitForText(ALIAS)
@@ -350,7 +354,7 @@ class GitPageShotsTest {
         closeCheck()
         waitForText("new file.txt")
         // The settings check the host page opens asks for no command until Check a command is pressed.
-        back()
+        closeGit()
         tap(text(R.string.host_check_settings))
         // Check a command is the last row, below the screen until the list scrolls to it.
         rule.waitUntil(WAIT_MS) { rule.onAllNodes(hasScrollToKeyAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -368,7 +372,7 @@ class GitPageShotsTest {
         waitForText(text(R.string.host_check_ok))
         openGit("$root/page")
         waitForText("new file.txt")
-        back()
+        closeGit()
         waitForText(text(R.string.host_open_git))
         // The host page is where it was, its check done.
         rule.waitForIdle()
@@ -438,7 +442,7 @@ class GitPageShotsTest {
         shot("cross-en-git-from-explorer")
 
         // Closing the popup shows Explorer at its folder.
-        back()
+        closeGit()
         rule.waitUntil(WAIT_MS) {
             rule.onAllNodesWithText(text(R.string.git_view_worktrees)).fetchSemanticsNodes().isEmpty()
         }

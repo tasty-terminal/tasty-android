@@ -80,7 +80,7 @@ class ExplorerContentDeviceTest {
         rule.onNodeWithText("800%").assertExists()
         shot("viewer-zoomed")
         // The title's own text, not the node it is merged into.
-        val title = rule.onNodeWithText("photo.png", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        val title = rule.onNodeWithText(place.alias, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
         val screen = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         assertTrue(title.toString(), title.bottom < screen.height / 4)
         // The title row past its name, where an image drawn over it would show; the image below it.

@@ -19,6 +19,9 @@ sealed interface RemoteSurface {
     /** The profile of the host. */
     val profileId: String
 
+    /** The host's alias as last read, empty before: the head names a host deleted since by it. */
+    var alias: String
+
     /** True once a cancel closed what the surface shows: the surface closes. */
     val closed: StateFlow<Boolean>
 
@@ -34,6 +37,8 @@ class ExplorerSurface(
     override val profileId: String,
     val model: ExplorerModel,
 ) : RemoteSurface {
+    override var alias = ""
+
     override val closed get() = model.closed
 
     override fun start() = model.start()
@@ -50,6 +55,8 @@ class ViewerSurface(
 ) : RemoteSurface {
     private var shown: DocDrawn? = null
     private var frame: DocFrame? = null
+
+    override var alias = ""
 
     override val closed get() = model.closed
 

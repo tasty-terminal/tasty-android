@@ -83,8 +83,9 @@ fun RemoteSurfaceView(
     val net = remember(context) { AppNet.of(context) }
     val profileId = surface.profileId
     val activity = LocalActivity.current as? MainActivity
-    val alias by produceState("", profileId) {
-        value = withContext(Dispatchers.IO) { aliasOf(net, profileId) }.orEmpty()
+    val alias by produceState(surface.alias, surface) {
+        withContext(Dispatchers.IO) { aliasOf(net, profileId) }?.let { surface.alias = it }
+        value = surface.alias
     }
     // Counts the returns to the surface, so the local network button is read again on each.
     var resumes by remember { mutableIntStateOf(0) }

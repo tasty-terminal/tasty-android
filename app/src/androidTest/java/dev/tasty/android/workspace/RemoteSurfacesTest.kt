@@ -79,8 +79,11 @@ class RemoteSurfacesTest {
             assertTrue(before is ExplorerSurface)
             waitForText(scenario.text(R.string.conn_profile_gone_title))
             shot("surface-explorer")
+            // The head still names a host whose profile is gone.
+            scenario.model { before.alias = "build-box" }
             scenario.recreate()
             waitForText(scenario.text(R.string.conn_profile_gone_title))
+            waitForText("build-box")
             assertSame(before, scenario.model { it.remote(id) })
         }
     }

@@ -7,7 +7,6 @@
  */
 :root {
     --tasty-doc-style: 1;
-    color-scheme: dark;
 }
 
 /* Bed: the WebView's own ground, md-doc-bg with focus and surface-markdown-unfocused-bg without.
@@ -19,7 +18,10 @@ html {
     background: transparent;
 }
 
+/* The dark scheme is the body's and not the root's: under a dark root the WebView paints a ground of
+   its own over the bed. */
 body {
+    color-scheme: dark;
     box-sizing: border-box;
     max-width: 640px;
     margin: 0 auto;
