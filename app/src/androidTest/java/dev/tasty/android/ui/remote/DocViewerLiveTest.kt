@@ -344,7 +344,9 @@ class DocViewerLiveTest {
         // The link and what the document still loads are read through the new connection.
         lost.tapLink(0)
         waitFor("the list") { lost.state.value.link != null }
-        val linked = lost.state.value.link?.linked
+        val linked =
+            lost.state.value.link
+                ?.linked
         assertTrue(kind(linked), linked is LinkedPath.File)
         val answers = shown(lost, answered = 2)
         say("reconnected", "answers" to answers.given.toSortedMap())

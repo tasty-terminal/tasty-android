@@ -80,7 +80,12 @@ fun TitleRow(
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 val icon = if (closes) TastyIcons.close else TastyIcons.chevronLeft
-                TitleButton(icon, stringResource(if (closes) R.string.popup_close else R.string.page_back), true, onBack)
+                TitleButton(
+                    icon,
+                    stringResource(if (closes) R.string.popup_close else R.string.page_back),
+                    true,
+                    onBack,
+                )
             }
             Column(
                 Modifier

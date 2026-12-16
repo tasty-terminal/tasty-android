@@ -864,8 +864,14 @@ class DocViewerModel(
                 val (again, kept) = synchronized(this) { reopen.also { reopen = false } to (resources != null) }
                 when {
                     !again -> {}
-                    kept -> reconnect()
-                    else -> start()
+
+                    kept -> {
+                        reconnect()
+                    }
+
+                    else -> {
+                        start()
+                    }
                 }
             }
 

@@ -151,7 +151,13 @@ fun WorkspaceScreen(
             when (val open = popup) {
                 is Popup.Menu -> {
                     val dismiss = { popup = null }
-                    ListPopup(open.title, open.items, onDismiss = dismiss, onBack = open.onBack ?: dismiss, sub = open.sub)
+                    ListPopup(
+                        open.title,
+                        open.items,
+                        onDismiss = dismiss,
+                        onBack = open.onBack ?: dismiss,
+                        sub = open.sub,
+                    )
                 }
 
                 is Popup.Input -> {
@@ -485,7 +491,8 @@ private fun SplitView(
         val strip =
             Modifier
                 .offset {
-                    val middle = (size - TastyTokens.borderWidth.toPx()) * currentRatio + TastyTokens.borderWidth.toPx() / 2
+                    val middle =
+                        (size - TastyTokens.borderWidth.toPx()) * currentRatio + TastyTokens.borderWidth.toPx() / 2
                     val start = (middle - DIVIDER.toPx() / 2).roundToInt()
                     if (sideBySide) IntOffset(start, 0) else IntOffset(0, start)
                 }.draggable(dragState, if (sideBySide) Orientation.Horizontal else Orientation.Vertical)

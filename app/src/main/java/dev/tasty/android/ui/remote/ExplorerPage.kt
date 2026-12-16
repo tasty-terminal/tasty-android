@@ -38,10 +38,10 @@ import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.Mark
 import dev.tasty.android.ui.parts.MarkTone
-import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowList
+import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.TitleAction
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
@@ -105,8 +105,22 @@ fun RemoteSurfaceView(
 
         is ViewerSurface -> {
             when (val model = surface.model) {
-                is ImageViewerModel -> ImageViewer(model, surface.file, place, net, profileId, focused, onGoToRemote)
-                is DocViewerModel -> DocViewer(surface, model, place, net, covered, focused, onGoToRemote, onOpenExplorer)
+                is ImageViewerModel -> {
+                    ImageViewer(model, surface.file, place, net, profileId, focused, onGoToRemote)
+                }
+
+                is DocViewerModel -> {
+                    DocViewer(
+                        surface,
+                        model,
+                        place,
+                        net,
+                        covered,
+                        focused,
+                        onGoToRemote,
+                        onOpenExplorer,
+                    )
+                }
             }
         }
     }
@@ -660,9 +674,13 @@ private fun DocViewer(
         band: Boolean,
     ) {
         when (action) {
-            FeedbackAction.TryAgain, FeedbackAction.Reconnect -> if (band) model.reconnect() else model.retry()
+            FeedbackAction.TryAgain, FeedbackAction.Reconnect -> {
+                if (band) model.reconnect() else model.retry()
+            }
 
-            FeedbackAction.Cancel -> if (band) model.cancelReconnect() else model.cancel()
+            FeedbackAction.Cancel -> {
+                if (band) model.cancelReconnect() else model.cancel()
+            }
 
             FeedbackAction.CancelOther -> {
                 val queued = (state.connection as? DocConnection.Queued)?.ahead
@@ -670,18 +688,24 @@ private fun DocViewer(
                 ahead?.let(model::cancelAhead)
             }
 
-            FeedbackAction.RequestPermission -> activity?.localNetwork?.request()
+            FeedbackAction.RequestPermission -> {
+                activity?.localNetwork?.request()
+            }
 
-            FeedbackAction.OpenSettings -> activity?.localNetwork?.openSettings()
+            FeedbackAction.OpenSettings -> {
+                activity?.localNetwork?.openSettings()
+            }
 
-            FeedbackAction.GoToRemote -> onGoToRemote()
+            FeedbackAction.GoToRemote -> {
+                onGoToRemote()
+            }
 
             FeedbackAction.SetShell,
             FeedbackAction.EditConfig,
             FeedbackAction.Reload,
             FeedbackAction.RemoveFromHosts,
             FeedbackAction.FinishDelete,
-            -> Unit
+            -> {}
         }
     }
     Box(Modifier.fillMaxSize()) {

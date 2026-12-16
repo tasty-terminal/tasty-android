@@ -28,9 +28,9 @@ import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.ListRow
-import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.ProgressBlock
 import dev.tasty.android.ui.parts.RowValue
+import dev.tasty.android.ui.parts.SurfaceFrame
 import dev.tasty.android.ui.parts.TitleAction
 import io.github.tasty_terminal.tasty.R
 import kotlin.math.floor
