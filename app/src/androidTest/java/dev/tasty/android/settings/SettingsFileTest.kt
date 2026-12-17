@@ -1,0 +1,122 @@
+package dev.tasty.android.settings
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The settings as JSON: what is kept between starts, and the file of Import and export. */
+@RunWith(AndroidJUnit4::class)
+class SettingsFileTest {
+    private val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0h1v1z\"/></svg>".toByteArray()
+
+    private fun settings(
+        language: String? = "ko",
+        keys: Keybindings = Keybindings.DEFAULT,
+        easy: EasyControls = EasyControls.FIRST,
+        svgs: Map<String, ByteArray> = emptyMap(),
+    ) = SettingsFile(language, keys, easy, svgs)
+
+    private fun roundTrip(file: SettingsFile): SettingsFile {
+        val parsed = SettingsFile.parse(file.toJson().toString())
+        return (parsed as SettingsFile.Parsed.Read).file
+    }
+
+    @Test
+    fun keysReadBackAsTheyWereWritten() {
+        val keys = Preset.Windows.keys.with(AppAction.RenameTab, emptyList())
+        assertEquals(keys, SettingsJson.keys(SettingsJson.keys(keys)))
+    }
+
+    @Test
+    fun anActionTheJsonLeavesOutKeepsItsDefaultKeys() {
+        val json = JSONObject().put("tab.new", JSONArray().put("ctrl+t"))
+        val keys = SettingsJson.keys(json)
+        assertEquals(listOf(KeyChord(ctrl = true, key = "t")), keys[AppAction.NewTab])
+        assertEquals(Keybindings.DEFAULT[AppAction.CloseTab], keys[AppAction.CloseTab])
+    }
+
+    @Test
+    fun theFirstSetupReadsBackAsItself() {
+        assertEquals(EasyControls.FIRST, SettingsJson.easy(SettingsJson.easy(EasyControls.FIRST)))
+    }
+
+    @Test
+    fun ownWordsAndUserIconsReadBack() {
+        val easy =
+            EasyControls(
+                on = false,
+                buttons =
+                    listOf(
+                        QuickEntry.Run(AppAction.RenameTab, Words.Own("Rename"), IconRef.User("a.svg")),
+                        QuickEntry.Menu(3, emptyList(), note = Words.Own("Pick one"), icon = IconRef.Tasty("star")),
+                    ),
+                icons = mapOf("a.svg" to UserIcon("a.svg", colored = true)),
+            )
+        assertEquals(easy, SettingsJson.easy(SettingsJson.easy(easy)))
+    }
+
+    @Test
+    fun menusDeeperThanFiveLevelsAreCut() {
+        var entry: QuickEntry = QuickEntry.Run(AppAction.NewTab)
+        repeat(7) { entry = QuickEntry.Menu(it + 1, listOf(entry)) }
+        val read = SettingsJson.easy(SettingsJson.easy(EasyControls(true, listOf(entry))))
+        var depth = 0
+        var menu = read.buttons.single() as? QuickEntry.Menu
+        while (menu != null) {
+            depth++
+            menu = menu.items.singleOrNull() as? QuickEntry.Menu
+        }
+        assertEquals(EasyControls.MAX_LEVEL, depth)
+    }
+
+    @Test
+    fun aFileCarriesItsSettingsAndSvgs() {
+        val easy =
+            EasyControls.FIRST
+                .added(emptyList(), QuickEntry.Run(AppAction.NewTab, icon = IconRef.User("a.svg")))
+                .copy(icons = mapOf("a.svg" to UserIcon("a.svg", colored = false)))
+        val file = settings(keys = Preset.Linux.keys, easy = easy, svgs = mapOf("a.svg" to svg))
+        val read = roundTrip(file)
+        assertEquals("ko", read.language)
+        assertEquals(Preset.Linux.keys, read.keys)
+        assertEquals(easy, read.easy)
+        assertArrayEquals(svg, read.svgs.getValue("a.svg"))
+        assertEquals(0, read.changesFrom(file).count)
+    }
+
+    @Test
+    fun anIconWhoseSvgIsNotCarriedIsDropped() {
+        val easy =
+            EasyControls.FIRST
+                .added(emptyList(), QuickEntry.Run(AppAction.NewTab, icon = IconRef.User("a.svg")))
+                .copy(icons = mapOf("a.svg" to UserIcon("a.svg", colored = false)))
+        val read = roundTrip(settings(easy = easy))
+        assertTrue(read.easy.icons.isEmpty())
+    }
+
+    @Test
+    fun aFileThatTastyDidNotWriteIsRefused() {
+        assertEquals(SettingsFile.Parsed.NotSettings, SettingsFile.parse("not json"))
+        assertEquals(SettingsFile.Parsed.NotSettings, SettingsFile.parse("{\"format\":\"other\"}"))
+    }
+
+    @Test
+    fun changesAreCountedOnePerSettingAndOnePerAction() {
+        val now = settings()
+        val next =
+            settings(
+                language = null,
+                keys = Keybindings.DEFAULT.with(AppAction.NewTab, emptyList()).with(AppAction.RenameTab, emptyList()),
+                easy = EasyControls.FIRST.copy(on = false, buttons = emptyList()),
+            )
+        val changes = next.changesFrom(now)
+        assertTrue(changes.language && changes.easyOn && changes.buttons)
+        assertEquals(listOf(AppAction.NewTab, AppAction.RenameTab), changes.keys)
+        assertEquals(5, changes.count)
+    }
+}

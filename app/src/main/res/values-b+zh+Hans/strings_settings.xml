@@ -2,11 +2,77 @@
 <resources>
   <string name="menu_settings">设置</string>
   <string name="settings_title">设置</string>
-  <string name="settings_general_heading">常规</string>
   <string name="settings_language">语言</string>
   <string name="settings_language_popup_title">语言</string>
   <string name="settings_language_system">系统默认设置</string>
   <string name="settings_language_using">正在使用 %1$s</string>
   <string name="settings_language_missing">%1$s（未找到）</string>
   <string name="settings_language_on_screen">zh-Hans</string>
+  <string name="settings_general">常规</string>
+  <string name="settings_keys">按键绑定</string>
+  <string name="settings_accessibility">无障碍</string>
+  <string name="settings_transfer">导入和导出</string>
+  <string name="transfer_export">导出设置</string>
+  <string name="transfer_export_detail">语言、按键绑定和简易操作</string>
+  <string name="transfer_import">导入设置</string>
+  <string name="transfer_import_detail">应用前显示更改内容</string>
+  <string name="transfer_exported">已保存 %1$s</string>
+  <string name="transfer_export_failed">无法保存 %1$s</string>
+  <string name="transfer_import_failed">无法导入 %1$s</string>
+  <string name="transfer_not_settings">这不是 Tasty 设置文件。</string>
+  <string name="transfer_unreadable">无法读取文件。</string>
+  <string name="transfer_imported">已导入设置</string>
+  <string name="transfer_preview_title">导入设置</string>
+  <plurals name="transfer_preview_summary">
+    <item quantity="other">将更改 %1$d 项设置，其余保持不变。</item>
+  </plurals>
+  <string name="transfer_same_title">无需更改</string>
+  <string name="transfer_same_body">文件中的设置与当前设置相同。</string>
+  <string name="compare_now">当前：%1$s</string>
+  <string name="compare_none">无</string>
+  <string name="value_on">开</string>
+  <string name="value_off">关</string>
+  <string name="btn_apply">应用</string>
+  <string name="keybind_actions_heading">操作</string>
+  <string name="keybind_group_workspace">工作区</string>
+  <string name="keybind_group_pane">窗格</string>
+  <string name="keybind_group_tab">标签页</string>
+  <string name="keybind_group_surface">Surface</string>
+  <string name="keybind_all_heading">所有按键绑定</string>
+  <string name="keybind_preset">预设</string>
+  <string name="keybind_preset_custom">自定义</string>
+  <string name="keybind_no_keyboard">添加按键需连接键盘。移除按键无需连接键盘。</string>
+  <string name="keybind_more">+%1$d</string>
+  <string name="keybind_add">添加按键</string>
+  <string name="keybind_add_no_keyboard">需要实体键盘</string>
+  <string name="keybind_remove">移除按键</string>
+  <string name="keybind_record_hint">按下组合键</string>
+  <string name="keybind_record_cancel_hint">按 Esc 或返回即可取消。</string>
+  <string name="keybind_record_plain">字母、数字、空格键、- 和 = 需配合 Ctrl、Alt 或 Meta 使用。</string>
+  <string name="keybind_record_lost">键盘已断开。请重新连接以继续。</string>
+  <string name="keybind_conflict_title">按键已占用</string>
+  <string name="keybind_conflict_body">%1$s 已分配给“%2$s”。要改为分配给“%3$s”吗？</string>
+  <string name="keybind_conflict_ok">重新分配</string>
+  <string name="keybind_preset_title">%1$s 预设</string>
+  <plurals name="keybind_preview_summary">
+    <item quantity="other">将更改 %1$d 个操作的按键绑定，其余保持不变。</item>
+  </plurals>
+  <string name="keybind_preset_same_title">与当前按键绑定相同</string>
+  <string name="keybind_preset_drafted">已应用 %1$s 预设。请保存以保留更改。</string>
+  <plurals name="keybind_unsaved">
+    <item quantity="other">%1$d 项更改未保存</item>
+  </plurals>
+  <string name="keybind_saved">已保存按键绑定</string>
+  <string name="keybind_leave_title">要保存按键绑定吗？</string>
+  <string name="keybind_discard_title">要放弃更改吗？</string>
+  <plurals name="keybind_unsaved_body">
+    <item quantity="other">有 %1$d 项更改尚未保存。</item>
+  </plurals>
+  <string name="btn_discard">放弃</string>
+  <string name="a11y_easy">简易操作</string>
+  <string name="a11y_easy_detail">在标志旁显示按钮</string>
+  <string name="a11y_buttons">按钮</string>
+  <plurals name="count_buttons">
+    <item quantity="other">%1$d 个按钮</item>
+  </plurals>
 </resources>

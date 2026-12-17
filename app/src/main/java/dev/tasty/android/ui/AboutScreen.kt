@@ -28,7 +28,12 @@ fun AboutScreen(
     PageFrame(stringResource(R.string.about), onBack = onClose, modifier = modifier) {
         RowList {
             // Read only: it opens nothing.
-            item { ListRow(name = stringResource(R.string.app_name), detail = stringResource(R.string.about_version, version)) }
+            item {
+                ListRow(
+                    name = stringResource(R.string.app_name),
+                    detail = stringResource(R.string.about_version, version),
+                )
+            }
             item {
                 ListRow(
                     name = stringResource(R.string.open_source_licenses),

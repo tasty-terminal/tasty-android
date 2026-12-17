@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="qa_more">更多按钮</string>
+  <string name="qa_menu_default">自定义 %1$d</string>
+  <string name="qa_menu_empty">暂无菜单项</string>
+  <string name="qa_confirm_close">确认关闭</string>
+  <string name="qa_confirm">确认</string>
+  <string name="qa_cancel">取消</string>
+  <string name="qa_action_close_menu">关闭菜单</string>
+  <string name="qa_menu_group">菜单</string>
+  <string name="qa_buttons_sub">%1$d / 10</string>
+  <string name="qa_add_button">添加按钮</string>
+  <string name="qa_kind_run">执行操作</string>
+  <string name="qa_kind_menu">打开菜单</string>
+  <string name="qa_detail_run">执行“%1$s”</string>
+  <plurals name="qa_detail_menu">
+    <item quantity="other">菜单，%1$d 项</item>
+  </plurals>
+  <string name="qa_in_more">在“更多”中</string>
+  <string name="qa_row_actions">更多</string>
+  <string name="qa_move_up">上移</string>
+  <string name="qa_move_down">下移</string>
+  <string name="qa_remove">移除</string>
+  <string name="qa_buttons_empty">暂无按钮。添加后会显示在标志旁。</string>
+  <plurals name="qa_items_count">
+    <item quantity="other">%1$d 项</item>
+  </plurals>
+  <string name="qa_limit_buttons">最多可添加 10 个按钮。</string>
+  <string name="qa_kind">种类</string>
+  <string name="qa_name">名称</string>
+  <string name="qa_name_default">默认名称</string>
+  <string name="qa_icon">图标</string>
+  <string name="qa_action">操作</string>
+  <string name="qa_menu_items">菜单</string>
+  <string name="qa_remove_button">移除按钮</string>
+  <string name="qa_remove_item">移除菜单项</string>
+  <string name="qa_remove_title">要移除“%1$s”吗？</string>
+  <plurals name="qa_remove_menu_body">
+    <item quantity="other">菜单及其中的 %1$d 项也会一并移除。</item>
+  </plurals>
+  <string name="qa_kind_title">要改为“执行操作”吗？</string>
+  <plurals name="qa_kind_body">
+    <item quantity="other">将移除菜单及其中的 %1$d 项。</item>
+  </plurals>
+  <string name="qa_kind_ok">更改</string>
+  <string name="btn_save">保存</string>
+  <string name="qa_level">第 %1$d 层（最多 5 层）</string>
+  <string name="qa_description">说明</string>
+  <string name="qa_description_detail">显示在菜单项上方</string>
+  <string name="qa_items_heading">菜单项</string>
+  <string name="qa_add_item">添加菜单项</string>
+  <string name="qa_limit_depth">菜单最多可嵌套 5 层</string>
+  <string name="qa_icons_tasty">Tasty 图标</string>
+  <string name="qa_icons_yours">我的图标</string>
+  <string name="qa_add_svg">添加 SVG 文件</string>
+  <string name="qa_svg_color_sub">用什么颜色绘制？</string>
+  <string name="qa_svg_color_theme">使用主题色</string>
+  <string name="qa_svg_color_file">使用文件原色</string>
+  <string name="qa_svg_failed">无法添加 %1$s</string>
+  <string name="qa_svg_not_svg">此文件不是 SVG 图像。</string>
+  <string name="qa_svg_unreadable">无法读取文件。</string>
+  <string name="qa_svg_cant_draw">Tasty 无法绘制此 SVG。</string>
+  <string name="qa_icon_plus">加号</string>
+  <string name="qa_icon_close">叉号</string>
+  <string name="qa_icon_split">向右拆分</string>
+  <string name="qa_icon_splitH">向下拆分</string>
+  <string name="qa_icon_layers">图层</string>
+  <string name="qa_icon_terminal">终端</string>
+  <string name="qa_icon_list">列表</string>
+  <string name="qa_icon_star">星形</string>
+  <string name="qa_icon_rocket">火箭</string>
+  <string name="qa_icon_command">命令</string>
+</resources>

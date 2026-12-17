@@ -2,11 +2,77 @@
 <resources>
   <string name="menu_settings">설정</string>
   <string name="settings_title">설정</string>
-  <string name="settings_general_heading">일반</string>
   <string name="settings_language">언어</string>
   <string name="settings_language_popup_title">언어</string>
   <string name="settings_language_system">시스템 기본값</string>
   <string name="settings_language_using">%1$s 사용 중</string>
   <string name="settings_language_missing">%1$s (없음)</string>
   <string name="settings_language_on_screen">ko</string>
+  <string name="settings_general">일반</string>
+  <string name="settings_keys">단축키</string>
+  <string name="settings_accessibility">접근성</string>
+  <string name="settings_transfer">가져오기 및 내보내기</string>
+  <string name="transfer_export">설정 내보내기</string>
+  <string name="transfer_export_detail">언어, 단축키, 손쉬운 조작</string>
+  <string name="transfer_import">설정 가져오기</string>
+  <string name="transfer_import_detail">적용 전에 변경 사항 표시</string>
+  <string name="transfer_exported">%1$s 저장 완료</string>
+  <string name="transfer_export_failed">%1$s 저장 실패</string>
+  <string name="transfer_import_failed">%1$s 가져오기 실패</string>
+  <string name="transfer_not_settings">Tasty 설정 파일이 아닙니다.</string>
+  <string name="transfer_unreadable">파일을 읽을 수 없습니다.</string>
+  <string name="transfer_imported">설정을 가져왔습니다</string>
+  <string name="transfer_preview_title">설정 가져오기</string>
+  <plurals name="transfer_preview_summary">
+    <item quantity="other">설정 %1$d개가 바뀝니다. 나머지는 그대로 유지됩니다.</item>
+  </plurals>
+  <string name="transfer_same_title">변경 사항 없음</string>
+  <string name="transfer_same_body">파일의 설정이 현재 설정과 같습니다.</string>
+  <string name="compare_now">현재: %1$s</string>
+  <string name="compare_none">없음</string>
+  <string name="value_on">켜짐</string>
+  <string name="value_off">꺼짐</string>
+  <string name="btn_apply">적용</string>
+  <string name="keybind_actions_heading">동작</string>
+  <string name="keybind_group_workspace">워크스페이스</string>
+  <string name="keybind_group_pane">페인</string>
+  <string name="keybind_group_tab">탭</string>
+  <string name="keybind_group_surface">서피스</string>
+  <string name="keybind_all_heading">모든 단축키</string>
+  <string name="keybind_preset">프리셋</string>
+  <string name="keybind_preset_custom">사용자 지정</string>
+  <string name="keybind_no_keyboard">단축키를 추가하려면 키보드를 연결하세요. 삭제는 키보드 없이도 가능합니다.</string>
+  <string name="keybind_more">+%1$d</string>
+  <string name="keybind_add">단축키 추가</string>
+  <string name="keybind_add_no_keyboard">물리 키보드가 필요합니다</string>
+  <string name="keybind_remove">단축키 삭제</string>
+  <string name="keybind_record_hint">키 조합을 누르세요</string>
+  <string name="keybind_record_cancel_hint">Esc를 누르거나 뒤로 가면 취소됩니다.</string>
+  <string name="keybind_record_plain">영문자, 숫자, Space, -, = 키는 Ctrl, Alt 또는 Meta와 함께 누르세요.</string>
+  <string name="keybind_record_lost">키보드 연결이 끊겼습니다. 계속하려면 다시 연결하세요.</string>
+  <string name="keybind_conflict_title">사용 중인 단축키</string>
+  <string name="keybind_conflict_body">%1$s 키는 ‘%2$s’에 지정되어 있습니다. ‘%3$s’에 다시 지정할까요?</string>
+  <string name="keybind_conflict_ok">다시 지정</string>
+  <string name="keybind_preset_title">%1$s 프리셋</string>
+  <plurals name="keybind_preview_summary">
+    <item quantity="other">동작 %1$d개의 단축키가 바뀝니다. 나머지는 그대로 유지됩니다.</item>
+  </plurals>
+  <string name="keybind_preset_same_title">현재 단축키와 동일</string>
+  <string name="keybind_preset_drafted">%1$s 프리셋을 적용했습니다. 변경 사항을 유지하려면 저장하세요.</string>
+  <plurals name="keybind_unsaved">
+    <item quantity="other">변경 %1$d개 미저장</item>
+  </plurals>
+  <string name="keybind_saved">단축키를 저장했습니다</string>
+  <string name="keybind_leave_title">단축키를 저장할까요?</string>
+  <string name="keybind_discard_title">변경 사항을 버릴까요?</string>
+  <plurals name="keybind_unsaved_body">
+    <item quantity="other">변경 사항 %1$d개가 저장되지 않았습니다.</item>
+  </plurals>
+  <string name="btn_discard">버리기</string>
+  <string name="a11y_easy">손쉬운 조작</string>
+  <string name="a11y_easy_detail">로고 옆에 버튼 표시</string>
+  <string name="a11y_buttons">버튼</string>
+  <plurals name="count_buttons">
+    <item quantity="other">버튼 %1$d개</item>
+  </plurals>
 </resources>

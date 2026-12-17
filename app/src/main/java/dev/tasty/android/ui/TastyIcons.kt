@@ -67,6 +67,27 @@ object TastyIcons {
             "M3 12h18",
             "M12 3a13.8 13.8 0 0 1 3.6 9 13.8 13.8 0 0 1-3.6 9 13.8 13.8 0 0 1-3.6-9 13.8 13.8 0 0 1 3.6-9z",
         )
+    val split = stroke("split", roundRect(3f, 4f, 18f, 16f, 2f), "M12 4v16")
+    val splitH = stroke("splitH", roundRect(3f, 4f, 18f, 16f, 2f), "M3 12h18")
+    val layers = stroke("layers", "m12 2 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5")
+    val list = stroke("list", "M4 6h16M4 10h16M4 14h10M4 18h7")
+    val star =
+        stroke(
+            "star",
+            "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 " +
+                ".294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 " +
+                "2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 " +
+                "9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
+        )
+    val rocket =
+        stroke(
+            "rocket",
+            "M5 13c-1.5 1.5-2 5-2 5s3.5-.5 5-2a3.5 3.5 0 1 0-3-3zM12 15l-3-3a14 14 0 0 1 9-9 14 14 0 0 1-3 9zM9 12l3 3",
+        )
+    val command = stroke("command", roundRect(4f, 4f, 16f, 16f, 2f), "M9 9h6v6H9z")
+    val trash =
+        stroke("trash", "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2")
+    val keyboard = stroke("keyboard", roundRect(2f, 6f, 20f, 12f, 2f), "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8")
     val fit =
         stroke("fit", "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4")
 

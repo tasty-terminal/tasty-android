@@ -1,15 +1,19 @@
 package dev.tasty.android
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
+import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.remote.KeyPassphraseHost
 import dev.tasty.android.ui.remote.KeyPassphrasePopup
@@ -17,6 +21,8 @@ import dev.tasty.android.ui.remote.LocalNetworkAsk
 import dev.tasty.android.ui.remote.SshQuestionHost
 import dev.tasty.android.ui.remote.SshQuestionPopup
 import dev.tasty.android.ui.theme.TastyTheme
+import dev.tasty.android.workspace.AppKeys
+import dev.tasty.android.workspace.LocalAppKeys
 import dev.tasty.android.workspace.WorkspaceScreen
 
 /**
@@ -39,6 +45,9 @@ class MainActivity : ComponentActivity() {
 
     /** The passphrase screen; tests read it. */
     internal val passphrases = KeyPassphraseHost()
+
+    /** Where keys go before the views: recordings and the app's own keys. */
+    internal val appKeys = AppKeys()
 
     // The generation of the request on screen, WITHOUT_GENERATION for one of the buttons, or NO_REQUEST.
     private var requested = NO_REQUEST
@@ -101,14 +110,22 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             TastyTheme(darkTheme = true) {
-                // Inside the workspace's own area, so the popups end above the keyboard.
-                WorkspaceScreen {
-                    SshQuestionPopup(questions)
-                    KeyPassphrasePopup(passphrases)
+                CompositionLocalProvider(LocalAppKeys provides appKeys) {
+                    // Inside the workspace's own area, so the popups end above the keyboard.
+                    WorkspaceScreen {
+                        SshQuestionPopup(questions)
+                        KeyPassphrasePopup(passphrases)
+                    }
                 }
             }
         }
     }
+
+    // Lint takes the override of this public Activity method for a call into androidx's own
+    // ComponentActivity, which it restricts.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        appKeys.dispatch(event, AppSettings.of(this).keys.value) || super.dispatchKeyEvent(event)
 
     override fun onStart() {
         super.onStart()

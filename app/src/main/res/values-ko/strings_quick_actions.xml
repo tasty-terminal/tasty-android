@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="qa_more">버튼 더 보기</string>
+  <string name="qa_menu_default">사용자 지정 %1$d</string>
+  <string name="qa_menu_empty">항목 없음</string>
+  <string name="qa_confirm_close">닫기 확인</string>
+  <string name="qa_confirm">확인</string>
+  <string name="qa_cancel">취소</string>
+  <string name="qa_action_close_menu">메뉴 닫기</string>
+  <string name="qa_menu_group">메뉴</string>
+  <string name="qa_buttons_sub">10개 중 %1$d개</string>
+  <string name="qa_add_button">버튼 추가</string>
+  <string name="qa_kind_run">동작 실행</string>
+  <string name="qa_kind_menu">메뉴 열기</string>
+  <string name="qa_detail_run">‘%1$s’ 실행</string>
+  <plurals name="qa_detail_menu">
+    <item quantity="other">메뉴, 항목 %1$d개</item>
+  </plurals>
+  <string name="qa_in_more">더 보기에 표시</string>
+  <string name="qa_row_actions">더 보기</string>
+  <string name="qa_move_up">위로 이동</string>
+  <string name="qa_move_down">아래로 이동</string>
+  <string name="qa_remove">삭제</string>
+  <string name="qa_buttons_empty">버튼이 없습니다. 추가하면 로고 옆에 표시됩니다.</string>
+  <plurals name="qa_items_count">
+    <item quantity="other">항목 %1$d개</item>
+  </plurals>
+  <string name="qa_limit_buttons">버튼은 최대 10개까지 추가할 수 있습니다.</string>
+  <string name="qa_kind">종류</string>
+  <string name="qa_name">이름</string>
+  <string name="qa_name_default">기본 이름</string>
+  <string name="qa_icon">아이콘</string>
+  <string name="qa_action">동작</string>
+  <string name="qa_menu_items">메뉴</string>
+  <string name="qa_remove_button">버튼 삭제</string>
+  <string name="qa_remove_item">항목 삭제</string>
+  <string name="qa_remove_title">‘%1$s’을(를) 삭제할까요?</string>
+  <plurals name="qa_remove_menu_body">
+    <item quantity="other">메뉴와 그 안의 항목 %1$d개도 삭제됩니다.</item>
+  </plurals>
+  <string name="qa_kind_title">‘동작 실행’으로 변경할까요?</string>
+  <plurals name="qa_kind_body">
+    <item quantity="other">메뉴와 그 안의 항목 %1$d개가 삭제됩니다.</item>
+  </plurals>
+  <string name="qa_kind_ok">변경</string>
+  <string name="btn_save">저장</string>
+  <string name="qa_level">%1$d단계 (최대 5단계)</string>
+  <string name="qa_description">설명</string>
+  <string name="qa_description_detail">항목 위에 표시</string>
+  <string name="qa_items_heading">항목</string>
+  <string name="qa_add_item">항목 추가</string>
+  <string name="qa_limit_depth">메뉴는 최대 5단계까지 만들 수 있습니다</string>
+  <string name="qa_icons_tasty">Tasty 아이콘</string>
+  <string name="qa_icons_yours">내 아이콘</string>
+  <string name="qa_add_svg">SVG 파일 추가</string>
+  <string name="qa_svg_color_sub">어떤 색으로 표시할까요?</string>
+  <string name="qa_svg_color_theme">테마 색상으로 표시</string>
+  <string name="qa_svg_color_file">파일 색상으로 표시</string>
+  <string name="qa_svg_failed">%1$s 추가 실패</string>
+  <string name="qa_svg_not_svg">SVG 이미지 파일이 아닙니다.</string>
+  <string name="qa_svg_unreadable">파일을 읽을 수 없습니다.</string>
+  <string name="qa_svg_cant_draw">Tasty에서 이 SVG를 표시할 수 없습니다.</string>
+  <string name="qa_icon_plus">더하기</string>
+  <string name="qa_icon_close">가위표</string>
+  <string name="qa_icon_split">오른쪽으로 분할</string>
+  <string name="qa_icon_splitH">아래로 분할</string>
+  <string name="qa_icon_layers">레이어</string>
+  <string name="qa_icon_terminal">터미널</string>
+  <string name="qa_icon_list">목록</string>
+  <string name="qa_icon_star">별</string>
+  <string name="qa_icon_rocket">로켓</string>
+  <string name="qa_icon_command">명령</string>
+</resources>

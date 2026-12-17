@@ -4,35 +4,145 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tasty.android.settings.AppLanguage
+import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.LanguageSetting
-import dev.tasty.android.ui.parts.GroupHeading
+import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
+import dev.tasty.android.ui.parts.RowSwitch
 import dev.tasty.android.ui.parts.RowValue
+import dev.tasty.android.ui.settings.ButtonsPages
+import dev.tasty.android.ui.settings.HeldImport
+import dev.tasty.android.ui.settings.ImportPreview
+import dev.tasty.android.ui.settings.KeysPages
+import dev.tasty.android.ui.settings.PageBand
+import dev.tasty.android.ui.settings.SettingsNav
+import dev.tasty.android.ui.settings.SettingsPage
+import dev.tasty.android.ui.settings.TransferPage
 import io.github.tasty_terminal.tasty.R
 
 /**
- * The Settings page: groups of settings under headings, each setting a row that shows what is set
- * now. It covers the area it is placed in; the back button and going back close it.
- *
- * A row that picks one of several opens its list popup over the page. The page owns that popup,
- * so going back closes the list first and the page after.
+ * Settings: a list of pages, each a list. A row that opens a page goes one step down; each page's
+ * back button and the system back go one step up, and from the first page close Settings. It
+ * covers the area it is placed in. The pages open are kept when the activity is made again, as it
+ * is when the language changes.
  */
 @Composable
 fun SettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var stack by rememberSaveable(stateSaver = STACK_SAVER) { mutableStateOf(listOf<SettingsPage>(SettingsPage.Root)) }
+    val bands = remember { mutableStateMapOf<String, PageBand>() }
+    val nav = SettingsNav(stack, { stack = it }, bands, onClose)
+    var imported by remember { mutableStateOf<HeldImport?>(null) }
+    Box(modifier.fillMaxSize()) {
+        when (val page = nav.page) {
+            SettingsPage.Root -> {
+                RootPage(nav)
+            }
+
+            SettingsPage.General -> {
+                GeneralPage(nav)
+            }
+
+            SettingsPage.Accessibility -> {
+                AccessibilityPage(nav)
+            }
+
+            SettingsPage.Keys,
+            is SettingsPage.KeysGroup,
+            is SettingsPage.KeysAction,
+            is SettingsPage.KeysPreset,
+            -> {
+                KeysPages(page, nav)
+            }
+
+            SettingsPage.Buttons,
+            is SettingsPage.Entry,
+            is SettingsPage.Menu,
+            is SettingsPage.Icon,
+            -> {
+                ButtonsPages(page, nav)
+            }
+
+            SettingsPage.Transfer -> {
+                TransferPage(nav) {
+                    imported = it
+                    nav.open(SettingsPage.Import)
+                }
+            }
+
+            SettingsPage.Import -> {
+                val held = imported
+                if (held == null) {
+                    // The file is not kept when the activity is made again: back to where it was picked.
+                    LaunchedEffect(Unit) { nav.up() }
+                } else {
+                    ImportPreview(held, nav)
+                }
+            }
+        }
+    }
+}
+
+/** The result band of [page], with its close button, when it has one. */
+@Composable
+internal fun PageBandView(
+    nav: SettingsNav,
+    page: SettingsPage,
+) {
+    val band = nav.bandOf(page) ?: return
+    Band(tone = band.tone, title = band.title, text = band.text, onClose = { nav.band(page, null) })
+}
+
+@Composable
+private fun RootPage(nav: SettingsNav) {
+    PageFrame(stringResource(R.string.settings_title), onBack = nav::up) {
+        RowList {
+            item {
+                ListRow(
+                    stringResource(R.string.settings_general),
+                    chevron = true,
+                ) { nav.open(SettingsPage.General) }
+            }
+            item { ListRow(stringResource(R.string.settings_keys), chevron = true) { nav.open(SettingsPage.Keys) } }
+            item {
+                ListRow(stringResource(R.string.settings_accessibility), chevron = true) {
+                    nav.open(SettingsPage.Accessibility)
+                }
+            }
+            item {
+                ListRow(stringResource(R.string.settings_transfer), chevron = true, rule = true) {
+                    nav.open(SettingsPage.Transfer)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * General: the app language. A row that picks one of several opens its list popup over the page.
+ * The page owns that popup, so going back closes the list first and the page after.
+ */
+@Composable
+private fun GeneralPage(nav: SettingsNav) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val setting = remember(context) { LanguageSetting.of(context) }
@@ -50,7 +160,6 @@ fun SettingsScreen(
         if (setting.choose(choice)) activity?.recreate()
         language = setting.current()
     }
-    val heading = stringResource(R.string.settings_general_heading)
     val name = stringResource(R.string.settings_language)
     // The end shows what is stored. When that does not say which language the screen is in, the
     // detail line does.
@@ -61,10 +170,9 @@ fun SettingsScreen(
             stringResource(R.string.settings_language_using, stringResource(AppLanguage.onScreen(context).label))
         }
     val value = languageLabel(language)
-    Box(modifier.fillMaxSize()) {
-        PageFrame(stringResource(R.string.settings_title), onBack = onClose) {
+    Box(Modifier.fillMaxSize()) {
+        PageFrame(stringResource(R.string.settings_general), onBack = nav::up) {
             RowList {
-                item { GroupHeading(heading) }
                 item {
                     ListRow(
                         name = name,
@@ -83,6 +191,37 @@ fun SettingsScreen(
                 items = languageItems(language, choose),
                 onDismiss = { picking = false },
             )
+        }
+    }
+}
+
+/** Accessibility: the Easy controls switch, and the way to its buttons, which can be set while it is off. */
+@Composable
+private fun AccessibilityPage(nav: SettingsNav) {
+    val settings = AppSettings.of(LocalContext.current)
+    val easy by settings.easy.collectAsStateWithLifecycle()
+    PageFrame(stringResource(R.string.settings_accessibility), onBack = nav::up) {
+        RowList {
+            item {
+                ListRow(
+                    name = stringResource(R.string.a11y_easy),
+                    detail = stringResource(R.string.a11y_easy_detail),
+                    end = { RowSwitch(easy.on) },
+                    onClick = { settings.updateEasy { it.copy(on = !it.on) } },
+                )
+            }
+            item {
+                ListRow(
+                    name = stringResource(R.string.a11y_buttons),
+                    end = {
+                        RowValue(
+                            pluralStringResource(R.plurals.count_buttons, easy.buttons.size, easy.buttons.size),
+                        )
+                    },
+                    chevron = true,
+                    onClick = { nav.open(SettingsPage.Buttons) },
+                )
+            }
         }
     }
 }
@@ -107,9 +246,22 @@ private fun languageItems(
 
 /** A choice as the row's end and the list show it. */
 @Composable
-private fun languageLabel(language: AppLanguage): String =
+internal fun languageLabel(language: AppLanguage): String =
     when (language) {
         AppLanguage.Device -> stringResource(R.string.settings_language_system)
         is AppLanguage.Listed -> stringResource(language.label)
         is AppLanguage.NotFound -> stringResource(R.string.settings_language_missing, language.value)
     }
+
+/** The stack of pages, kept by their keys; a page that cannot be made again ends the stack there. */
+private val STACK_SAVER =
+    listSaver<List<SettingsPage>, String>(
+        save = { stack -> stack.map { it.key } },
+        restore = { keys ->
+            keys
+                .map(SettingsPage::of)
+                .takeWhile { it != null }
+                .filterNotNull()
+                .ifEmpty { listOf(SettingsPage.Root) }
+        },
+    )

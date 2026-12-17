@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,9 @@ import dev.tasty.android.core.StoreSnapshot
 import dev.tasty.android.core.SurfaceKind
 import dev.tasty.android.core.SurfaceNode
 import dev.tasty.android.core.TabInfo
+import dev.tasty.android.settings.AppAction
+import dev.tasty.android.settings.AppSettings
+import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.terminal.TerminalStatus
 import dev.tasty.android.terminal.TerminalView
 import dev.tasty.android.ui.AboutScreen
@@ -94,6 +99,8 @@ fun WorkspaceScreen(
     overlay: @Composable () -> Unit = {},
 ) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
+    val settings = AppSettings.of(LocalContext.current)
+    val easy by settings.easy.collectAsStateWithLifecycle()
     val statuses by model.statuses.collectAsStateWithLifecycle()
     var popup by remember { mutableStateOf<Popup?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
@@ -130,7 +137,17 @@ fun WorkspaceScreen(
             openGit = { profileId, folder -> git = profileId to folder },
             exit = exit,
             surfaceStates = rememberSaveableStateHolder(),
+            easy = easy,
+            openQuick = (popup as? Popup.Quick)?.start,
         ) { popup = it }
+    // While nothing covers the workspace, the keys that are set run their actions.
+    val appKeys = LocalAppKeys.current
+    val front = popup == null && page == null && git == null
+    val current by rememberUpdatedState(context)
+    DisposableEffect(appKeys, front) {
+        appKeys.runner = if (front) ({ action: AppAction -> current.run(action) }) else null
+        onDispose { appKeys.runner = null }
+    }
     // Before the popups, the pages and the overlay: the one opened last takes Back first.
     val appName = stringResource(R.string.app_name)
     val exitHint = stringResource(R.string.menu_exit_hint)
@@ -158,6 +175,10 @@ fun WorkspaceScreen(
                         onBack = open.onBack ?: dismiss,
                         sub = open.sub,
                     )
+                }
+
+                is Popup.Quick -> {
+                    QuickMenuPopup(easy, open.start, context) { popup = null }
                 }
 
                 is Popup.Input -> {
@@ -255,6 +276,11 @@ internal sealed interface Popup {
         val sub: String? = null,
     ) : Popup
 
+    /** The menu of an Easy controls button, or of `…`. */
+    class Quick(
+        val start: QuickStart,
+    ) : Popup
+
     class Input(
         val title: String,
         val initial: String,
@@ -282,6 +308,10 @@ internal class WorkspaceContext(
     val exit: () -> Unit,
     /** What each surface of a remote host saves of its view, such as its scroll, while another tab shows. */
     val surfaceStates: SaveableStateHolder,
+    /** Easy controls: the buttons beside the logo. */
+    val easy: EasyControls,
+    /** The button whose menu is open, which keeps its pressed ground; null when none is. */
+    val openQuick: QuickStart?,
     val openPopup: (Popup) -> Unit,
 ) {
     /** Whether the surface in focus is a terminal. With another kind in focus no terminal takes keys. */
@@ -338,12 +368,19 @@ private fun PaneView(
     val focused = context.snapshot.layout.focusedPane == pane.id
     val tab = pane.tabs.firstOrNull { it.id == pane.activeTab } ?: return
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val logo = pane.id.toLong() == context.logoPane
+        val easy = context.easy
         val bar =
             PaneTabBarLayout(
                 paneWidth = maxWidth,
                 tabCount = pane.tabs.size,
-                logo =
-                    pane.id.toLong() == context.logoPane,
+                logo = logo,
+                quick =
+                    if (logo && easy.on) {
+                        QuickArrangement.of(easy.buttons.size, quickSlots(maxWidth))
+                    } else {
+                        QuickArrangement(emptyList(), emptyList())
+                    },
             )
         Column(Modifier.fillMaxSize()) {
             PaneTabBar(pane, focused, bar, context)

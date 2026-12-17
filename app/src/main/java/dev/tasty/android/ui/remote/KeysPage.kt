@@ -230,7 +230,7 @@ internal fun keyNameOf(fileName: String?): String {
     return if (SshKeys.isKeyName(stem)) stem else ""
 }
 
-private fun displayName(
+internal fun displayName(
     resolver: ContentResolver,
     uri: Uri,
 ): String? =

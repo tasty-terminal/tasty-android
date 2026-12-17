@@ -56,8 +56,10 @@ class PaneTabBarLayout(
     paneWidth: Dp,
     tabCount: Int,
     val logo: Boolean,
+    /** The slots of the Easy controls bar, left of the logo; 0 without it. */
+    val quick: QuickArrangement = QuickArrangement(emptyList(), emptyList()),
 ) {
-    private val buttons = T.androidTabButtonWidth * (if (logo) 2 else 1)
+    private val buttons = T.androidTabButtonWidth * ((if (logo) 2 else 1) + quick.slots)
     private val room = max(paneWidth - buttons, Dp(0f))
     val tabWidth: Dp = (room / tabCount.coerceAtLeast(1)).coerceIn(T.androidTabMinWidth, T.androidTabMaxWidth)
 
@@ -160,8 +162,10 @@ private fun PaneTab(
 }
 
 /**
- * The + and logo buttons, laid over the whole pane. Each is drawn at the bar height, and its target
- * reaches [T.androidTabButtonReach] further down into the pane's own terminal.
+ * The + and logo buttons, laid over the whole pane, with the Easy controls bar left of the logo.
+ * Each is drawn at the bar height, and its target reaches [T.androidTabButtonReach] further down
+ * into the pane's own terminal. The bar and the logo are drawn last, so in a pane too narrow for
+ * them and a tab they cover the tabs and +.
  */
 @Composable
 internal fun PaneBarButtons(
@@ -183,6 +187,7 @@ internal fun PaneBarButtons(
             )
         }
         if (layout.logo) {
+            QuickBar(context.easy, layout.quick, layout.logoX, context)
             val title = stringResource(R.string.app_name)
             BarButton(
                 x = layout.logoX,
@@ -303,13 +308,7 @@ private fun tabMenu(
     val model = context.model
     val id = tab.id.toLong()
     val title = tabTitle(tab, context.statuses, context.folderNames)
-    val rename =
-        Popup.Input(
-            title = labels.renameTab,
-            initial = title,
-            placeholder = labels.tabName,
-            confirmLabel = labels.rename,
-        ) { model.renameTab(id, it) }
+    val rename = renamePopup(context, tab)
     return Popup.Menu(
         title = title,
         items =
@@ -320,6 +319,21 @@ private fun tabMenu(
                 PopupItem.Action(labels.closeTab, rule = true) { model.closeTab(id) },
             ),
     )
+}
+
+/** The input popup that renames [tab], its current title selected. */
+internal fun renamePopup(
+    context: WorkspaceContext,
+    tab: TabInfo,
+): Popup {
+    val labels = context.labels
+    val id = tab.id.toLong()
+    return Popup.Input(
+        title = labels.renameTab,
+        initial = tabTitle(tab, context.statuses, context.folderNames),
+        placeholder = labels.tabName,
+        confirmLabel = labels.rename,
+    ) { context.model.renameTab(id, it) }
 }
 
 /**

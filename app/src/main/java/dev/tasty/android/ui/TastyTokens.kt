@@ -157,6 +157,28 @@ object TastyTokens {
     val androidPopupLaneGlyph = 16.dp
     val androidPopupThumbWidth = 4.dp
 
+    // Key chip (the desktop Kbd's colors).
+    val kbdBg = surfaceRaised
+    val kbdBorder = borderStrong
+    val kbdFg = textSecondaryRaised
+    val kbdPlusFg = textMutedRaised
+    val kbdRadius = radiusSm
+
+    // Switch.
+    val switchTrackWidth = 28.dp
+    val switchTrackHeight = 16.dp
+    val switchThumbSize = 12.dp
+    val switchThumbInset = 2.dp
+    val switchTrackBg = borderControl
+    val switchTrackBgOn = accentPrimary
+
+    /** `switch-thumb-bg`: control-thumb, neutral-1100. */
+    val switchThumbBg = Color(0xFFCDD6F4)
+    val switchThumbBgOn = textOnAccent
+
+    /** `state-dim-opacity`: an item that keeps its own colors, dimmed while it cannot be used. */
+    const val STATE_DIM_OPACITY = 0.5f
+
     // Document viewer.
 
     /** `android-doc-placeholder-cell`: the cell the glyph repeats in, in the placeholder image. */

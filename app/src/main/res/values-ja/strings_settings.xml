@@ -2,11 +2,77 @@
 <resources>
   <string name="menu_settings">設定</string>
   <string name="settings_title">設定</string>
-  <string name="settings_general_heading">一般</string>
   <string name="settings_language">言語</string>
   <string name="settings_language_popup_title">言語</string>
   <string name="settings_language_system">システムのデフォルト</string>
   <string name="settings_language_using">%1$sを使用中</string>
   <string name="settings_language_missing">%1$s (見つかりません)</string>
   <string name="settings_language_on_screen">ja</string>
+  <string name="settings_general">一般</string>
+  <string name="settings_keys">キーバインド</string>
+  <string name="settings_accessibility">ユーザー補助</string>
+  <string name="settings_transfer">インポートとエクスポート</string>
+  <string name="transfer_export">設定をエクスポート</string>
+  <string name="transfer_export_detail">言語、キーバインド、かんたん操作</string>
+  <string name="transfer_import">設定をインポート</string>
+  <string name="transfer_import_detail">適用前に変更内容を表示</string>
+  <string name="transfer_exported">%1$s を保存しました</string>
+  <string name="transfer_export_failed">%1$s を保存できませんでした</string>
+  <string name="transfer_import_failed">%1$s をインポートできませんでした</string>
+  <string name="transfer_not_settings">Tasty の設定ファイルではありません。</string>
+  <string name="transfer_unreadable">ファイルを読み込めませんでした。</string>
+  <string name="transfer_imported">設定をインポートしました</string>
+  <string name="transfer_preview_title">設定をインポート</string>
+  <plurals name="transfer_preview_summary">
+    <item quantity="other">設定が%1$d件変わります。他は変わりません。</item>
+  </plurals>
+  <string name="transfer_same_title">変更なし</string>
+  <string name="transfer_same_body">ファイルの設定は現在の設定と同じです。</string>
+  <string name="compare_now">現在: %1$s</string>
+  <string name="compare_none">なし</string>
+  <string name="value_on">オン</string>
+  <string name="value_off">オフ</string>
+  <string name="btn_apply">適用</string>
+  <string name="keybind_actions_heading">アクション</string>
+  <string name="keybind_group_workspace">ワークスペース</string>
+  <string name="keybind_group_pane">ペイン</string>
+  <string name="keybind_group_tab">タブ</string>
+  <string name="keybind_group_surface">サーフェス</string>
+  <string name="keybind_all_heading">すべてのキーバインド</string>
+  <string name="keybind_preset">プリセット</string>
+  <string name="keybind_preset_custom">カスタム</string>
+  <string name="keybind_no_keyboard">キーの追加にはキーボードを接続してください。削除は接続せずにできます。</string>
+  <string name="keybind_more">+%1$d</string>
+  <string name="keybind_add">キーを追加</string>
+  <string name="keybind_add_no_keyboard">物理キーボードが必要です</string>
+  <string name="keybind_remove">キーを削除</string>
+  <string name="keybind_record_hint">キーの組み合わせを押してください</string>
+  <string name="keybind_record_cancel_hint">Esc または「戻る」でキャンセルできます。</string>
+  <string name="keybind_record_plain">英字、数字、Space、-、= には Ctrl、Alt、Meta のいずれかが必要です。</string>
+  <string name="keybind_record_lost">キーボードが切断されました。続けるには再接続してください。</string>
+  <string name="keybind_conflict_title">使用中のキー</string>
+  <string name="keybind_conflict_body">%1$s は「%2$s」に割り当てられています。「%3$s」に割り当て直しますか？</string>
+  <string name="keybind_conflict_ok">再割り当て</string>
+  <string name="keybind_preset_title">%1$s プリセット</string>
+  <plurals name="keybind_preview_summary">
+    <item quantity="other">%1$d件のアクションのキーが変わります。他は変わりません。</item>
+  </plurals>
+  <string name="keybind_preset_same_title">現在のキーバインドと同じです</string>
+  <string name="keybind_preset_drafted">%1$s プリセットを適用しました。変更を残すには保存してください。</string>
+  <plurals name="keybind_unsaved">
+    <item quantity="other">未保存の変更 %1$d件</item>
+  </plurals>
+  <string name="keybind_saved">キーバインドを保存しました</string>
+  <string name="keybind_leave_title">キーバインドを保存しますか？</string>
+  <string name="keybind_discard_title">変更を破棄しますか？</string>
+  <plurals name="keybind_unsaved_body">
+    <item quantity="other">%1$d件の変更が保存されていません。</item>
+  </plurals>
+  <string name="btn_discard">破棄</string>
+  <string name="a11y_easy">かんたん操作</string>
+  <string name="a11y_easy_detail">ロゴの横にボタンを表示</string>
+  <string name="a11y_buttons">ボタン</string>
+  <plurals name="count_buttons">
+    <item quantity="other">ボタン%1$d個</item>
+  </plurals>
 </resources>

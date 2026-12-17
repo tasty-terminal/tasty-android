@@ -297,7 +297,8 @@ fun RowValue(
 
 /**
  * An icon button at the end of a row, one row unit square. [label] is its content description. A
- * button whose action is not available stays in place.
+ * button whose action is not available stays in place. [held] keeps its pressed ground while what
+ * it opened is open.
  */
 @Composable
 fun RowButton(
@@ -306,13 +307,14 @@ fun RowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    held: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier
             .size(T.androidPopupRowHeight)
-            .background(if (pressed && enabled) T.overlayActive else Color.Transparent)
+            .background(if ((pressed || held) && enabled) T.overlayActive else Color.Transparent)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

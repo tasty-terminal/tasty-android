@@ -63,7 +63,8 @@ import dev.tasty.android.ui.TastyTokens as T
  *
  * [refusal] gives why an entry is not taken, shown under the field while Rename stays disabled;
  * a blank entry gets no reason. [literal] is for a name typed as it must be stored, such as a key
- * name: the keyboard neither corrects it nor capitalizes it.
+ * name: the keyboard neither corrects it nor capitalizes it. With [blankConfirms] an empty entry
+ * can be confirmed too, for a value whose empty form means its default.
  */
 @Composable
 fun InputPopup(
@@ -78,10 +79,11 @@ fun InputPopup(
     refusal: (String) -> String? = { null },
     literal: Boolean = false,
     trim: Boolean = true,
+    blankConfirms: Boolean = false,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
-    val blank = value.text.isBlank()
-    val reason = if (blank) null else refusal(value.text)
+    val blank = value.text.isBlank() && !blankConfirms
+    val reason = if (value.text.isBlank()) null else refusal(value.text)
     val confirm = {
         if (!blank && reason == null) {
             onDismiss()

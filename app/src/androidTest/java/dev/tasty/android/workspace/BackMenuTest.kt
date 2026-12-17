@@ -100,7 +100,7 @@ class BackMenuTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val heading = scenario.text(R.string.menu_workspaces)
             val settings = scenario.text(R.string.menu_settings)
-            val general = scenario.text(R.string.settings_general_heading)
+            val general = scenario.text(R.string.settings_general)
             val before = scenario.surfaces()
             scenario.back()
             waitUntil("the menu opens") { find { it.text?.toString() == heading } != null }

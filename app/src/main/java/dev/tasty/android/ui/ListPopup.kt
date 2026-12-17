@@ -29,14 +29,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import dev.tasty.android.ui.parts.LineText
+import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /** One item of a [ListPopup]. Every item is one row unit tall. */
@@ -61,15 +69,33 @@ sealed interface PopupItem {
     /**
      * An action. A disabled row stays in place and is not tappable, so rows do not move between
      * openings. [current] marks the one row already in effect, such as the workspace on screen.
+     *
+     * [icon] leads the label, drawn with whether the row is enabled; [indent] keeps its room empty
+     * so the label lines up with rows that have one. [chevron] says the row opens another menu in
+     * the popup's place: such a row [stays], so choosing it does not close the popup. [thin] draws
+     * a short rule inset at both sides on the top edge, between rows of one source. [quiet] draws
+     * the label in secondary ink, for a row that only closes the menu.
      */
     data class Action(
         val label: String,
         val enabled: Boolean = true,
         val current: Boolean = false,
         override val rule: Boolean = false,
+        val icon: (@Composable (enabled: Boolean) -> Unit)? = null,
+        val indent: Boolean = false,
+        val chevron: Boolean = false,
+        val stays: Boolean = chevron,
+        val thin: Boolean = false,
+        val quiet: Boolean = false,
         val onClick: () -> Unit,
     ) : PopupItem
 }
+
+/** The back row of a menu opened from a row of another: the back glyph and [label], the opening row's name. */
+class PopupBack(
+    val label: String,
+    val onClick: () -> Unit,
+)
 
 /**
  * The Android list popup: a list in the middle of the window over a scrim. Every Android menu uses
@@ -81,23 +107,94 @@ sealed interface PopupItem {
  * back closes the popup without a choice; choosing a row runs it and closes the popup. [onBack],
  * when given, is what going back does instead. [sub] is a second line under the title, for words
  * that stay in view while the rows scroll.
+ *
+ * A menu the user made has no [title]: it starts with [back], the row that goes one menu back,
+ * when it was opened from a row of another, then with its description, [note], when it has one.
+ * Both stay in view while the rows scroll, as a title does.
  */
 @Composable
 fun ListPopup(
-    title: String,
+    title: String?,
     items: List<PopupItem>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = onDismiss,
     sub: String? = null,
+    back: PopupBack? = null,
+    note: String? = null,
 ) {
     PopupFrame(title, onDismiss, modifier, onBack, sub) { room ->
-        val listRoom = room - T.androidPopupTitleHeight - T.borderWidth * 2
+        val density = LocalDensity.current
+        var noteHeight by remember { mutableStateOf(0.dp) }
+        if (back != null) PopupBackRow(back)
+        if (note != null) {
+            MenuNote(note, Modifier.onSizeChanged { noteHeight = with(density) { it.height.toDp() } })
+        }
+        val head =
+            (if (title != null) T.androidPopupTitleHeight else 0.dp) +
+                (if (back != null) T.androidPopupTitleHeight else 0.dp) +
+                (if (note != null) noteHeight else 0.dp)
+        val listRoom = room - head - T.borderWidth * 2
         val fitting = (listRoom / T.androidPopupRowHeight).toInt()
         val rows = fitting.coerceIn(1, items.size.coerceAtLeast(1))
-        PopupList(items, rows, onDismiss)
+        // A list that changes in place, as a menu opened from a row does, starts again at its top.
+        key(items.size, back?.label) { PopupList(items, rows, onDismiss) }
     }
 }
+
+@Composable
+private fun PopupBackRow(back: PopupBack) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val label = stringResource(R.string.page_back)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(T.androidPopupTitleHeight)
+            .background(if (pressed) T.overlayActive else T.bgPanel)
+            .bottomRule(T.menuSeparator)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = back.onClick)
+            .semantics { contentDescription = label }
+            .padding(end = T.androidPopupPaddingX),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(T.androidPopupRowHeight), contentAlignment = Alignment.Center) {
+            Icon(
+                TastyIcons.chevronLeft,
+                contentDescription = null,
+                tint = T.iconButtonFg,
+                modifier = Modifier.size(T.iconSizeMd),
+            )
+        }
+        LineText(back.label, T.androidPopupFontSize, T.textPrimary, weight = T.fontWeightSemibold)
+    }
+}
+
+/** The description of a menu the user made, above its rows: three lines at most, cut at the end of the third. */
+@Composable
+private fun MenuNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .bottomRule(T.menuSeparator)
+            .padding(horizontal = T.androidPopupPaddingX, vertical = T.spaceMd),
+    ) {
+        Text(
+            text = text,
+            color = T.textPrimary,
+            fontSize = T.fontSizeBody,
+            lineHeight = T.lineHeightUi,
+            maxLines = NOTE_LINES,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The most lines a menu's description shows in the popup. */
+private const val NOTE_LINES = 3
 
 /**
  * The frame every Android popup shares: a scrim over the area it is placed in, and in its middle a
@@ -106,7 +203,7 @@ fun ListPopup(
  */
 @Composable
 internal fun PopupFrame(
-    title: String,
+    title: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = onDismiss,
@@ -133,7 +230,7 @@ internal fun PopupFrame(
                 // Taps inside the popup must not reach the scrim.
                 .clickable(interactionSource = null, indication = null, onClick = {}),
         ) {
-            PopupTitle(title, sub)
+            if (title != null) PopupTitle(title, sub)
             content(room)
         }
     }
@@ -238,21 +335,33 @@ private fun PopupRow(
             // The row in effect says so to accessibility; its check mark is only drawn. Rows of a
             // popup of actions are not choices, so the others say nothing of it.
             .then(if (item.current) Modifier.semantics { selected = true } else Modifier)
+            .then(if (item.thin && !item.rule) Modifier.thinRule() else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = item.enabled,
                 role = Role.Button,
             ) {
-                onDismiss()
+                if (!item.stays) onDismiss()
                 item.onClick()
             }.padding(horizontal = T.androidPopupPaddingX),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(T.spaceSm),
+        horizontalArrangement = Arrangement.spacedBy(if (item.icon != null || item.indent) T.spaceMd else T.spaceSm),
     ) {
+        val icon = item.icon
+        if (icon != null) {
+            Box(Modifier.size(T.iconSizeMd), contentAlignment = Alignment.Center) { icon(item.enabled) }
+        } else if (item.indent) {
+            Box(Modifier.size(T.iconSizeMd))
+        }
         Text(
             text = item.label,
-            color = if (item.enabled) T.textPrimary else T.textDisabled,
+            color =
+                when {
+                    !item.enabled -> T.textDisabled
+                    item.quiet -> T.textSecondary
+                    else -> T.textPrimary
+                },
             fontSize = T.androidPopupFontSize,
             fontWeight = if (item.current) T.fontWeightSemibold else FontWeight.Normal,
             maxLines = 1,
@@ -264,6 +373,14 @@ private fun PopupRow(
                 TastyIcons.check,
                 contentDescription = null,
                 tint = T.accentPrimary,
+                modifier = Modifier.size(T.iconSizeMd),
+            )
+        }
+        if (item.chevron) {
+            Icon(
+                TastyIcons.chevronRight,
+                contentDescription = null,
+                tint = if (item.enabled) T.textSecondary else T.textDisabled,
                 modifier = Modifier.size(T.iconSizeMd),
             )
         }
@@ -320,6 +437,14 @@ private fun Modifier.topRule(show: Boolean): Modifier =
             val y = T.borderWidth.toPx() / 2
             drawLine(T.menuSeparator, Offset(0f, y), Offset(size.width, y), T.borderWidth.toPx())
         }
+    }
+
+/** A rule on the top edge, inset by the row inset at both sides, in the lighter separator ink. */
+private fun Modifier.thinRule(): Modifier =
+    drawBehind {
+        val y = T.borderWidth.toPx() / 2
+        val inset = T.androidPopupPaddingX.toPx()
+        drawLine(T.separator, Offset(inset, y), Offset(size.width - inset, y), T.borderWidth.toPx())
     }
 
 private fun Modifier.bottomRule(color: androidx.compose.ui.graphics.Color): Modifier =
