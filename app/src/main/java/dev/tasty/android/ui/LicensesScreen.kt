@@ -2,9 +2,11 @@ package dev.tasty.android.ui
 
 import android.content.res.AssetManager
 import androidx.annotation.WorkerThread
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,7 +14,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import dev.tasty.android.ui.parts.PageFrame
+import dev.tasty.android.ui.parts.RowList
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,8 +23,9 @@ import dev.tasty.android.ui.TastyTokens as T
 
 /**
  * The open source licenses page: the notice file that the build puts in the APK assets, shown as it
- * is in a fixed-width font. Each line of the file is one item of a lazy list, and a line wider than
- * the page wraps. Going back closes it.
+ * is in the mono face at body size, so its own columns and rules keep their shape. Each line of the
+ * file is one item of the page's list, and a line wider than the page wraps: nothing scrolls
+ * sideways. The text can be selected and copied. Its back button and the system back close it.
  */
 @Composable
 fun LicensesScreen(
@@ -32,16 +36,21 @@ fun LicensesScreen(
     val lines by produceState(emptyList<String>(), assets) {
         value = withContext(Dispatchers.IO) { Notice.read(assets) }
     }
-    PageFrame(stringResource(R.string.open_source_licenses), onClose, modifier) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = T.androidPopupPaddingX)) {
-            items(lines.size) { index ->
-                Text(
-                    text = lines[index],
-                    color = T.textPrimary,
-                    fontSize = T.fontSizeCaption,
-                    fontFamily = FontFamily.Monospace,
-                    softWrap = true,
-                )
+    PageFrame(stringResource(R.string.open_source_licenses), onBack = onClose, modifier = modifier) {
+        SelectionContainer {
+            RowList {
+                item { Spacer(Modifier.height(T.spaceMd)) }
+                items(lines.size) { index ->
+                    Text(
+                        text = lines[index],
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = T.androidPopupPaddingX),
+                        color = T.textPrimary,
+                        fontSize = T.fontSizeBody,
+                        fontFamily = T.fontMono,
+                        softWrap = true,
+                    )
+                }
+                item { Spacer(Modifier.height(T.spaceMd)) }
             }
         }
     }
