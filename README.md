@@ -46,7 +46,7 @@ The UniFFI bindings of the Tasty network library, `tasty-net-ffi`, come from the
 
 Gradle builds it as part of the app:
 
-- `cargoNdkBuild` builds `libtasty_mobile_core.so` in release mode for `arm64-v8a` and `x86_64`. Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator.
+- `cargoNdkBuild` builds `libtasty_mobile_core.so` in release mode for `arm64-v8a` and `x86_64`. Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator. The release APK packages `arm64-v8a` only.
 - `uniffiBindgen` generates the Kotlin bindings (packages `dev.tasty.android.core` and `uniffi.tasty_net`) into `app/build/generated/source/uniffi`.
 
 ## Run on an emulator

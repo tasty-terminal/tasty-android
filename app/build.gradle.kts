@@ -39,8 +39,16 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 removes the library code the app does not use (most of Compose) and the resources
+            // left without a user; proguard-rules.pro keeps what JNA finds by reflection.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Phones only: arm64. The x86_64 library (emulators) stays in debug builds. With no
+            // 32-bit library in the APK, a 32-bit-only device refuses to install it instead of
+            // installing an app whose Rust core cannot load. x86 Chromebooks are not a target.
+            //noinspection ChromeOsAbiSupport
+            ndk { abiFilters += "arm64-v8a" }
         }
     }
 
