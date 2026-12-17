@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +31,7 @@ import dev.tasty.android.net.SshProfiles
 import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.LanguageDevice
 import dev.tasty.android.ui.ScreenShots.shot
+import dev.tasty.android.workspace.WorkspaceViewModel
 import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -129,6 +131,52 @@ class RemotePagesDeviceTest {
         waitForText(text(R.string.host_check_connection))
         rule.onNodeWithText(text(R.string.host_check_connection)).performClick()
         waitForText(text(R.string.ssh_host_key_trust), CONNECT_MS)
+    }
+
+    /** A disposable server with a single unoccupied Tasty terminal. Never target a working host. */
+    @Test
+    fun openBothTerminalKindsFromTheSavedHost() {
+        assumeTrue(args.getString("isolatedTerminal") == "true")
+        testHost(File(context.cacheDir, "terminal-test-key").readText())
+        val activity = LanguageDevice.launch()
+        val model = rule.runOnIdle { ViewModelProvider(activity)[WorkspaceViewModel::class.java] }
+        val original =
+            model.snapshot.value.surfaces
+                .toSet()
+        for (destination in listOf(R.string.host_open_terminal, R.string.host_open_workspaces)) {
+            openRemote()
+            rule.onNodeWithText(ALIAS).performClick()
+            waitForText(text(destination))
+            rule.onNodeWithText(text(destination)).performClick()
+            if (destination == R.string.host_open_terminal) {
+                waitForText(text(R.string.ssh_host_key_trust), CONNECT_MS)
+                rule.onNodeWithText(text(R.string.ssh_host_key_trust)).performClick()
+            } else {
+                val title = checkNotNull(args.getString("isolatedTitle"))
+                waitForText(title, CONNECT_MS)
+                rule.onNodeWithText(title).performClick()
+            }
+            rule.waitUntil(CONNECT_MS) { model.snapshot.value.surfaces.size == original.size + 1 }
+            val id = (model.snapshot.value.surfaces - original).single().toLong()
+            rule.waitUntil(CONNECT_MS) {
+                model.statuses.value[id]?.let { !it.connecting } == true
+            }
+            val surface = rule.runOnIdle { model.session(id) }
+            assertTrue(surface.isRemote && surface.status.error == null && !surface.status.exited)
+            val grid = checkNotNull(surface.session)
+            val marker = System.nanoTime().toString()
+            grid.write("printf 'result-%s\\n' '$marker'\r".encodeToByteArray())
+            rule.waitUntil(CONNECT_MS) {
+                grid.snapshot().lines.any { row -> row.joinToString("") { it.text }.contains("result-$marker") }
+            }
+            rule.runOnIdle { model.closeSurface(id) }
+            rule.waitUntil(CONNECT_MS) { net.connections.openHandles.isEmpty() }
+            assertEquals(
+                original,
+                model.snapshot.value.surfaces
+                    .toSet(),
+            )
+        }
     }
 
     @Test

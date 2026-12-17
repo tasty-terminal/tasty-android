@@ -112,6 +112,15 @@ interface SshOpenBackend {
     /** A new cancel handle for one open. */
     fun newCancel(): CancelToken
 
+    /** Opens one interactive channel under the same prompt, profile and cancellation rules. */
+    @WorkerThread
+    fun openTerminal(
+        alias: String,
+        profileId: String,
+        target: TerminalTarget,
+        cancel: CancelToken,
+    ): TerminalPort = error("Interactive channels are not supported by this backend")
+
     /** Opens an SFTP session to the registered [alias]. */
     @WorkerThread
     fun openSftp(
@@ -439,7 +448,7 @@ class SshConnections internal constructor(
     constructor(backend: SshOpenBackend, prompts: SshPromptBroker, gate: LocalNetworkGate) :
         this(backend, prompts, AttemptTurns.of(gate), SshPromptBroker.Clock.SYSTEM, SshTimer.SYSTEM)
 
-    internal enum class Purpose { Sftp, Exec, Request, Prepare }
+    internal enum class Purpose { Sftp, Exec, Request, Prepare, Terminal }
 
     /** One attempt; its fields are guarded by [lock] unless noted. */
     internal inner class Entry(
@@ -451,6 +460,7 @@ class SshConnections internal constructor(
         val limit: Duration?,
         val closeStdin: Boolean,
         val cancel: CancelToken,
+        val terminal: TerminalTarget?,
     ) {
         var held = false
         var stop: StopReason? = null
@@ -552,6 +562,12 @@ class SshConnections internal constructor(
         }
     }
 
+    fun openTerminal(
+        owner: SshOwner,
+        profileId: String,
+        target: TerminalTarget,
+    ): Attempt<TerminalHandle> = Attempt(admit(owner, profileId, Purpose.Terminal, "", null, false, target))
+
     /** Starts an attempt to open an SFTP session to the profile [profileId] for [owner]. */
     fun openSftp(
         owner: SshOwner,
@@ -608,6 +624,7 @@ class SshConnections internal constructor(
         command: String,
         limit: Duration?,
         closeStdin: Boolean,
+        terminal: TerminalTarget? = null,
     ): Entry {
         val cancel = backend.newCancel()
         // Decided in the lock: once the admission leaves it, a cancel of the attempt closes the handle.
@@ -616,7 +633,7 @@ class SshConnections internal constructor(
             .withLock {
                 val released = goneLocked(owner)
                 if (!released && owners.none { it === owner }) owners += owner
-                val entry = Entry(++nextNumber, owner, profileId, purpose, command, limit, closeStdin, cancel)
+                val entry = Entry(++nextNumber, owner, profileId, purpose, command, limit, closeStdin, cancel, terminal)
                 // A change of the profile under way refuses before the cleanup could keep it.
                 val refused: OpenResult<Any>? =
                     when {
@@ -743,6 +760,19 @@ class SshConnections internal constructor(
             try {
                 prompts.attempt {
                     when (entry.purpose) {
+                        Purpose.Terminal -> {
+                            val port =
+                                withDiscovery(entry, registered) { alias ->
+                                    backend.openTerminal(
+                                        alias,
+                                        entry.profileId,
+                                        checkNotNull(entry.terminal),
+                                        entry.cancel,
+                                    )
+                                }
+                            TerminalHandle(entry.owner, entry.profileId, port, table)
+                        }
+
                         Purpose.Exec -> {
                             val port = backend.openExec(registered.alias, entry.command, entry.closeStdin, entry.cancel)
                             // The command runs from here: its limit starts now, before the checks that
@@ -775,6 +805,8 @@ class SshConnections internal constructor(
                 }
             } catch (e: SftpFailure) {
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Sftp(e))
+            } catch (e: HandshakeFailure) {
+                return failedOpen(entry, registered, OpenFailure.Ssh(sshCause(e)))
             } catch (e: ExecFailure) {
                 return failedOpen(entry, registered, sshCause(e)?.let { OpenFailure.Ssh(it) } ?: OpenFailure.Exec(e))
             }
@@ -807,7 +839,11 @@ class SshConnections internal constructor(
     ): OpenResult<Any> {
         val port =
             try {
-                prompts.attempt { openRequestOrBarePort(entry, registered) }
+                prompts.attempt {
+                    withDiscovery(entry, registered) { alias ->
+                        backend.openRequest(alias, registered.alias, entry.profileId, entry.cancel)
+                    }
+                }
             } catch (e: HandshakeFailure) {
                 return failedOpen(entry, registered, OpenFailure.Ssh(sshCause(e)))
             }
@@ -838,17 +874,18 @@ class SshConnections internal constructor(
      * discovery found no record ([PORT_FALLBACK]), unless the attempt stopped meanwhile. The
      * failure of the second open is the one given, as the desktop Tasty gives the last lookup's.
      */
-    private fun openRequestOrBarePort(
+    private fun <T> withDiscovery(
         entry: Entry,
         registered: Registered,
-    ): RequestPort {
+        open: (String) -> T,
+    ): T {
         try {
-            return backend.openRequest(registered.alias, registered.alias, entry.profileId, entry.cancel)
+            return open(registered.alias)
         } catch (e: HandshakeFailure.Discovery) {
             val barePort = registered.portOnlyAlias
             if (barePort == null || e.kind !in PORT_FALLBACK) throw e
             if (lock.withLock { stopLocked(entry) } != null) throw e
-            return backend.openRequest(barePort, registered.alias, entry.profileId, entry.cancel)
+            return open(barePort)
         }
     }
 

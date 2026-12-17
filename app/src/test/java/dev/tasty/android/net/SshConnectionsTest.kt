@@ -271,6 +271,34 @@ class SshConnectionsTest {
 
         override fun newCancel(): CancelToken = Token(tokens.size + 1).also { tokens += it }
 
+        override fun openTerminal(
+            alias: String,
+            profileId: String,
+            target: TerminalTarget,
+            cancel: CancelToken,
+        ): TerminalPort {
+            log += "terminal $alias profile=$profileId attempts=${prompts.runningAttempts}"
+            onOpen(alias, cancel as Token)
+            return object : TerminalPort {
+                override fun read(): ByteArray? = null
+
+                override fun send(bytes: ByteArray) = Unit
+
+                override fun resize(
+                    cols: Int,
+                    rows: Int,
+                ) = Unit
+
+                override fun stop() {
+                    log += "terminal stop"
+                }
+
+                override fun close() {
+                    log += "terminal close"
+                }
+            }
+        }
+
         override fun openSftp(
             alias: String,
             cancel: CancelToken,
@@ -2360,6 +2388,38 @@ class SshConnectionsTest {
     }
 
     private fun discovery(kind: DiscoveryFailureKind) = HandshakeFailure.Discovery(kind, 2, null)
+
+    @Test
+    fun theTerminalBelongsToTheProfileAndClosesOnceInTheBackground() {
+        val handle = connections.openTerminal(owner, "p1", ShellTarget(80, 24)).await().opened()
+        assertEquals("terminal box profile=p1 attempts=1", log.last())
+        assertSame(handle, connections.openHandles.single())
+        log.clear()
+        connections.beginCleanup()
+        assertEquals(setOf(owner), connections.closeAll(CloseReason.Background))
+        handle.close()
+        assertEquals(CloseReason.Background, handle.closedFor)
+        assertEquals(listOf("terminal stop", "terminal close"), log.toList())
+        assertTrue(connections.openHandles.isEmpty())
+    }
+
+    @Test
+    fun aWorkspaceUsesTheSameDiscoveryFallbackAndProfileAsItsOverview() {
+        backend.onOpen = { alias, _ ->
+            if (alias == "box") throw discovery(DiscoveryFailureKind.REMOTE_INSTANCE_NOT_RUNNING)
+        }
+        val target = WorkspaceTarget("peer", 3u, 7u, 80, 24)
+        connections.openTerminal(owner, "p1", target).await().opened()
+        assertEquals(
+            listOf(
+                "terminal box profile=p1 attempts=1",
+                "terminal ${SshTargets.portOnlyAliasOf("box")} profile=p1 attempts=1",
+            ),
+            log.filter { it.startsWith("terminal ") },
+        )
+        connections.release(owner)
+        assertTrue(connections.openHandles.isEmpty())
+    }
 
     @Test
     fun aRequestChannelIsOpenedForTheProfileAndHandedOverOutsideTheTable() {

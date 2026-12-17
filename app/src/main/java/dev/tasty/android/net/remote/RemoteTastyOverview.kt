@@ -311,18 +311,21 @@ class RemoteTastyOverview(
         if (!channel.hasCap(NET_REQUEST)) return OverviewState.RequestsNotOffered
         if (!isCurrent(number)) return null
         return when (val result = channel.call(METHOD, PARAMS, callTimeout)) {
-            is CallResult.Ok -> listed(result.resultJson)
+            is CallResult.Ok -> listed(result.resultJson, channel.instanceId)
             is CallResult.Failed -> failed(result.failure)
         }
     }
 
-    private fun listed(json: String): OverviewState {
+    private fun listed(
+        json: String,
+        instanceId: String?,
+    ): OverviewState {
         val overview = interpreter.parseOverview(json) ?: return OverviewState.Malformed(MalformedPart.Overview)
         val missing = requiredCapabilities - overview.capabilities.toSet()
         return if (missing.isEmpty()) {
-            OverviewState.Listed(overview)
+            OverviewState.Listed(overview, instanceId)
         } else {
-            OverviewState.MissingCapabilities(missing, overview)
+            OverviewState.MissingCapabilities(missing, overview, instanceId)
         }
     }
 

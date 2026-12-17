@@ -9,6 +9,7 @@ import dev.tasty.android.core.StoreSnapshot
 import dev.tasty.android.core.SurfaceKind
 import dev.tasty.android.core.WorkspaceStore
 import dev.tasty.android.settings.LanguageSetting
+import dev.tasty.android.terminal.RemoteTerminal
 import dev.tasty.android.terminal.SurfaceSession
 import dev.tasty.android.terminal.TerminalStatus
 import dev.tasty.android.ui.remote.AppFilesLine
@@ -111,13 +112,22 @@ class WorkspaceViewModel(
         return id
     }
 
-    /** The session for a surface, created on first use. */
-    fun session(surfaceId: Long): SurfaceSession =
-        sessions.getOrPut(surfaceId) {
-            SurfaceSession(getApplication(), surfaceId) { changed ->
-                _statuses.value = _statuses.value + (changed.surfaceId to changed.status)
+    fun openTerminal(remote: RemoteTerminal) =
+        update {
+            store.openTab(SurfaceKind.TERMINAL, remote.title)?.toLong()?.let { id ->
+                sessions[id] = makeSession(id, remote)
             }
         }
+
+    private fun makeSession(
+        id: Long,
+        remote: RemoteTerminal? = null,
+    ) = SurfaceSession(getApplication(), id, remote) { changed ->
+        _statuses.value = _statuses.value + (changed.surfaceId to changed.status)
+    }
+
+    /** The session for a surface, created on first use. */
+    fun session(surfaceId: Long): SurfaceSession = sessions.getOrPut(surfaceId) { makeSession(surfaceId) }
 
     fun selectWorkspace(workspaceId: Long) = update { store.selectWorkspace(workspaceId.toULong()) }
 

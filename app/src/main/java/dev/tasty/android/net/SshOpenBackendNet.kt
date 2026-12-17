@@ -85,6 +85,14 @@ class SshOpenBackendNet internal constructor(
     override fun newCancel(): CancelToken = Token(CancelHandle())
 
     @WorkerThread
+    override fun openTerminal(
+        alias: String,
+        profileId: String,
+        target: TerminalTarget,
+        cancel: CancelToken,
+    ): TerminalPort = target.open(net(), alias, profileId, (cancel as Token).handle)
+
+    @WorkerThread
     override fun openSftp(
         alias: String,
         cancel: CancelToken,
@@ -201,6 +209,8 @@ class SshOpenBackendNet internal constructor(
 internal class LibraryRequestPort(
     private val channel: RequestChannel,
 ) : RequestPort {
+    override fun instanceId(): String = channel.peer().instanceId
+
     override fun hasCap(name: String): Boolean = channel.hasCap(name)
 
     override fun call(

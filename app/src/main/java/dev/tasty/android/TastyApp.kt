@@ -103,7 +103,7 @@ class AppNet private constructor(
 
     /**
      * The links to the remote Tastys of the profiles, over [connections]. A key change the user
-     * accepts is recorded through the app's entry ([PeerKeys]). No screen opens one yet.
+     * accepts is recorded through the app's entry ([PeerKeys]). The host workspace picker owns the link while visible.
      */
     val remoteTasty =
         RemoteTastyLinks(

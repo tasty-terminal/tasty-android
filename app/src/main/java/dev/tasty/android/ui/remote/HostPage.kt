@@ -25,6 +25,7 @@ import dev.tasty.android.AppNet
 import dev.tasty.android.MainActivity
 import dev.tasty.android.core.ProfileShell
 import dev.tasty.android.net.AttemptInfo
+import dev.tasty.android.terminal.RemoteTerminal
 import dev.tasty.android.ui.InputPopup
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupFrame
@@ -64,6 +65,7 @@ import dev.tasty.android.ui.TastyTokens as T
 fun HostPage(
     profileId: String,
     onBack: () -> Unit,
+    onTerminal: (RemoteTerminal) -> Unit,
     onOpen: (id: String, path: String?) -> Unit,
     onEnded: (Feedback?) -> Unit,
     onKeys: () -> Unit,
@@ -112,6 +114,7 @@ fun HostPage(
                 net,
                 activity as? MainActivity,
                 onBack,
+                onTerminal,
                 onOpen,
                 onKeys,
                 onEditConfig,
@@ -151,6 +154,7 @@ private fun HostContent(
     net: AppNet,
     activity: MainActivity?,
     onBack: () -> Unit,
+    onTerminal: (RemoteTerminal) -> Unit,
     onOpen: (id: String, path: String?) -> Unit,
     onKeys: () -> Unit,
     onEditConfig: () -> Unit,
@@ -221,7 +225,25 @@ private fun HostContent(
                 }
                 item(key = "open") { GroupHeading(stringResource(R.string.host_open_heading), rule = true) }
                 destinationRows(busy) { destination ->
-                    if (destination.needsPath) popup = Popup.PATH + destination.id else onOpen(destination.id, null)
+                    when {
+                        destination == ShellDestination -> {
+                            onTerminal(
+                                RemoteTerminal(net.connections, profile.id, profile.alias),
+                            )
+                        }
+
+                        destination == WorkspacesDestination -> {
+                            popup = destination.id
+                        }
+
+                        destination.needsPath -> {
+                            popup = Popup.PATH + destination.id
+                        }
+
+                        else -> {
+                            onOpen(destination.id, null)
+                        }
+                    }
                 }
                 item(key = "settings-check") {
                     ListRow(
@@ -262,6 +284,9 @@ private fun HostContent(
                     }
                 }
             }
+        }
+        if (popup == WorkspacesDestination.id) {
+            WorkspacePicker(net, profile.id, profile.alias, onTerminal) { popup = null }
         }
         HostPopups(host, model, popup) { popup = it }
         popup?.takeIf { it.startsWith(Popup.PATH) }?.let { open ->

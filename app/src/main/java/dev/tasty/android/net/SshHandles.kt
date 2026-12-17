@@ -77,6 +77,8 @@ interface ExecPort : AutoCloseable {
  * calls both, in that order. After [close] every call throws [IllegalStateException].
  */
 interface RequestPort : AutoCloseable {
+    fun instanceId(): String? = null
+
     /** Whether the peer offered capability [name] in its handshake. */
     fun hasCap(name: String): Boolean
 

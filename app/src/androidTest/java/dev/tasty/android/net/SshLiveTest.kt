@@ -15,9 +15,12 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.core.FileChange
 import dev.tasty.android.core.SshFileException
 import dev.tasty.android.core.SshProfile
+import dev.tasty.android.core.parseWorkspaceOverview
 import dev.tasty.android.net.LiveText.Key
 import dev.tasty.android.net.LiveText.Label
 import dev.tasty.android.net.LiveText.Value
+import dev.tasty.android.terminal.RemoteTerminal
+import dev.tasty.android.terminal.TerminalStream
 import dev.tasty.android.ui.remote.KeyPassphraseHost
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +50,7 @@ import uniffi.tasty_net.SshSessionStateKind
 import uniffi.tasty_net.SshTargetInput
 import java.io.File
 import java.security.KeyStore
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -266,6 +270,9 @@ class SshLiveTest {
         /** The known host and the test key [SshKeyFixtures.OPENSSH_PLAIN] in the app's key store. */
         KnownHostAppKey,
 
+        /** Disposable key placed in the test app cache by the isolated terminal test runner. */
+        Interactive,
+
         /**
          * No known host, so the library asks about the host key, and only the locked key
          * [SshKeyFixtures.OPENSSH_LOCKED] as a file the config names, so it asks for its passphrase.
@@ -292,6 +299,14 @@ class SshLiveTest {
         folder.prepare()
         val config = "Host $ALIAS\n  HostName $host\n  Port $port\n  User $user\n"
         return when (setup) {
+            Setup.Interactive -> {
+                folder.writeConfig(config.toByteArray())
+                folder.knownHostsFile.writeText(knownHosts + "\n")
+                val key = File(context.cacheDir, "terminal-test-key")
+                SshKeys(vault, folder, profiles).importKey(KEY_NAME, key.readBytes())
+                profiles.add(ALIAS, listOf(KEY_NAME))
+            }
+
             Setup.KnownHostAppKey -> {
                 folder.writeConfig(config.toByteArray())
                 folder.knownHostsFile.writeText(knownHosts + "\n")
@@ -320,6 +335,79 @@ class SshLiveTest {
                 folder.writeConfig((config + "  IdentityFile ${locked.absolutePath}\n").toByteArray())
                 profiles.add(ALIAS)
             }
+        }
+    }
+
+    /** Only for a disposable server with one isolated Tasty terminal, never a user's workspace. */
+    @Test
+    fun interactiveShellAndWorkspace() {
+        needsAServer()
+        assumeTrue(args.getString("isolatedTerminal") == "true")
+        grantLocalNetwork()
+        rig(setup = Setup.Interactive) { rig ->
+            rig.gate.follow(AppEvent.Foreground(1))
+            rig.connections.admit()
+            val profile = rig.profile.id
+            val connections = rig.connections
+            roundTrip(RemoteTerminal(connections, profile, ALIAS))
+            val owner = SshOwner {}
+            val request = connections.openRequest(owner, profile).await()
+            assertTrue(describe(request), request is OpenResult.Opened)
+            val port = (request as OpenResult.Opened).value
+            try {
+                fun overview() =
+                    parseWorkspaceOverview(
+                        port.call("workspace.overview", "{}", Duration.ofSeconds(10)),
+                    ).workspaces.single()
+                val ws = overview()
+                val surface = ws.surfaces.single()
+                check(surface.kind == "terminal" && !ws.mirror && ws.wsHolder == null && surface.holder == null)
+                val instance = checkNotNull(port.instanceId())
+                val target =
+                    RemoteTerminal(connections, profile, ALIAS) { cols, rows ->
+                        WorkspaceTarget(instance, ws.id, surface.id, cols, rows)
+                    }
+                roundTrip(target) {
+                    val active = overview()
+                    assertTrue(active.wsHolder != null && active.wsHolder == active.surfaces.single().holder)
+                }
+                assertTrue(waitFor { overview().wsHolder == null })
+            } finally {
+                port.finish()
+                port.close()
+                connections.release(owner)
+            }
+            assertTrue(waitFor { connections.openHandles.isEmpty() })
+        }
+    }
+
+    private fun roundTrip(
+        remote: RemoteTerminal,
+        checkAttached: () -> Unit = {},
+    ) {
+        val output = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+        val stream = TerminalStream(remote, { output.countDown() }) { ended.countDown() }
+        val grid = stream.start(81, 25)
+        try {
+            assertTrue("waiting for initial terminal bytes", output.await(20, TimeUnit.SECONDS))
+            checkAttached()
+            val marker = System.nanoTime().toString()
+            grid.resize(97u, 31u)
+            stream.resize(97, 31)
+            // The echoed command cannot satisfy this assertion.
+            grid.write("printf 'tasty-%s\\n' '$marker'; stty size\r".encodeToByteArray())
+            assertTrue(
+                "waiting for remote output and PTY resize",
+                waitFor {
+                    val lines = grid.snapshot().lines.map { row -> row.joinToString("") { it.text }.trim() }
+                    "tasty-$marker" in lines && "31 97" in lines
+                },
+            )
+        } finally {
+            stream.stop()
+            grid.close()
+            assertTrue("stream did not shut down", ended.await(10, TimeUnit.SECONDS))
         }
     }
 

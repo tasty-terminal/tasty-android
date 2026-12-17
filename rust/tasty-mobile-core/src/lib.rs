@@ -13,6 +13,7 @@
 //! library, so one `.so` carries the exports of both crates. The bindings make or read the device
 //! key, and use the file store of `peer_store` as their trust store.
 
+mod attachment;
 #[cfg(test)]
 mod device;
 mod doc_render;
@@ -88,6 +89,12 @@ pub trait OutputListener: Send + Sync {
     fn on_output(&self);
 }
 
+/// Nonblocking input sink for an external terminal, including VT query replies.
+#[uniffi::export(with_foreign)]
+pub trait RemoteInput: Send + Sync {
+    fn send(&self, bytes: Vec<u8>) -> bool;
+}
+
 /// An environment variable passed to the shell.
 #[derive(uniffi::Record)]
 pub struct EnvVar {
@@ -123,7 +130,7 @@ impl std::error::Error for TerminalError {}
 
 struct Inner {
     terminal: Terminal,
-    pty: Pty,
+    pty: Option<Pty>,
     /// Reading position. The terminal keeps the history; the view owns where it reads.
     viewport: TerminalViewport,
     exited: bool,
@@ -167,11 +174,43 @@ impl TerminalSession {
         Ok(Arc::new(Self {
             inner: Mutex::new(Inner {
                 terminal,
-                pty,
+                pty: Some(pty),
                 viewport: TerminalViewport::LIVE,
                 exited: false,
             }),
         }))
+    }
+
+    /// A VT grid driven by a remote stream. Never spawns a local shell.
+    #[uniffi::constructor]
+    pub fn remote(cols: u32, rows: u32, input: Arc<dyn RemoteInput>) -> Arc<Self> {
+        let mut terminal = Terminal::new_detached(clamp_dimension(cols), clamp_dimension(rows));
+        terminal.bind_external_input(
+            Arc::new(move |bytes| {
+                if input.send(bytes) {
+                    Ok(())
+                } else {
+                    Err(std::sync::mpsc::SendError(Vec::new()))
+                }
+            }),
+            false,
+        );
+        Arc::new(Self {
+            inner: Mutex::new(Inner {
+                terminal,
+                pty: None,
+                viewport: TerminalViewport::LIVE,
+                exited: false,
+            }),
+        })
+    }
+
+    /// Feed only an external grid. A local PTY has its own reader.
+    pub fn receive(&self, data: Vec<u8>) {
+        let mut inner = self.lock();
+        if inner.pty.is_none() {
+            inner.terminal.feed_bytes(&data);
+        }
     }
 
     /// Sends raw input bytes (typed text or encoded keys) to the shell and returns the
@@ -208,14 +247,16 @@ impl TerminalSession {
         let mut inner = self.lock();
         if inner.terminal.resize(cols, rows) && !inner.exited {
             // A failed OS resize leaves the shell with the old size; the grid stays correct.
-            let _ignored = inner.pty.apply_os_resize(cols, rows);
+            if let Some(pty) = inner.pty.as_mut() {
+                let _ignored = pty.apply_os_resize(cols, rows);
+            }
         }
     }
 
     /// Reads the visible screen. Also notices when the shell has exited.
     pub fn snapshot(&self) -> ScreenSnapshot {
         let mut inner = self.lock();
-        if !inner.exited && inner.pty.observe_exit() {
+        if !inner.exited && inner.pty.as_mut().is_some_and(|pty| pty.observe_exit()) {
             inner.exited = true;
         }
         let inner = &*inner;
@@ -247,4 +288,33 @@ impl TerminalSession {
 
 fn clamp_dimension(value: u32) -> usize {
     value.clamp(1, 1000) as usize
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    struct Sink(Mutex<Vec<u8>>);
+
+    impl RemoteInput for Sink {
+        fn send(&self, bytes: Vec<u8>) -> bool {
+            self.0.lock().unwrap().extend(bytes);
+            true
+        }
+    }
+
+    #[test]
+    fn detached_grid_renders_output_and_forwards_input_and_terminal_replies() {
+        let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+        let session = TerminalSession::remote(80, 24, sink.clone());
+        session.receive(b"remote\x1b[6n".to_vec());
+        let frame = session.snapshot();
+        assert_eq!(frame.lines[0][0].text.trim_end(), "remote");
+        assert!(!frame.exited);
+        session.write(b"hello\r".to_vec());
+        assert_eq!(*sink.0.lock().unwrap(), b"\x1b[1;7Rhello\r");
+        session.resize(92, 30);
+        let frame = session.snapshot();
+        assert_eq!((frame.cols, frame.rows), (92, 30));
+    }
 }

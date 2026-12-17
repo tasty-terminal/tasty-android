@@ -8,6 +8,7 @@ import dev.tasty.android.core.OutputListener
 import dev.tasty.android.core.ShellConfig
 import dev.tasty.android.core.TerminalException
 import dev.tasty.android.core.TerminalSession
+import io.github.tasty_terminal.tasty.R
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Shell state shown outside the terminal grid. */
@@ -15,17 +16,23 @@ data class TerminalStatus(
     val title: String? = null,
     val exited: Boolean = false,
     val error: String? = null,
+    val connecting: Boolean = false,
+    val disconnected: Boolean = false,
 )
 
 /**
- * The local shell behind one surface. The shell starts on the first [ensureStarted] call,
+ * The local shell or remote stream behind one surface. The shell starts on the first [ensureStarted] call,
  * once a view knows the grid size, and lives until [close].
  */
 class SurfaceSession(
     private val context: Context,
     val surfaceId: Long,
+    private val remote: RemoteTerminal? = null,
     private val onStatusChanged: (SurfaceSession) -> Unit,
 ) {
+    val isRemote: Boolean get() = remote != null
+
+    private var stream: TerminalStream? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val updatePending = AtomicBoolean(false)
     private val listeners = mutableSetOf<() -> Unit>()
@@ -43,9 +50,44 @@ class SurfaceSession(
     ) {
         session?.let {
             it.resize(cols.toUInt(), rows.toUInt())
+            stream?.resize(cols, rows)
             return
         }
         if (status.error != null) return
+        if (remote != null) {
+            val listener = Listener()
+            lateinit var current: TerminalStream
+            current =
+                TerminalStream(remote, listener::onOutput, connected = {
+                    mainHandler.post {
+                        if (stream === current) {
+                            updateStatus(TerminalStatus(remote.title))
+                            notifyListeners()
+                        }
+                    }
+                }) { failure ->
+                    mainHandler.post {
+                        if (stream === current) {
+                            val lost = failure == R.string.remote_term_ended
+                            val message = failure?.takeUnless { lost }?.let { context.getString(it, remote.title) }
+                            updateStatus(
+                                TerminalStatus(
+                                    remote.title,
+                                    exited = message == null,
+                                    error = message,
+                                    disconnected = lost,
+                                ),
+                            )
+                            notifyListeners()
+                        }
+                    }
+                }
+            updateStatus(TerminalStatus(remote.title, connecting = true))
+            stream = current
+            session = current.start(cols, rows)
+            notifyListeners()
+            return
+        }
         session =
             try {
                 TerminalSession.start(shellConfig(cols, rows), Listener())
@@ -61,6 +103,8 @@ class SurfaceSession(
         cols: Int,
         rows: Int,
     ) {
+        stream?.stop()
+        stream = null
         session?.close()
         session = null
         updateStatus(TerminalStatus())
@@ -82,6 +126,8 @@ class SurfaceSession(
     }
 
     fun close() {
+        stream?.stop()
+        stream = null
         session?.close()
         session = null
         listeners.clear()
@@ -115,7 +161,7 @@ class SurfaceSession(
     }
 
     private fun notifyListeners() {
-        val title = session?.title()
+        val title = remote?.title ?: session?.title()
         if (title != status.title) updateStatus(status.copy(title = title))
         listeners.toList().forEach { it() }
     }

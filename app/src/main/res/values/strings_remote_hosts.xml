@@ -181,4 +181,17 @@
   <string name="fail_picker">Couldn\'t read the chosen file</string>
   <string name="config_conflict_band">Not saved. SSH config changed after this screen read it.</string>
   <string name="key_blocked_deleting_band">%1$s is still being deleted.</string>
+  <string name="host_open_terminal">Open terminal</string>
+  <string name="host_open_terminal_sub">Start a new SSH shell</string>
+  <string name="host_open_workspaces">Tasty workspaces</string>
+  <string name="host_open_workspaces_sub">Connect to a running terminal</string>
+  <string name="remote_ws_mirror">Mirrored workspace</string>
+  <string name="remote_ws_held">Already connected elsewhere</string>
+  <string name="remote_ws_no_terminal">No terminals</string>
+  <string name="remote_ws_empty">No workspaces</string>
+  <string name="remote_ws_offline">Tasty is not running on this host</string>
+  <string name="remote_ws_failed">Cannot load workspaces</string>
+  <string name="remote_ws_refresh">Refresh</string>
+  <string name="remote_term_connecting">Connecting…</string>
+  <string name="remote_term_ended">Disconnected. Tap to reconnect.</string>
 </resources>

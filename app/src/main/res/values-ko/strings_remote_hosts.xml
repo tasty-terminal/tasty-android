@@ -178,4 +178,17 @@
   <string name="fail_picker">선택한 파일을 읽지 못했습니다</string>
   <string name="config_conflict_band">저장하지 못했습니다. 이 화면에서 읽어 온 뒤 SSH 설정이 바뀌었습니다.</string>
   <string name="key_blocked_deleting_band">키 %1$s의 삭제가 아직 진행 중입니다.</string>
+  <string name="host_open_terminal">터미널 열기</string>
+  <string name="host_open_terminal_sub">SSH로 새 셸 시작</string>
+  <string name="host_open_workspaces">Tasty 워크스페이스</string>
+  <string name="host_open_workspaces_sub">실행 중인 터미널에 연결</string>
+  <string name="remote_ws_mirror">미러 워크스페이스</string>
+  <string name="remote_ws_held">다른 곳에서 연결 중</string>
+  <string name="remote_ws_no_terminal">터미널 없음</string>
+  <string name="remote_ws_empty">워크스페이스 없음</string>
+  <string name="remote_ws_offline">호스트에서 Tasty가 실행 중이 아닙니다</string>
+  <string name="remote_ws_failed">워크스페이스를 불러올 수 없습니다</string>
+  <string name="remote_ws_refresh">새로고침</string>
+  <string name="remote_term_connecting">연결 중…</string>
+  <string name="remote_term_ended">연결이 끊어졌습니다. 탭하여 다시 연결하세요.</string>
 </resources>

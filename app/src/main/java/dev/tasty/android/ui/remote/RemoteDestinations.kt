@@ -2,6 +2,8 @@ package dev.tasty.android.ui.remote
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
+import dev.tasty.android.ui.TastyIcons
+import io.github.tasty_terminal.tasty.R
 
 /**
  * Something the host page opens for its host, such as Explorer or Git. Each feature makes its own
@@ -45,11 +47,28 @@ object RemoteDestinations {
      */
     val all: List<RemoteDestination> =
         listOf(
-            // One line for each feature: Explorer, then Git.
+            ShellDestination,
+            WorkspacesDestination,
             ExplorerDestination,
             GitDestination,
         )
 
     /** The destination [id], or null when none is registered under it. */
     fun find(id: String): RemoteDestination? = all.firstOrNull { it.id == id }
+}
+
+object ShellDestination : RemoteDestination {
+    override val id = "ssh_shell"
+    override val label = R.string.host_open_terminal
+    override val icon = TastyIcons.terminal
+    override val detail = R.string.host_open_terminal_sub
+    override val needsPath = false
+}
+
+object WorkspacesDestination : RemoteDestination {
+    override val id = "tasty_workspaces"
+    override val label = R.string.host_open_workspaces
+    override val icon = TastyIcons.remote
+    override val detail = R.string.host_open_workspaces_sub
+    override val needsPath = false
 }

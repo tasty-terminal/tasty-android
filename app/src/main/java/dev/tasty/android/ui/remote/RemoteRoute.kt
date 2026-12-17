@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import dev.tasty.android.terminal.RemoteTerminal
 
 /** A page of the remote screens, as the list of the open ones keeps it. */
 sealed interface RemoteRoute {
@@ -131,6 +132,7 @@ sealed interface RemoteRoute {
 @Composable
 fun RemoteScreen(
     onClose: () -> Unit,
+    onTerminal: (RemoteTerminal) -> Unit,
     onOpen: (id: String, profileId: String, path: String?) -> Unit,
     startHost: String? = null,
 ) {
@@ -165,6 +167,7 @@ fun RemoteScreen(
                 HostPage(
                     profileId = top.profileId,
                     onBack = goBack,
+                    onTerminal = onTerminal,
                     onOpen = { id, path -> onOpen(id, top.profileId, path) },
                     onEnded = { band ->
                         hostsBand = band

@@ -178,4 +178,17 @@
   <string name="fail_picker">无法读取所选文件</string>
   <string name="config_conflict_band">未保存。此页面读取 SSH 配置后，配置已发生变化。</string>
   <string name="key_blocked_deleting_band">仍在删除 %1$s。</string>
+  <string name="host_open_terminal">打开终端</string>
+  <string name="host_open_terminal_sub">通过 SSH 启动新 Shell</string>
+  <string name="host_open_workspaces">Tasty 工作区</string>
+  <string name="host_open_workspaces_sub">连接到运行中的终端</string>
+  <string name="remote_ws_mirror">镜像工作区</string>
+  <string name="remote_ws_held">其他设备已连接</string>
+  <string name="remote_ws_no_terminal">没有终端</string>
+  <string name="remote_ws_empty">没有工作区</string>
+  <string name="remote_ws_offline">此主机未运行 Tasty</string>
+  <string name="remote_ws_failed">无法加载工作区</string>
+  <string name="remote_ws_refresh">刷新</string>
+  <string name="remote_term_connecting">正在连接…</string>
+  <string name="remote_term_ended">连接已断开。点按以重新连接。</string>
 </resources>

@@ -158,13 +158,31 @@ class TerminalView(
             if (snapshot.exited) model.markExited()
         }
         val status = model.status
-        if (status.error != null || status.exited) drawNotice(canvas, noticeRows(status))
+        if (status.error != null || status.exited || status.connecting) drawNotice(canvas, noticeRows(status))
     }
 
     /** The rows of the notice for [status], wrapped to the view's width. */
     private fun noticeRows(status: TerminalStatus): List<String> {
         val lineWidth = max(1, width - paddingLeft - paddingRight)
         val error = status.error
+        if (model.isRemote) {
+            val wrap = { text: String -> wrapToWidth(text, lineWidth) }
+            if (error != null) {
+                return TerminalNotice.startFailed(
+                    "",
+                    error,
+                    context.getString(R.string.terminal_start_failed_action),
+                    wrap,
+                )
+            }
+            val notice =
+                when {
+                    status.connecting -> R.string.remote_term_connecting
+                    status.disconnected -> R.string.remote_term_ended
+                    else -> R.string.terminal_exited
+                }
+            return TerminalNotice.exited(context.getString(notice), wrap)
+        }
         val words =
             if (error == null) {
                 listOf(context.getString(R.string.terminal_exited))

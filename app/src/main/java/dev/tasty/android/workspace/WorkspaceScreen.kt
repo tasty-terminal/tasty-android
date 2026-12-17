@@ -179,6 +179,10 @@ fun WorkspaceScreen(
                     key(remoteVisit) {
                         RemoteScreen(
                             onClose = { page = null },
+                            onTerminal = {
+                                page = null
+                                model.openTerminal(it)
+                            },
                             onOpen = { id, profileId, path ->
                                 when (id) {
                                     ExplorerDestination.id -> openExplorer(profileId, path)

@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * [call] and [finish] block, so they never run on the UI thread.
  */
 interface OverviewChannel {
+    val instanceId: String? get() = null
+
     /** Whether the peer offered capability [name] in its handshake, spelled as the peer sent it. */
     fun hasCap(name: String): Boolean
 
@@ -138,6 +140,8 @@ class NetRequestChannel(
 ) : OverviewChannel {
     /** Over the generated [channel]. */
     constructor(channel: RequestChannel) : this(LibraryRequestPort(channel))
+
+    override val instanceId = channel.instanceId()
 
     private val finished = AtomicBoolean(false)
 

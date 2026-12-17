@@ -19,12 +19,13 @@ uniffi = { version = "=0.32.2", default-features = false }
 tasty-terminal = { git = "https://github.com/tasty-terminal/tasty", rev = "e1e705bc49486612b39b38c7b3f91c4eba6ca9e9" }
 termwiz = "0.22"
 serde_json = "1"
-# Device key and device ID of the Tasty network. Pinned to the commit of the v0.3.1 tag of
+# Device key and device ID of the Tasty network. Pinned to the embedded SSH shell revision of
 # github.com/tasty-terminal/tasty-network; bump the rev on purpose and keep Cargo.lock in step.
-tasty-net-identity = { git = "https://github.com/tasty-terminal/tasty-network", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1" }
+tasty-net-identity = { git = "https://github.com/tasty-terminal/tasty-network", rev = "6ff920cfe99219d16c3402cbe28e449683588f68" }
+tasty-net-frame = { git = "https://github.com/tasty-terminal/tasty-network", rev = "6ff920cfe99219d16c3402cbe28e449683588f68" }
 # UniFFI bindings of the Tasty network library, linked into the app library as an rlib. Pinned
-# to the same commit of the v0.3.1 tag as tasty-net-identity; bump both revs together.
-tasty-net-ffi = { git = "https://github.com/tasty-terminal/tasty-network", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1" }
+# to the same commit as tasty-net-identity and tasty-net-frame. Bump all three together.
+tasty-net-ffi = { git = "https://github.com/tasty-terminal/tasty-network", rev = "6ff920cfe99219d16c3402cbe28e449683588f68" }
 # Wire types of the attach protocol (workspace.overview and error codes). Pinned to a pushed
 # develop commit of github.com/tasty-terminal/tasty, separate from the tasty-terminal rev above; bump
 # the rev on purpose and keep Cargo.lock in step.

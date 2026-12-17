@@ -178,4 +178,17 @@
   <string name="fail_picker">選択したファイルを読み込めませんでした</string>
   <string name="config_conflict_band">保存できませんでした。この画面で読み込んだ後に SSH 設定が変更されました。</string>
   <string name="key_blocked_deleting_band">%1$s はまだ削除中です。</string>
+  <string name="host_open_terminal">ターミナルを開く</string>
+  <string name="host_open_terminal_sub">SSH で新しいシェルを起動</string>
+  <string name="host_open_workspaces">Tasty ワークスペース</string>
+  <string name="host_open_workspaces_sub">実行中のターミナルに接続</string>
+  <string name="remote_ws_mirror">ミラー先のワークスペース</string>
+  <string name="remote_ws_held">別の端末で接続中</string>
+  <string name="remote_ws_no_terminal">ターミナルなし</string>
+  <string name="remote_ws_empty">ワークスペースなし</string>
+  <string name="remote_ws_offline">ホストで Tasty が起動していません</string>
+  <string name="remote_ws_failed">ワークスペースを取得できません</string>
+  <string name="remote_ws_refresh">更新</string>
+  <string name="remote_term_connecting">接続中…</string>
+  <string name="remote_term_ended">切断されました。タップで再接続。</string>
 </resources>

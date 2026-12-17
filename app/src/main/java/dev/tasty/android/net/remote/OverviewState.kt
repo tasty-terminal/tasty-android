@@ -17,6 +17,7 @@ sealed interface OverviewState {
     /** The workspaces, as the remote sent them. */
     data class Listed(
         val overview: RemoteWorkspaceOverview,
+        val instanceId: String? = null,
     ) : OverviewState
 
     /**
@@ -35,6 +36,7 @@ sealed interface OverviewState {
     data class MissingCapabilities(
         val missing: Set<String>,
         val overview: RemoteWorkspaceOverview,
+        val instanceId: String? = null,
     ) : OverviewState
 
     /**
