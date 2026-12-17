@@ -57,7 +57,8 @@ class Keybindings private constructor(
 }
 
 /**
- * The desktop's keybinding presets, as far as the app's actions go. The values are the desktop's
+ * The desktop's keybinding presets, as far as the app's actions go. The desktop's Windows and Linux presets
+ * give these actions the same keys, so they are one preset here. The values are the desktop's
  * own (`alt` is the desktop's Alt position, Command on a Mac keyboard there and Alt here).
  */
 enum class Preset(
@@ -94,24 +95,8 @@ enum class Preset(
             AppAction.CloseSurface to listOf("alt+w"),
         ),
     ),
-    Windows(
-        "Windows",
-        mapOf(
-            AppAction.NewWorkspace to listOf("alt+n"),
-            AppAction.CloseWorkspace to listOf("alt+shift+w"),
-            AppAction.SplitPaneRight to listOf("alt+shift+e"),
-            AppAction.SplitPaneDown to listOf("alt+shift+d"),
-            AppAction.ClosePane to listOf("ctrl+shift+w"),
-            AppAction.NewTab to listOf("alt+t"),
-            AppAction.CloseTab to listOf("ctrl+w"),
-            AppAction.RenameTab to listOf("f2"),
-            AppAction.SplitSurfaceRight to listOf("alt+d"),
-            AppAction.SplitSurfaceDown to listOf("alt+e"),
-            AppAction.CloseSurface to listOf("alt+w"),
-        ),
-    ),
-    Linux(
-        "Linux",
+    WindowsLinux(
+        "Windows/Linux",
         mapOf(
             AppAction.NewWorkspace to listOf("alt+n"),
             AppAction.CloseWorkspace to listOf("alt+shift+w"),

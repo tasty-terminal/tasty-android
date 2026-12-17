@@ -17,9 +17,7 @@ class KeybindingsTest {
 
     @Test
     fun everyPresetIsReadBackAsAPresetWithItsKeys() {
-        for (preset in Preset.entries) assertEquals(preset.keys, preset.keys.preset()?.keys)
-        // The desktop's Linux keys for these actions are its Windows keys: the first of the two names them.
-        assertEquals(Preset.Windows, Preset.Linux.keys.preset())
+        for (preset in Preset.entries) assertEquals(preset, preset.keys.preset())
     }
 
     @Test

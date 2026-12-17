@@ -28,7 +28,7 @@ class SettingsFileTest {
 
     @Test
     fun keysReadBackAsTheyWereWritten() {
-        val keys = Preset.Windows.keys.with(AppAction.RenameTab, emptyList())
+        val keys = Preset.WindowsLinux.keys.with(AppAction.RenameTab, emptyList())
         assertEquals(keys, SettingsJson.keys(SettingsJson.keys(keys)))
     }
 
@@ -80,10 +80,10 @@ class SettingsFileTest {
             EasyControls.FIRST
                 .added(emptyList(), QuickEntry.Run(AppAction.NewTab, icon = IconRef.User("a.svg")))
                 .copy(icons = mapOf("a.svg" to UserIcon("a.svg", colored = false)))
-        val file = settings(keys = Preset.Linux.keys, easy = easy, svgs = mapOf("a.svg" to svg))
+        val file = settings(keys = Preset.Mac.keys, easy = easy, svgs = mapOf("a.svg" to svg))
         val read = roundTrip(file)
         assertEquals("ko", read.language)
-        assertEquals(Preset.Linux.keys, read.keys)
+        assertEquals(Preset.Mac.keys, read.keys)
         assertEquals(easy, read.easy)
         assertArrayEquals(svg, read.svgs.getValue("a.svg"))
         assertEquals(0, read.changesFrom(file).count)
