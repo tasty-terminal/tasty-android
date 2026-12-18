@@ -32,6 +32,22 @@ data class KeyChord(
     val label: String
         get() = (modifierNames(ctrl, alt, shift, meta) + keyLabel(key)).joinToString("+")
 
+    /** The Android key of [key], or null for a name no key here has. */
+    val keyCode: Int?
+        get() = KEY_CODES[key]
+
+    /** The meta state of a key event with the modifiers of this combination held. */
+    val metaState: Int
+        get() =
+            (if (ctrl) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0) or
+                (if (alt) KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON else 0) or
+                (if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0) or
+                (if (meta) KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON else 0)
+
+    /** The shown name of [key] alone. */
+    val keyName: String
+        get() = keyLabel(key)
+
     override fun toString(): String = token
 
     companion object {
@@ -158,6 +174,15 @@ data class KeyChord(
                 KeyEvent.KEYCODE_GRAVE to "`",
                 KeyEvent.KEYCODE_SLASH to "/",
             )
+
+        /** The key of each name; Enter is the main one, not the number pad's. */
+        private val KEY_CODES: Map<String, Int> =
+            buildMap {
+                for (i in 0..25) put(('a' + i).toString(), KeyEvent.KEYCODE_A + i)
+                for (i in 0..9) put(i.toString(), KeyEvent.KEYCODE_0 + i)
+                for (i in 1..12) put("f$i", KeyEvent.KEYCODE_F1 + i - 1)
+                for ((code, name) in NAMED) putIfAbsent(name, code)
+            }
 
         private val MODIFIERS =
             setOf(

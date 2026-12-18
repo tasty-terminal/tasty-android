@@ -11738,6 +11738,14 @@ Same shape as a Lucide icon:
   chevronRight (Lucide "chevron-right")
   close (Lucide "x")
   remote (Lucide "terminal")
+  chevronsUp (Lucide "chevrons-up")
+  chevronsDown (Lucide "chevrons-down")
+  chevronFirst (Lucide "chevron-first")
+  chevronLast (Lucide "chevron-last")
+  cmdKey (Lucide "command")
+  escKey (Lucide "circle-arrow-out-up-left")
+  enterKey (Lucide "corner-down-left")
+  backspaceKey (Lucide "delete")
 
 Adapted from a Lucide icon:
   more (Lucide "ellipsis")
@@ -11748,6 +11756,11 @@ Adapted from a Lucide icon:
   image (Lucide "image")
   star (Lucide "star")
   trash (Lucide "trash")
+  arrowUp (Lucide "arrow-up")
+  arrowDown (Lucide "arrow-down")
+  arrowLeft (Lucide "arrow-left")
+  arrowRight (Lucide "arrow-right")
+  deleteKey (Lucide "delete")
 
 --------------------------------------------------------------------------------
 Lucide

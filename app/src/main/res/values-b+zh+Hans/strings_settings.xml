@@ -13,7 +13,7 @@
   <string name="settings_accessibility">无障碍</string>
   <string name="settings_transfer">导入和导出</string>
   <string name="transfer_export">导出设置</string>
-  <string name="transfer_export_detail">语言、按键绑定和简易操作</string>
+  <string name="transfer_export_detail">语言、按键绑定、简易操作和悬浮按键</string>
   <string name="transfer_import">导入设置</string>
   <string name="transfer_import_detail">应用前显示更改内容</string>
   <string name="transfer_exported">已保存 %1$s</string>

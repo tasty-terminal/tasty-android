@@ -19,7 +19,8 @@ class SettingsFileTest {
         keys: Keybindings = Keybindings.DEFAULT,
         easy: EasyControls = EasyControls.FIRST,
         svgs: Map<String, ByteArray> = emptyMap(),
-    ) = SettingsFile(language, keys, easy, svgs)
+        pad: FloatingKeys? = FloatingKeys.FIRST,
+    ) = SettingsFile(language, keys, easy, svgs, pad)
 
     private fun roundTrip(file: SettingsFile): SettingsFile {
         val parsed = SettingsFile.parse(file.toJson().toString())
@@ -97,6 +98,39 @@ class SettingsFileTest {
                 .copy(icons = mapOf("a.svg" to UserIcon("a.svg", colored = false)))
         val read = roundTrip(settings(easy = easy))
         assertTrue(read.easy.icons.isEmpty())
+    }
+
+    /** Easy controls that hold the icon a floating key uses, and that pad. */
+    private val iconEasy = EasyControls.FIRST.copy(icons = mapOf("a.svg" to UserIcon("a.svg", colored = true)))
+    private val iconPad =
+        FloatingKeys.FIRST
+            .resized(3, 3)
+            .with(2, 1, PadKey(KeyChord(ctrl = true, key = "c"), IconRef.User("a.svg")))
+
+    @Test
+    fun theFloatingKeysReadBackWithTheirIcons() {
+        assertEquals(iconPad, SettingsJson.pad(SettingsJson.pad(iconPad)))
+        val file = settings(easy = iconEasy, svgs = mapOf("a.svg" to svg), pad = iconPad)
+        val read = roundTrip(file)
+        assertEquals(iconPad, read.pad)
+        assertArrayEquals(svg, read.svgs.getValue("a.svg"))
+        assertEquals(0, read.changesFrom(file).count)
+        assertEquals(1, read.changesFrom(settings()).count)
+    }
+
+    @Test
+    fun aFileWithoutFloatingKeysLeavesThemAndTheirIcons() {
+        val now = settings(easy = iconEasy, svgs = mapOf("a.svg" to svg), pad = iconPad)
+        val old = roundTrip(settings(pad = null)).over(now, "ko")
+        assertEquals(iconPad, old.pad)
+        assertEquals(setOf("a.svg"), old.svgs.keys)
+        assertEquals(0, old.changesFrom(now).count)
+    }
+
+    @Test
+    fun aPlaceReadsBack() {
+        val place = PadPlace(PadAxis.Start, PadAxis.Free(0.25f))
+        assertEquals(place, SettingsJson.place(SettingsJson.place(place)))
     }
 
     @Test

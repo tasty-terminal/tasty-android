@@ -10,8 +10,9 @@ import org.json.JSONObject
  * are `on`, the `buttons` and the `icons` the buttons use: a button or item is an object with
  * `run` (an action id) or `menu` (its `items` and `number`), and may have `name`, `note` and
  * `icon`. Words are a string the user typed, `{"given": id}` or `{"action": id}`; an icon is `{"tasty": name}` or
- * `{"user": file}`. A name the app does not know is left out where it is read, so a file from a
- * newer app still reads.
+ * `{"user": file}`. The floating keys are `on`, `rows`, `cols` and `keys`, one per cell in reading
+ * order: null, or an object with `key` (a key token) and maybe `icon`. A name the app does not
+ * know is left out where it is read, so a file from a newer app still reads.
  */
 object SettingsJson {
     fun keys(keys: Keybindings): JSONObject =
@@ -42,20 +43,77 @@ object SettingsJson {
             )
         }
 
-    /** Easy controls read from [json]. An entry that cannot be read is left out; icons no button uses are dropped. */
+    /**
+     * Easy controls read from [json], with every icon it lists: the floating keys may use one that
+     * no button does. An entry that cannot be read is left out.
+     */
     fun easy(json: JSONObject): EasyControls {
         val icons = json.optJSONObject("icons") ?: JSONObject()
-        val read =
-            EasyControls(
-                on = json.optBoolean("on", true),
-                buttons = entries(json.optJSONArray("buttons")).take(EasyControls.MAX_BUTTONS),
-                icons =
-                    icons.keys().asSequence().associateWith { file ->
-                        UserIcon(file, icons.optJSONObject(file)?.optBoolean("colored", false) ?: false)
-                    },
-            )
-        return read.swept()
+        return EasyControls(
+            on = json.optBoolean("on", true),
+            buttons = entries(json.optJSONArray("buttons")).take(EasyControls.MAX_BUTTONS),
+            icons =
+                icons.keys().asSequence().associateWith { file ->
+                    UserIcon(file, icons.optJSONObject(file)?.optBoolean("colored", false) ?: false)
+                },
+        )
     }
+
+    fun pad(pad: FloatingKeys): JSONObject =
+        JSONObject().apply {
+            put("on", pad.on)
+            put("rows", pad.rows)
+            put("cols", pad.cols)
+            val cells =
+                pad.keys.map { key ->
+                    if (key == null) {
+                        JSONObject.NULL
+                    } else {
+                        JSONObject().put("key", key.chord.token).apply { icon(key.icon)?.let { put("icon", it) } }
+                    }
+                }
+            put("keys", JSONArray(cells))
+        }
+
+    /** The floating keys read from [json]. A cell whose key cannot be read is empty. */
+    fun pad(json: JSONObject): FloatingKeys {
+        val first = FloatingKeys.FIRST
+        val rows = json.optInt("rows", first.rows).coerceIn(1, FloatingKeys.MAX_ROWS)
+        val cols = json.optInt("cols", first.cols).coerceIn(1, FloatingKeys.MAX_COLS)
+        val keys = json.optJSONArray("keys") ?: JSONArray()
+        return FloatingKeys(
+            on = json.optBoolean("on", first.on),
+            rows = rows,
+            cols = cols,
+            keys = List(rows * cols) { index -> keys.optJSONObject(index)?.let(::padKey) },
+        )
+    }
+
+    private fun padKey(json: JSONObject): PadKey? =
+        KeyChord.parse(json.optString("key"))?.takeIf { it.keyCode != null }?.let { PadKey(it, icon(json)) }
+
+    fun place(place: PadPlace): JSONObject = JSONObject().put("x", axis(place.x)).put("y", axis(place.y))
+
+    fun place(json: JSONObject): PadPlace =
+        PadPlace(
+            axis(json.opt("x")) ?: PadPlace.FIRST.x,
+            axis(json.opt("y")) ?: PadPlace.FIRST.y,
+        )
+
+    private fun axis(axis: PadAxis): Any =
+        when (axis) {
+            PadAxis.Start -> "start"
+            PadAxis.End -> "end"
+            is PadAxis.Free -> axis.share.toDouble()
+        }
+
+    private fun axis(json: Any?): PadAxis? =
+        when (json) {
+            "start" -> PadAxis.Start
+            "end" -> PadAxis.End
+            is Number -> PadAxis.Free(json.toFloat())
+            else -> null
+        }
 
     private fun entries(list: List<QuickEntry>): JSONArray = JSONArray(list.map(::entry))
 
@@ -73,17 +131,21 @@ object SettingsJson {
                 }
             }
             words(entry.name)?.let { put("name", it) }
-            when (val icon = entry.icon) {
-                is IconRef.Tasty -> {
-                    put("icon", JSONObject().put("tasty", icon.name))
-                }
+            icon(entry.icon)?.let { put("icon", it) }
+        }
 
-                is IconRef.User -> {
-                    put("icon", JSONObject().put("user", icon.file))
-                }
+    private fun icon(icon: IconRef?): JSONObject? =
+        when (icon) {
+            is IconRef.Tasty -> JSONObject().put("tasty", icon.name)
+            is IconRef.User -> JSONObject().put("user", icon.file)
+            null -> null
+        }
 
-                null -> {}
-            }
+    /** The icon of the button, item or key [json], or null when it has none. */
+    private fun icon(json: JSONObject): IconRef? =
+        json.optJSONObject("icon")?.let { icon ->
+            icon.optString("tasty").takeIf { it.isNotEmpty() }?.let(IconRef::Tasty)
+                ?: icon.optString("user").takeIf { it.isNotEmpty() }?.let(IconRef::User)
         }
 
     private fun entries(
@@ -101,11 +163,7 @@ object SettingsJson {
         level: Int,
     ): QuickEntry? {
         val name = words(json.opt("name"))
-        val icon =
-            json.optJSONObject("icon")?.let { icon ->
-                icon.optString("tasty").takeIf { it.isNotEmpty() }?.let(IconRef::Tasty)
-                    ?: icon.optString("user").takeIf { it.isNotEmpty() }?.let(IconRef::User)
-            }
+        val icon = icon(json)
         val run = json.optString("run")
         if (run.isNotEmpty()) return AppAction.of(run)?.let { QuickEntry.Run(it, name, icon) }
         val menu = json.optJSONArray("menu") ?: return null

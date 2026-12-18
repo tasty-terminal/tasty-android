@@ -13,7 +13,7 @@
   <string name="settings_accessibility">ユーザー補助</string>
   <string name="settings_transfer">インポートとエクスポート</string>
   <string name="transfer_export">設定をエクスポート</string>
-  <string name="transfer_export_detail">言語、キーバインド、かんたん操作</string>
+  <string name="transfer_export_detail">言語、キーバインド、かんたん操作、フローティングキー</string>
   <string name="transfer_import">設定をインポート</string>
   <string name="transfer_import_detail">適用前に変更内容を表示</string>
   <string name="transfer_exported">%1$s を保存しました</string>

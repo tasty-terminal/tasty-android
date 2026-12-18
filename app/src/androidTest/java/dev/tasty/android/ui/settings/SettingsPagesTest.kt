@@ -12,6 +12,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.EasyControls
+import dev.tasty.android.settings.FloatingKeys
+import dev.tasty.android.settings.IconRef
+import dev.tasty.android.settings.KeyChord
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.theme.TastyTheme
@@ -19,6 +22,7 @@ import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -65,13 +69,13 @@ class SettingsPagesTest {
 
     @Before
     fun firstSetup() {
-        settings.replaceEasy(EasyControls.FIRST, emptyMap())
+        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
         settings.keyDraft.value = null
     }
 
     @After
     fun putBack() {
-        settings.replaceEasy(EasyControls.FIRST, emptyMap())
+        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
         settings.keyDraft.value = null
     }
 
@@ -109,6 +113,65 @@ class SettingsPagesTest {
         assertEquals(false, settings.easy.value.on)
         tap(R.string.a11y_easy)
         assertEquals(true, settings.easy.value.on)
+    }
+
+    private fun cell(
+        row: Int,
+        col: Int,
+        holds: String,
+    ) = rule.onNodeWithContentDescription("${context.getString(R.string.pad_cell_title, row, col)}, $holds")
+
+    @Test
+    fun aFloatingKeyIsPickedByTouchMovedAndCleared() {
+        open()
+        tap(R.string.settings_accessibility)
+        tap(R.string.pad_layout)
+        shot("pad-page")
+        tap(R.string.pad_columns)
+        rule.onNodeWithText("4").performClick()
+        rule.waitForIdle()
+        cell(1, 4, text(R.string.pad_cell_empty)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Ctrl").performClick()
+        rule.waitForIdle()
+        // Ctrl alone is no key.
+        assertNull(settings.pad.value.at(0, 3))
+        rule.onNodeWithContentDescription("Esc").performClick()
+        rule.waitForIdle()
+        assertEquals(
+            KeyChord(ctrl = true, key = "escape"),
+            settings.pad.value
+                .at(0, 3)
+                ?.chord,
+        )
+        shot("pad-key")
+        back()
+        cell(1, 4, "Ctrl+Esc").performClick()
+        rule.waitForIdle()
+        shot("pad-cell")
+        tap(R.string.pad_move)
+        tap(R.string.qa_move_down)
+        assertNull(settings.pad.value.at(0, 3))
+        rule.onNodeWithText(context.getString(R.string.pad_cell_title, 2, 4)).assertExists()
+        tap(R.string.qa_icon)
+        shot("pad-icon")
+        rule.onNodeWithContentDescription(text(R.string.qa_icon_star)).performClick()
+        rule.waitForIdle()
+        assertEquals(
+            IconRef.Tasty("star"),
+            settings.pad.value
+                .at(1, 3)
+                ?.icon,
+        )
+        back()
+        back()
+        shot("pad-page-edited")
+        tap(R.string.pad_columns)
+        rule.onNodeWithText("3").performClick()
+        rule.waitForIdle()
+        shot("pad-shrink")
+        tap(R.string.pad_shrink_ok)
+        assertEquals(FloatingKeys.FIRST, settings.pad.value)
     }
 
     @Test

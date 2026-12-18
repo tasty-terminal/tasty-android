@@ -79,6 +79,35 @@ sealed interface SettingsPage {
         override val key = "icon:${path.joinToString(".")}"
     }
 
+    /** The floating keys' size and keys. */
+    data object Pad : SettingsPage {
+        override val key = "pad"
+    }
+
+    /** The page of the floating key at [row] and [col], from 0. */
+    data class PadCell(
+        val row: Int,
+        val col: Int,
+    ) : SettingsPage {
+        override val key = "pad-cell:$row.$col"
+    }
+
+    /** The page that picks the key of the cell at [row] and [col]. */
+    data class PadKeyPick(
+        val row: Int,
+        val col: Int,
+    ) : SettingsPage {
+        override val key = "pad-key:$row.$col"
+    }
+
+    /** The Icon page of the floating key at [row] and [col]. */
+    data class PadIcon(
+        val row: Int,
+        val col: Int,
+    ) : SettingsPage {
+        override val key = "pad-icon:$row.$col"
+    }
+
     data object Transfer : SettingsPage {
         override val key = "transfer"
     }
@@ -106,10 +135,19 @@ sealed interface SettingsPage {
                 "entry" -> path()?.let(::Entry)
                 "menu" -> path()?.let(::Menu)
                 "icon" -> path()?.let(::Icon)
+                "pad" -> Pad
+                "pad-cell" -> cell(path(), ::PadCell)
+                "pad-key" -> cell(path(), ::PadKeyPick)
+                "pad-icon" -> cell(path(), ::PadIcon)
                 "transfer" -> Transfer
                 else -> null
             }
         }
+
+        private fun cell(
+            path: List<Int>?,
+            page: (Int, Int) -> SettingsPage,
+        ): SettingsPage? = path?.takeIf { it.size == 2 }?.let { (row, col) -> page(row, col) }
     }
 }
 
@@ -131,6 +169,9 @@ class SettingsNav(
     val page: SettingsPage get() = stack.last()
 
     fun open(page: SettingsPage) = setStack(stack + page)
+
+    /** Shows [page] in place of the one open. */
+    fun replace(page: SettingsPage) = setStack(stack.dropLast(1) + page)
 
     /** One page up; from the first page, closes Settings. */
     fun up() = if (stack.size > 1) setStack(stack.dropLast(1)) else close()

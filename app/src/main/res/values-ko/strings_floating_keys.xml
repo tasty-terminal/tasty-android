@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pad_name">키 리모컨</string>
+  <string name="pad_detail">워크스페이스 위에 키 버튼 표시</string>
+  <string name="pad_layout">크기 및 키</string>
+  <plurals name="count_keys">
+    <item quantity="other">키 %1$d개</item>
+  </plurals>
+  <string name="pad_toggle">키 리모컨 표시 전환</string>
+  <string name="pad_rows">행 수</string>
+  <string name="pad_columns">열 수</string>
+  <string name="pad_keys_heading">키</string>
+  <string name="pad_cell_hint">칸을 탭하면 바꿀 수 있습니다.</string>
+  <string name="pad_cell_empty">빈 칸</string>
+  <string name="pad_reset">초기 설정으로 되돌리기</string>
+  <string name="pad_reset_same">이미 초기 설정과 같음</string>
+  <string name="pad_reset_title">크기와 키를 초기화할까요?</string>
+  <string name="pad_reset_body">키와 아이콘이 초기 설정으로 돌아가고, 크기는 2행 3열이 됩니다.</string>
+  <string name="pad_reset_ok">초기화</string>
+  <string name="pad_shrink_title">크기를 줄일까요?</string>
+  <plurals name="pad_shrink_body">
+    <item quantity="other">크기를 줄이면 범위를 벗어나는 키 %1$d개가 삭제됩니다.</item>
+  </plurals>
+  <string name="pad_shrink_ok">줄이기</string>
+  <string name="pad_cell_title">%1$d행 %2$d열</string>
+  <string name="pad_key">키</string>
+  <string name="pad_key_none">키 없음</string>
+  <string name="pad_move">이동</string>
+  <string name="pad_move_sub">옆 칸과 자리 바꾸기</string>
+  <string name="pad_move_left">왼쪽으로 이동</string>
+  <string name="pad_move_right">오른쪽으로 이동</string>
+  <string name="pad_clear">칸 비우기</string>
+  <string name="pad_group_special">특수 키</string>
+  <string name="pad_group_letters">영문자</string>
+  <string name="pad_group_digits">숫자</string>
+  <string name="pad_group_symbols">기호</string>
+  <string name="pad_group_function">기능 키</string>
+  <string name="pad_modifiers">보조 키</string>
+  <string name="pad_icon_own">키 아이콘</string>
+</resources>

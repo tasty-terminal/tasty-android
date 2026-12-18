@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pad_name">悬浮按键</string>
+  <string name="pad_detail">在工作区内悬浮显示按键</string>
+  <string name="pad_layout">大小和按键</string>
+  <plurals name="count_keys">
+    <item quantity="other">%1$d 个按键</item>
+  </plurals>
+  <string name="pad_toggle">切换悬浮按键显示</string>
+  <string name="pad_rows">行数</string>
+  <string name="pad_columns">列数</string>
+  <string name="pad_keys_heading">按键</string>
+  <string name="pad_cell_hint">点按格子即可更改。</string>
+  <string name="pad_cell_empty">空格子</string>
+  <string name="pad_reset">恢复初始设置</string>
+  <string name="pad_reset_same">已是初始设置</string>
+  <string name="pad_reset_title">要重置大小和按键吗？</string>
+  <string name="pad_reset_body">按键和图标将恢复为初始设置，布局为 2 行 3 列。</string>
+  <string name="pad_reset_ok">重置</string>
+  <string name="pad_shrink_title">要缩小尺寸吗？</string>
+  <plurals name="pad_shrink_body">
+    <item quantity="other">缩小后，超出范围的 %1$d 个按键将被移除。</item>
+  </plurals>
+  <string name="pad_shrink_ok">缩小</string>
+  <string name="pad_cell_title">第 %1$d 行，第 %2$d 列</string>
+  <string name="pad_key">按键</string>
+  <string name="pad_key_none">未设置按键</string>
+  <string name="pad_move">移动</string>
+  <string name="pad_move_sub">与相邻格子交换位置</string>
+  <string name="pad_move_left">左移</string>
+  <string name="pad_move_right">右移</string>
+  <string name="pad_clear">清空格子</string>
+  <string name="pad_group_special">特殊键</string>
+  <string name="pad_group_letters">字母</string>
+  <string name="pad_group_digits">数字</string>
+  <string name="pad_group_symbols">符号</string>
+  <string name="pad_group_function">功能键</string>
+  <string name="pad_modifiers">修饰键</string>
+  <string name="pad_icon_own">按键图标</string>
+</resources>

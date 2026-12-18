@@ -3,7 +3,10 @@ package dev.tasty.android.settings
 import androidx.annotation.StringRes
 import io.github.tasty_terminal.tasty.R
 
-/** The groups the app's actions are listed in, in the desktop's order. [Menu] holds what only a menu runs. */
+/**
+ * The groups the app's actions are listed in, in the desktop's order. [FloatingKeys] and [Menu] hold what
+ * only a button or a menu runs.
+ */
 enum class ActionGroup(
     @param:StringRes val label: Int,
 ) {
@@ -11,13 +14,14 @@ enum class ActionGroup(
     Pane(R.string.keybind_group_pane),
     Tab(R.string.keybind_group_tab),
     Surface(R.string.keybind_group_surface),
+    FloatingKeys(R.string.pad_name),
     Menu(R.string.qa_menu_group),
 }
 
 /**
  * An action of the app that a key or an Easy controls button runs. [id] is the name the settings
- * file keeps it under; [label] is the app's own words for it. A [bindable] action has keys; Close
- * menu runs only from a menu and has none.
+ * file keeps it under; [label] is the app's own words for it. A [bindable] action has keys;
+ * showing the floating keys and Close menu run only from a button or a menu and have none.
  */
 enum class AppAction(
     val id: String,
@@ -36,6 +40,7 @@ enum class AppAction(
     SplitSurfaceRight("surface.split_right", ActionGroup.Surface, R.string.surface_split_right),
     SplitSurfaceDown("surface.split_down", ActionGroup.Surface, R.string.surface_split_down),
     CloseSurface("surface.close", ActionGroup.Surface, R.string.surface_close),
+    ToggleFloatingKeys("floating_keys.toggle", ActionGroup.FloatingKeys, R.string.pad_toggle, bindable = false),
     CloseMenu("menu.close", ActionGroup.Menu, R.string.qa_action_close_menu, bindable = false),
     ;
 

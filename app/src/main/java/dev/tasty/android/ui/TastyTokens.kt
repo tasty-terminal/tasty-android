@@ -164,6 +164,25 @@ object TastyTokens {
     val kbdPlusFg = textMutedRaised
     val kbdRadius = radiusSm
 
+    // Floating keys.
+
+    /** `android-pad-bg`: bg-panel at 60%, over whatever is under the pad. */
+    val androidPadBg = Color(0x991E1E2E)
+
+    /** `android-pad-key-bg`: bg-panel at 60%, over the pad. */
+    val androidPadKeyBg = Color(0x991E1E2E)
+    val androidPadKeySize = 48.dp
+    val androidPadGap = 4.dp
+    val androidPadGlyphSize = 20.dp
+    val androidPadMarkSize = 12.dp
+    val androidPadSnap = 8.dp
+
+    /** `border-control-raised`: primitive color-neutral-700. */
+    val borderControlRaised = Color(0xFF7F849C)
+
+    /** `font-size-max` as a length, for a key's legend: it does not grow with the font size. */
+    val androidPadLegendSize = 14.dp
+
     // Switch.
     val switchTrackWidth = 28.dp
     val switchTrackHeight = 16.dp

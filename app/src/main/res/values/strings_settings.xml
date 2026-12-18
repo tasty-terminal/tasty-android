@@ -26,7 +26,7 @@
   <!-- Row: opens the system file picker to save a file -->
   <string name="transfer_export">Export settings</string>
   <!-- Detail line of Export settings and Import settings: what the file holds -->
-  <string name="transfer_export_detail">Language, keybindings and Easy controls</string>
+  <string name="transfer_export_detail">Language, keybindings, Easy controls, floating keys</string>
   <!-- Row: opens the system file picker to pick a file -->
   <string name="transfer_import">Import settings</string>
   <!-- Detail line of Import settings -->

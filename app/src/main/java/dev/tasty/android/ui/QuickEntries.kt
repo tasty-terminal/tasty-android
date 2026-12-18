@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.IconRef
 import dev.tasty.android.settings.QuickEntry
@@ -88,7 +89,7 @@ fun defaultLabel(entry: QuickEntry): String =
 fun QuickEntry.Menu.noteText(): String? = note.or("").takeIf { it.isNotBlank() }
 
 /**
- * A button's [icon], [T.iconSizeMd] square. An app icon and an SVG in the theme's color are drawn
+ * A button's [icon], [size] square. An app icon and an SVG in the theme's color are drawn
  * in [ink]; an SVG in its file's colors keeps them, dimmed by [T.STATE_DIM_OPACITY] when the
  * button is not [enabled]. An icon that cannot be drawn shows its kind's default icon ([fallback]).
  */
@@ -100,8 +101,9 @@ fun QuickIcon(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     user: UserIcon? = null,
+    size: Dp = T.iconSizeMd,
 ) {
-    val sized = modifier.size(T.iconSizeMd)
+    val sized = modifier.size(size)
     if (icon is IconRef.User) {
         val vector = userIconVector(icon.file)
         if (vector != null) {
@@ -121,6 +123,14 @@ fun QuickIcon(
     val vector = QUICK_ICONS.firstOrNull { it.first == name }?.second ?: TastyIcons.list
     Icon(vector, contentDescription = null, tint = ink, modifier = sized)
 }
+
+/** Whether [icon] has a drawing: the app knows its name, or the user's file can be read and drawn. */
+@Composable
+fun canDraw(icon: IconRef): Boolean =
+    when (icon) {
+        is IconRef.Tasty -> QUICK_ICONS.any { it.first == icon.name }
+        is IconRef.User -> userIconVector(icon.file) != null
+    }
 
 /** The drawing of the user's icon [file], read once a process; null when it cannot be drawn. */
 @Composable

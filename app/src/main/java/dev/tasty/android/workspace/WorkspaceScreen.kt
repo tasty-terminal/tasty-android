@@ -85,6 +85,9 @@ import kotlin.math.roundToInt
  * opens in a popup over both ([GitPopup]). Explorer and the viewers are surfaces, opened in a tab
  * of their own.
  *
+ * The floating keys ([FloatingKeysPad]), when they are on, float over the workspace and under what
+ * opens over it.
+ *
  * Going back cancels what is open over the workspace. With nothing open it opens the logo's menu,
  * and going back again from that menu leaves the app ([exitApp]), as the menu's Quit does. The menu
  * opened from the logo only closes.
@@ -101,6 +104,8 @@ fun WorkspaceScreen(
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val settings = AppSettings.of(LocalContext.current)
     val easy by settings.easy.collectAsStateWithLifecycle()
+    val pad by settings.pad.collectAsStateWithLifecycle()
+    val padPlace by settings.place.collectAsStateWithLifecycle()
     val statuses by model.statuses.collectAsStateWithLifecycle()
     var popup by remember { mutableStateOf<Popup?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
@@ -139,6 +144,7 @@ fun WorkspaceScreen(
             surfaceStates = rememberSaveableStateHolder(),
             easy = easy,
             openQuick = (popup as? Popup.Quick)?.start,
+            togglePad = { settings.updatePad { it.copy(on = !it.on) } },
         ) { popup = it }
     // While nothing covers the workspace, the keys that are set run their actions.
     val appKeys = LocalAppKeys.current
@@ -164,6 +170,16 @@ fun WorkspaceScreen(
         ) {
             key(snapshot.layout.workspaceId) {
                 PaneTree(snapshot.layout.root.toLong(), context)
+            }
+            // Over the workspace, and under what opens over it: a popup's scrim and a page cover the keys.
+            if (pad.on) {
+                FloatingKeysPad(
+                    pad = pad,
+                    icons = easy.icons,
+                    savedPlace = padPlace,
+                    onPlace = settings::savePlace,
+                    onType = { chord -> activity?.let { typeKey(it, appKeys, chord) } },
+                )
             }
             when (val open = popup) {
                 is Popup.Menu -> {
@@ -312,6 +328,8 @@ internal class WorkspaceContext(
     val easy: EasyControls,
     /** The button whose menu is open, which keeps its pressed ground; null when none is. */
     val openQuick: QuickStart?,
+    /** Shows or hides the floating keys. */
+    val togglePad: () -> Unit,
     val openPopup: (Popup) -> Unit,
 ) {
     /** Whether the surface in focus is a terminal. With another kind in focus no terminal takes keys. */

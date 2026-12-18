@@ -44,6 +44,24 @@ class KeyEncoderTest {
     }
 
     @Test
+    fun aModifierHeldWithANamedKeyIsSentAsXtermsParameter() {
+        val ctrl = KeyModifiers(ctrl = true)
+        val shift = KeyModifiers(shift = true)
+        assertEquals("\u001b[1;5D", encode(KeyEvent.KEYCODE_DPAD_LEFT, modifiers = ctrl))
+        assertEquals("\u001b[1;5D", encode(KeyEvent.KEYCODE_DPAD_LEFT, modifiers = ctrl, applicationCursor = true))
+        assertEquals("\u001b[1;3H", encode(KeyEvent.KEYCODE_MOVE_HOME, modifiers = KeyModifiers(alt = true)))
+        assertEquals("\u001b[5;5~", encode(KeyEvent.KEYCODE_PAGE_UP, modifiers = ctrl))
+        assertEquals("\u001b[1;2P", encode(KeyEvent.KEYCODE_F1, modifiers = shift))
+        assertEquals("\u001b[15;2~", encode(KeyEvent.KEYCODE_F5, modifiers = shift))
+        assertEquals("\u001b[Z", encode(KeyEvent.KEYCODE_TAB, modifiers = shift))
+    }
+
+    @Test
+    fun ctrlSlashSendsUnitSeparator() {
+        assertEquals("\u001f", encode(KeyEvent.KEYCODE_SLASH, '/', KeyModifiers(ctrl = true)))
+    }
+
+    @Test
     fun keysWithoutInputReturnNull() {
         assertNull(KeyEncoder.encode(KeyEvent.KEYCODE_SHIFT_LEFT, 0, KeyModifiers(), false))
     }

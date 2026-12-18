@@ -14,8 +14,9 @@ import java.util.UUID
 
 /**
  * The settings of the app process that the user changes on the Settings pages, other than the
- * language ([LanguageSetting]): the keys ([keys]) and Easy controls ([easy]). Each is kept in the
- * app's preferences as JSON ([SettingsJson]) and read once, when the process makes this object.
+ * language ([LanguageSetting]): the keys ([keys]), Easy controls ([easy]) and the floating keys
+ * ([pad], and their [place] on this screen). Each is kept in the app's preferences as JSON
+ * ([SettingsJson]) and read once, when the process makes this object.
  * The SVGs the user added are files in the app's own storage, one per icon.
  */
 class AppSettings private constructor(
@@ -25,6 +26,9 @@ class AppSettings private constructor(
 ) {
     private val savedKeys = MutableStateFlow(read(KEYS) { SettingsJson.keys(it) } ?: Keybindings.DEFAULT)
     private val easyControls = MutableStateFlow(read(EASY) { SettingsJson.easy(it) } ?: EasyControls.FIRST)
+
+    private val floatingKeys = MutableStateFlow(read(PAD) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST)
+    private val padPlace = MutableStateFlow(read(PLACE) { SettingsJson.place(it) } ?: PadPlace.FIRST)
 
     /** The keys in effect. */
     val keys: StateFlow<Keybindings> = savedKeys.asStateFlow()
@@ -38,6 +42,12 @@ class AppSettings private constructor(
     /** Easy controls as they are now. */
     val easy: StateFlow<EasyControls> = easyControls.asStateFlow()
 
+    /** The floating keys as they are now. */
+    val pad: StateFlow<FloatingKeys> = floatingKeys.asStateFlow()
+
+    /** Where the floating keys are. */
+    val place: StateFlow<PadPlace> = padPlace.asStateFlow()
+
     /** Makes [keys] the keys in effect and keeps them. */
     fun saveKeys(keys: Keybindings) {
         prefs.edit { putString(KEYS, SettingsJson.keys(keys).toString()) }
@@ -50,9 +60,24 @@ class AppSettings private constructor(
         prefs.edit { putString(EASY, SettingsJson.easy(easyControls.value).toString()) }
     }
 
-    /** Forgets the SVGs no button uses and deletes their files, with any other file in the folder. */
+    /** Changes the floating keys by [change] and keeps the result. */
+    fun updatePad(change: (FloatingKeys) -> FloatingKeys) {
+        floatingKeys.update(change)
+        prefs.edit { putString(PAD, SettingsJson.pad(floatingKeys.value).toString()) }
+    }
+
+    /** Keeps [place] as where the floating keys are. */
+    fun savePlace(place: PadPlace) {
+        padPlace.value = place
+        prefs.edit { putString(PLACE, SettingsJson.place(place).toString()) }
+    }
+
+    /**
+     * Forgets the SVGs no button and no floating key uses and deletes their files, with any other file in the
+     * folder.
+     */
     fun sweepIcons() {
-        updateEasy { it.swept() }
+        updateEasy { it.swept(floatingKeys.value.usedIcons()) }
         val kept = easyControls.value.icons.keys
         iconFolder.listFiles()?.filter { it.name !in kept }?.forEach { it.delete() }
     }
@@ -74,20 +99,23 @@ class AppSettings private constructor(
     fun iconBytes(file: String): ByteArray? = runCatching { File(iconFolder, file).readBytes() }.getOrNull()
 
     /**
-     * Puts [easy] in place of Easy controls, with the SVGs of [svgs] by file as its icons: the
-     * buttons are replaced as a whole. Files of the SVGs are written new, and the ones no button
-     * uses any more are deleted.
+     * Puts [easy] and [pad] in place of Easy controls and the floating keys, with the SVGs of
+     * [svgs] by file as their icons: both are replaced as a whole. Files of the SVGs are written
+     * new, and the ones nothing uses any more are deleted. The pad's place stays.
      */
-    fun replaceEasy(
+    fun replaceControls(
         easy: EasyControls,
+        pad: FloatingKeys,
         svgs: Map<String, ByteArray>,
     ) {
         iconFolder.mkdirs()
-        // New names, so a file of the old buttons is never written over while they are in place.
+        // New names, so a file of the old buttons and keys is never written over while they are in place.
         val names = svgs.keys.associateWith { "${UUID.randomUUID()}.svg" }
         for ((old, bytes) in svgs) File(iconFolder, names.getValue(old)).writeBytes(bytes)
         val renamed = renameIcons(easy, names)
+        val renamedPad = renameIcons(pad, names)
         updateEasy { renamed }
+        updatePad { renamedPad }
         sweepIcons()
     }
 
@@ -107,6 +135,8 @@ class AppSettings private constructor(
         private const val PREFERENCES = "app_settings"
         private const val KEYS = "keybindings"
         private const val EASY = "easy_controls"
+        private const val PAD = "floating_keys"
+        private const val PLACE = "floating_keys_place"
         private const val ICONS = "quick-icons"
 
         @Volatile private var app: AppSettings? = null
@@ -123,13 +153,24 @@ class AppSettings private constructor(
                     }.also { app = it }
             }
 
+        private fun renamed(
+            icon: IconRef?,
+            names: Map<String, String>,
+        ): IconRef? = (icon as? IconRef.User)?.let { names[it.file]?.let(IconRef::User) } ?: icon
+
+        /** [pad] with each user icon file renamed by [names]. */
+        internal fun renameIcons(
+            pad: FloatingKeys,
+            names: Map<String, String>,
+        ): FloatingKeys = pad.copy(keys = pad.keys.map { it?.copy(icon = renamed(it.icon, names)) })
+
         /** [easy] with each user icon file renamed by [names]; an icon not in [names] is dropped. */
         internal fun renameIcons(
             easy: EasyControls,
             names: Map<String, String>,
         ): EasyControls {
             fun rename(entry: QuickEntry): QuickEntry {
-                val icon = (entry.icon as? IconRef.User)?.let { names[it.file]?.let(IconRef::User) } ?: entry.icon
+                val icon = renamed(entry.icon, names)
                 return when (entry) {
                     is QuickEntry.Run -> entry.copy(icon = icon)
                     is QuickEntry.Menu -> entry.copy(icon = icon)

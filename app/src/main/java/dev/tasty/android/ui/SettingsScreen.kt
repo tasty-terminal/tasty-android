@@ -28,6 +28,7 @@ import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowSwitch
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.settings.ButtonsPages
+import dev.tasty.android.ui.settings.FloatingKeysPages
 import dev.tasty.android.ui.settings.HeldImport
 import dev.tasty.android.ui.settings.ImportPreview
 import dev.tasty.android.ui.settings.KeysPages
@@ -80,6 +81,14 @@ fun SettingsScreen(
             is SettingsPage.Icon,
             -> {
                 ButtonsPages(page, nav)
+            }
+
+            SettingsPage.Pad,
+            is SettingsPage.PadCell,
+            is SettingsPage.PadKeyPick,
+            is SettingsPage.PadIcon,
+            -> {
+                FloatingKeysPages(page, nav)
             }
 
             SettingsPage.Transfer -> {
@@ -195,11 +204,15 @@ private fun GeneralPage(nav: SettingsNav) {
     }
 }
 
-/** Accessibility: the Easy controls switch, and the way to its buttons, which can be set while it is off. */
+/**
+ * Accessibility: the switch of Easy controls and the way to its buttons, then the same two rows for
+ * the floating keys. Both can be set while they are off.
+ */
 @Composable
 private fun AccessibilityPage(nav: SettingsNav) {
     val settings = AppSettings.of(LocalContext.current)
     val easy by settings.easy.collectAsStateWithLifecycle()
+    val pad by settings.pad.collectAsStateWithLifecycle()
     PageFrame(stringResource(R.string.settings_accessibility), onBack = nav::up) {
         RowList {
             item {
@@ -220,6 +233,23 @@ private fun AccessibilityPage(nav: SettingsNav) {
                     },
                     chevron = true,
                     onClick = { nav.open(SettingsPage.Buttons) },
+                )
+            }
+            item {
+                ListRow(
+                    name = stringResource(R.string.pad_name),
+                    detail = stringResource(R.string.pad_detail),
+                    end = { RowSwitch(pad.on) },
+                    rule = true,
+                    onClick = { settings.updatePad { it.copy(on = !it.on) } },
+                )
+            }
+            item {
+                ListRow(
+                    name = stringResource(R.string.pad_layout),
+                    end = { RowValue(pluralStringResource(R.plurals.count_keys, pad.count, pad.count)) },
+                    chevron = true,
+                    onClick = { nav.open(SettingsPage.Pad) },
                 )
             }
         }

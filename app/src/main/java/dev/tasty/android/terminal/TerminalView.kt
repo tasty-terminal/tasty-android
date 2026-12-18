@@ -456,6 +456,11 @@ class TerminalView(
         if (covered) return false
         val session = model.session ?: return false
         val modifiers = KeyModifiers(ctrl = event.isCtrlPressed, alt = event.isAltPressed, shift = event.isShiftPressed)
+        if (scrollsHistory(event.keyCode, modifiers) && !session.alternateScreen()) {
+            session.scrollBy(if (event.keyCode == KeyEvent.KEYCODE_PAGE_UP) rows else -rows)
+            invalidate()
+            return true
+        }
         val unicode =
             event.getUnicodeChar(
                 event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK).inv(),
@@ -465,6 +470,17 @@ class TerminalView(
         session.write(bytes)
         return true
     }
+
+    /**
+     * As on the desktop, PageUp and PageDown, alone or with Shift, scroll the history unless a full-screen
+     * program runs.
+     */
+    private fun scrollsHistory(
+        keyCode: Int,
+        modifiers: KeyModifiers,
+    ): Boolean =
+        (keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN) &&
+            !modifiers.ctrl && !modifiers.alt
 
     private fun sendText(text: CharSequence) {
         if (!covered && text.isNotEmpty()) model.session?.write(KeyEncoder.text(text))

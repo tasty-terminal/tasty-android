@@ -1,6 +1,7 @@
 package dev.tasty.android.settings
 
 import android.view.KeyEvent
+import dev.tasty.android.ui.settings.PICKABLE_KEYS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -81,5 +82,20 @@ class RecordingTest {
     @Test
     fun escCancels() {
         assertEquals(Recording.Cancel, Recording.of(KeyEvent.KEYCODE_ESCAPE, 0, down = true))
+    }
+
+    @Test
+    fun everyKeyThatCanBePickedHasAnAndroidKeyOfItsName() {
+        for (key in PICKABLE_KEYS) {
+            val code = checkNotNull(KeyChord(key = key).keyCode) { key }
+            assertEquals(key, KeyChord.keyName(code))
+        }
+        assertEquals(PICKABLE_KEYS.size, PICKABLE_KEYS.toSet().size)
+    }
+
+    @Test
+    fun theMetaStateReadsBackAsTheSameCombination() {
+        val chord = KeyChord(ctrl = true, alt = true, meta = true, shift = true, key = "a")
+        assertEquals(chord, KeyChord.of(checkNotNull(chord.keyCode), chord.metaState))
     }
 }

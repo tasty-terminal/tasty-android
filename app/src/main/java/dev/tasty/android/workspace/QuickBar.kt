@@ -88,7 +88,8 @@ internal fun WorkspaceContext.canRun(action: AppAction): Boolean {
     val pane = snapshot.focusedPane()
     val tab = pane?.tabs?.firstOrNull { it.id == pane.activeTab }
     return when (action) {
-        AppAction.NewWorkspace, AppAction.CloseWorkspace, AppAction.CloseMenu -> true
+        AppAction.NewWorkspace, AppAction.CloseWorkspace -> true
+        AppAction.ToggleFloatingKeys, AppAction.CloseMenu -> true
         AppAction.SplitPaneRight, AppAction.SplitPaneDown, AppAction.ClosePane, AppAction.NewTab -> pane != null
         AppAction.CloseTab, AppAction.RenameTab -> tab != null
         AppAction.SplitSurfaceRight, AppAction.SplitSurfaceDown, AppAction.CloseSurface -> tab != null
@@ -145,6 +146,10 @@ internal fun WorkspaceContext.run(action: AppAction) {
 
         AppAction.CloseSurface -> {
             surface?.let(model::closeSurface)
+        }
+
+        AppAction.ToggleFloatingKeys -> {
+            togglePad()
         }
 
         AppAction.CloseMenu -> {}

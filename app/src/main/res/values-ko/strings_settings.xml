@@ -13,7 +13,7 @@
   <string name="settings_accessibility">접근성</string>
   <string name="settings_transfer">가져오기 및 내보내기</string>
   <string name="transfer_export">설정 내보내기</string>
-  <string name="transfer_export_detail">언어, 단축키, 손쉬운 조작</string>
+  <string name="transfer_export_detail">언어, 단축키, 손쉬운 조작, 키 리모컨</string>
   <string name="transfer_import">설정 가져오기</string>
   <string name="transfer_import_detail">적용 전에 변경 사항 표시</string>
   <string name="transfer_exported">%1$s 저장 완료</string>

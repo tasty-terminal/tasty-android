@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pad_name">フローティングキー</string>
+  <string name="pad_detail">ワークスペースにキーを重ねて表示</string>
+  <string name="pad_layout">サイズとキー</string>
+  <plurals name="count_keys">
+    <item quantity="other">キー%1$d個</item>
+  </plurals>
+  <string name="pad_toggle">フローティングキーの表示切り替え</string>
+  <string name="pad_rows">行数</string>
+  <string name="pad_columns">列数</string>
+  <string name="pad_keys_heading">キー</string>
+  <string name="pad_cell_hint">マスをタップして変更できます。</string>
+  <string name="pad_cell_empty">空のマス</string>
+  <string name="pad_reset">初期設定に戻す</string>
+  <string name="pad_reset_same">すでに初期設定です</string>
+  <string name="pad_reset_title">サイズとキーをリセットしますか？</string>
+  <string name="pad_reset_body">キーとアイコンが初期設定に戻り、2行3列になります。</string>
+  <string name="pad_reset_ok">リセット</string>
+  <string name="pad_shrink_title">サイズを小さくしますか？</string>
+  <plurals name="pad_shrink_body">
+    <item quantity="other">縮小後の範囲から外れるキー%1$d個が削除されます。</item>
+  </plurals>
+  <string name="pad_shrink_ok">縮小</string>
+  <string name="pad_cell_title">%1$d行目、%2$d列目</string>
+  <string name="pad_key">キー</string>
+  <string name="pad_key_none">キーなし</string>
+  <string name="pad_move">移動</string>
+  <string name="pad_move_sub">隣のマスと入れ替え</string>
+  <string name="pad_move_left">左に移動</string>
+  <string name="pad_move_right">右に移動</string>
+  <string name="pad_clear">マスを空にする</string>
+  <string name="pad_group_special">特殊キー</string>
+  <string name="pad_group_letters">英字</string>
+  <string name="pad_group_digits">数字</string>
+  <string name="pad_group_symbols">記号</string>
+  <string name="pad_group_function">ファンクションキー</string>
+  <string name="pad_modifiers">修飾キー</string>
+  <string name="pad_icon_own">キーのアイコン</string>
+</resources>

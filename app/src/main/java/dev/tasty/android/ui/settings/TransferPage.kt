@@ -139,7 +139,10 @@ internal fun TransferPage(
     }
 }
 
-/** The settings in effect as a file: the saved keys, not a draft, and the SVGs the buttons use. */
+/**
+ * The settings in effect as a file: the saved keys, not a draft, and the SVGs the buttons and the floating
+ * keys use.
+ */
 private fun currentSettings(context: Context): SettingsFile {
     val settings = AppSettings.of(context)
     val easy = settings.easy.value
@@ -152,6 +155,7 @@ private fun currentSettings(context: Context): SettingsFile {
         keys = settings.keys.value,
         easy = easy.copy(icons = easy.icons.filterKeys { it in svgs }),
         svgs = svgs,
+        pad = settings.pad.value,
     )
 }
 
@@ -209,6 +213,7 @@ internal fun ImportPreview(
     val language = LanguageSetting.of(context)
     val keys by settings.keys.collectAsStateWithLifecycle()
     val easy by settings.easy.collectAsStateWithLifecycle()
+    val pad by settings.pad.collectAsStateWithLifecycle()
     val nowLanguage = language.current()
     val now =
         SettingsFile(
@@ -219,15 +224,11 @@ internal fun ImportPreview(
                 easy.icons.keys
                     .mapNotNull { f -> settings.iconBytes(f)?.let { f to it } }
                     .toMap(),
+            pad = pad,
         )
     // A language the app does not have cannot be chosen, so it is no change.
     val fileLanguage = AppLanguage.fromStored(held.file.language)
-    val file =
-        if (fileLanguage is AppLanguage.NotFound) {
-            SettingsFile(now.language, held.file.keys, held.file.easy, held.file.svgs)
-        } else {
-            held.file
-        }
+    val file = held.file.over(now, if (fileLanguage is AppLanguage.NotFound) now.language else held.file.language)
     val changes = file.changesFrom(now)
     val imported = stringResource(R.string.transfer_imported)
     val apply = {
@@ -235,7 +236,7 @@ internal fun ImportPreview(
             settings.saveKeys(file.keys)
             settings.keyDraft.value = null
         }
-        if (changes.easyOn || changes.buttons) settings.replaceEasy(file.easy, file.svgs)
+        if (changes.controls) settings.replaceControls(file.easy, file.pad ?: pad, file.svgs)
         nav.up()
         nav.band(SettingsPage.Transfer, PageBand(FeedbackTone.Success, imported))
         // Last, as before Android 13 it makes the activity again.
@@ -306,11 +307,11 @@ private fun ImportRows(
                 }
             }
         }
-        if (changes.easyOn || changes.buttons) {
+        if (changes.controls) {
+            val onOff = { on: Boolean -> if (on) R.string.value_on else R.string.value_off }
             item { GroupHeading(stringResource(R.string.settings_accessibility), rule = rule) }
             if (changes.easyOn) {
                 item {
-                    val onOff = { on: Boolean -> if (on) R.string.value_on else R.string.value_off }
                     ListRow(
                         stringResource(R.string.a11y_easy),
                         detail = stringResource(R.string.compare_now, stringResource(onOff(now.easy.on))),
@@ -331,6 +332,32 @@ private fun ImportRows(
                             ),
                         end = { RowValue(pluralStringResource(R.plurals.count_buttons, next, next)) },
                     )
+                }
+            }
+            val was = now.pad
+            val next = file.pad
+            if (was != null && next != null) {
+                if (changes.padOn) {
+                    item {
+                        ListRow(
+                            stringResource(R.string.pad_name),
+                            detail = stringResource(R.string.compare_now, stringResource(onOff(was.on))),
+                            end = { RowValue(stringResource(onOff(next.on))) },
+                        )
+                    }
+                }
+                if (changes.padKeys) {
+                    item {
+                        ListRow(
+                            stringResource(R.string.pad_layout),
+                            detail =
+                                stringResource(
+                                    R.string.compare_now,
+                                    pluralStringResource(R.plurals.count_keys, was.count, was.count),
+                                ),
+                            end = { RowValue(pluralStringResource(R.plurals.count_keys, next.count, next.count)) },
+                        )
+                    }
                 }
             }
         }

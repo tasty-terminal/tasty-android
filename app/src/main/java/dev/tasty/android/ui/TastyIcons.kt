@@ -90,6 +90,38 @@ object TastyIcons {
     val keyboard = stroke("keyboard", roundRect(2f, 6f, 20f, 12f, 2f), "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8")
     val fit =
         stroke("fit", "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4")
+    val arrowUp = stroke("arrowUp", "M12 19V5", "m6 11 6-6 6 6")
+    val arrowDown = stroke("arrowDown", "M12 5v14", "m18 13-6 6-6-6")
+    val arrowLeft = stroke("arrowLeft", "M19 12H5", "m11 18-6-6 6-6")
+    val arrowRight = stroke("arrowRight", "M5 12h14", "m13 6 6 6-6 6")
+    val chevronsUp = stroke("chevronsUp", "m17 11-5-5-5 5", "m17 18-5-5-5 5")
+    val chevronsDown = stroke("chevronsDown", "m7 6 5 5 5-5", "m7 13 5 5 5-5")
+    val chevronFirst = stroke("chevronFirst", "m17 18-6-6 6-6", "M7 6v12")
+    val chevronLast = stroke("chevronLast", "m7 18 6-6-6-6", "M17 6v12")
+    val ctrlKey = stroke("ctrlKey", "m5 12 7-7 7 7")
+    val shiftKey = stroke("shiftKey", "M12 3 4 11h4v10h8V11h4z")
+    val optionKey = stroke("optionKey", "M3 18h5.5L16 6H21", "M3 6h5")
+    val cmdKey = stroke("cmdKey", "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3")
+    val escKey = stroke("escKey", "M2 8V2h6", "m2 2 10 10", "M12 2A10 10 0 1 1 2 12")
+    val tabKey = stroke("tabKey", "M4 4v6M20 7H8m3-3L8 7l3 3", "M20 14v6M4 17h12m-3-3 3 3-3 3")
+    val enterKey = stroke("enterKey", "m9 10-5 5 5 5", "M20 4v7a4 4 0 0 1-4 4H4")
+    val backspaceKey =
+        stroke(
+            "backspaceKey",
+            "M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 " +
+                "0 2-2V7a2 2 0 0 0-2-2z",
+            "m12 9 6 6",
+            "m18 9-6 6",
+        )
+    val deleteKey =
+        stroke(
+            "deleteKey",
+            "M14 5a2 2 0 0 1 1.344.519l6.328 5.74a1 1 0 0 1 0 1.481l-6.328 5.741A2 2 0 0 1 14 19H4a2 2 0 0 " +
+                "1-2-2V7a2 2 0 0 1 2-2z",
+            "m12 9-6 6",
+            "m6 9 6 6",
+        )
+    val spaceKey = stroke("spaceKey", "M4 10v5h16v-5")
 
     /** The path of an SVG `circle`: two half turns from its leftmost point. */
     private fun circle(

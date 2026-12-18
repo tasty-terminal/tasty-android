@@ -268,6 +268,11 @@ impl TerminalSession {
         self.lock().terminal.application_cursor_keys()
     }
 
+    /// Whether a full-screen program has the alternate screen, which has no history to scroll.
+    pub fn alternate_screen(&self) -> bool {
+        self.lock().terminal.is_alternate_screen()
+    }
+
     /// Whether pasted text must be wrapped in bracketed-paste markers.
     pub fn bracketed_paste(&self) -> bool {
         self.lock().terminal.bracketed_paste()
@@ -316,5 +321,15 @@ mod remote_tests {
         session.resize(92, 30);
         let frame = session.snapshot();
         assert_eq!((frame.cols, frame.rows), (92, 30));
+    }
+
+    #[test]
+    fn a_full_screen_program_is_seen_by_its_alternate_screen() {
+        let session = TerminalSession::remote(80, 24, Arc::new(Sink(Mutex::new(Vec::new()))));
+        assert!(!session.alternate_screen());
+        session.receive(b"\x1b[?1049h".to_vec());
+        assert!(session.alternate_screen());
+        session.receive(b"\x1b[?1049l".to_vec());
+        assert!(!session.alternate_screen());
     }
 }

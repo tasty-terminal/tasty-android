@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The feature: the switch row under Accessibility, the heading over its action, the pad's content description -->
+  <string name="pad_name">Floating keys</string>
+  <!-- Detail line of the switch row, caption size, one short line -->
+  <string name="pad_detail">Key buttons over the workspace</string>
+  <!-- Settings row and page title -->
+  <string name="pad_layout">Size and keys</string>
+  <!-- End value: how many keys the pad has -->
+  <plurals name="count_keys">
+    <item quantity="one">%1$d key</item>
+    <item quantity="other">%1$d keys</item>
+  </plurals>
+  <!-- Action name a button can run -->
+  <string name="pad_toggle">Show or hide floating keys</string>
+  <!-- Number of rows (horizontal lines) of the grid. Must differ clearly from columns -->
+  <string name="pad_rows">Rows</string>
+  <string name="pad_columns">Columns</string>
+  <!-- Heading over the grid of keys -->
+  <string name="pad_keys_heading">Keys</string>
+  <string name="pad_cell_hint">Tap a cell to change it.</string>
+  <!-- Content description -->
+  <string name="pad_cell_empty">Empty cell</string>
+  <string name="pad_reset">Reset to first setup</string>
+  <!-- Reason line while the reset row is not available -->
+  <string name="pad_reset_same">Already the first setup</string>
+  <string name="pad_reset_title">Reset size and keys?</string>
+  <string name="pad_reset_body">Your keys and icons are replaced with the first setup, 2 rows and 3 columns.</string>
+  <!-- Button -->
+  <string name="pad_reset_ok">Reset</string>
+  <string name="pad_shrink_title">Make it smaller?</string>
+  <plurals name="pad_shrink_body">
+    <item quantity="one">%1$d key outside the new size is removed.</item>
+    <item quantity="other">%1$d keys outside the new size are removed.</item>
+  </plurals>
+  <!-- Button -->
+  <string name="pad_shrink_ok">Make smaller</string>
+  <!-- Page title for one cell -->
+  <string name="pad_cell_title">Row %1$d, column %2$d</string>
+  <!-- Row and page title: the key or combination this button sends -->
+  <string name="pad_key">Key</string>
+  <!-- Second title line while no key is picked -->
+  <string name="pad_key_none">No key</string>
+  <!-- Row and list title: move this key to a neighbouring cell -->
+  <string name="pad_move">Move</string>
+  <string name="pad_move_sub">Swaps places with the cell next to it</string>
+  <string name="pad_move_left">Move left</string>
+  <string name="pad_move_right">Move right</string>
+  <!-- Removes the key from this cell, which stays empty -->
+  <string name="pad_clear">Clear cell</string>
+  <!-- Heading over Esc, Tab, Enter, arrows, PageUp and so on -->
+  <string name="pad_group_special">Special keys</string>
+  <string name="pad_group_letters">Letters</string>
+  <string name="pad_group_digits">Digits</string>
+  <string name="pad_group_symbols">Symbols</string>
+  <!-- Heading over F1 to F12 -->
+  <string name="pad_group_function">Function keys</string>
+  <!-- Content description of the Ctrl, Alt, Shift, Meta bar -->
+  <string name="pad_modifiers">Modifier keys</string>
+  <!-- Heading on the Icon page over the picture drawn from the key itself -->
+  <string name="pad_icon_own">Key icon</string>
+</resources>

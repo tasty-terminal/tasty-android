@@ -89,7 +89,7 @@ sealed interface QuickEntry {
 
 /**
  * The Easy controls setting: whether the bar is [on], its [buttons] from left to right, and the
- * SVGs the user added that the buttons use, by file.
+ * SVGs the user added that the buttons and the floating keys use, by file.
  *
  * A place in it is a path: the button's index, then an item's index in each menu down to it.
  */
@@ -162,8 +162,9 @@ data class EasyControls(
     /** The user's SVGs some button uses. */
     fun usedIcons(): Set<String> = buttons.mapNotNull { (it.icon as? IconRef.User)?.file }.toSet()
 
-    /** This setting without the SVGs no button uses. */
-    fun swept(): EasyControls = copy(icons = icons.filterKeys { it in usedIcons() })
+    /** This setting without the SVGs that neither a button nor [others] use. */
+    fun swept(others: Set<String> = emptySet()): EasyControls =
+        copy(icons = icons.filterKeys { it in usedIcons() || it in others })
 
     companion object {
         /** The most buttons the bar holds. */

@@ -112,12 +112,13 @@ internal fun ButtonsPages(
         }
 
         is SettingsPage.Icon -> {
-            IconPage(page, nav, easy, settings)
+            ButtonIconPage(page, nav, easy, settings)
         }
 
         SettingsPage.Root, SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Transfer,
-        SettingsPage.Import,
+        SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
+        is SettingsPage.PadIcon,
         -> {}
     }
 }
@@ -194,7 +195,7 @@ private fun RowMenu(
 
 /** A question over a page: [title], [body], then Cancel and [ok]. */
 @Composable
-private fun Confirm(
+internal fun Confirm(
     title: String,
     body: String,
     ok: String,
@@ -378,7 +379,7 @@ private fun EmptyText(text: String) {
 
 /** Goes up when the entry this page is about is gone, as after an import. */
 @Composable
-private fun Gone(nav: SettingsNav) {
+internal fun Gone(nav: SettingsNav) {
     LaunchedEffect(Unit) { nav.up() }
 }
 
@@ -580,7 +581,7 @@ private fun EntryPage(
 /** The popups a button's page opens. */
 private enum class EntryPopup { Kind, KindToRun, Name, Action, Remove }
 
-/** The actions by group, the check on [current], then Close menu in a group of its own. */
+/** The actions by group, the check on [current], then the floating keys and Close menu, each in a group of its own. */
 @Composable
 private fun ActionList(
     current: AppAction,
@@ -594,11 +595,10 @@ private fun ActionList(
             items += PopupItem.Action(stringResource(action.label), current = action == current) { onPick(action) }
         }
     }
-    items += PopupItem.Heading(stringResource(R.string.qa_menu_group), rule = true)
-    items +=
-        PopupItem.Action(stringResource(AppAction.CloseMenu.label), current = current == AppAction.CloseMenu) {
-            onPick(AppAction.CloseMenu)
-        }
+    for (action in listOf(AppAction.ToggleFloatingKeys, AppAction.CloseMenu)) {
+        items += PopupItem.Heading(stringResource(action.group.label), rule = true)
+        items += PopupItem.Action(stringResource(action.label), current = action == current) { onPick(action) }
+    }
     ListPopup(title = stringResource(R.string.qa_action), items = items, onDismiss = onDismiss)
 }
 
@@ -679,37 +679,63 @@ private class PickedSvg(
     val vector: ImageVector,
 )
 
-/**
- * The Icon page: the app's icons, then the user's SVGs and Add SVG. A tap picks an icon at once.
- * An added file is asked how to draw it, then copied into the app and picked. The files no button
- * uses are deleted when the page opens.
- */
+/** The Icon page of the button at the page's path. */
 @Composable
-private fun IconPage(
+private fun ButtonIconPage(
     page: SettingsPage.Icon,
     nav: SettingsNav,
     easy: EasyControls,
     settings: AppSettings,
 ) {
+    val path = page.path
+    val entry = easy.at(path) ?: return Gone(nav)
+    IconPage(
+        page,
+        nav,
+        easy,
+        settings,
+        selected = entry.icon ?: defaultIcon(entry),
+        fallback = defaultIcon(entry),
+        choose = { icon ->
+            settings.updateEasy { e ->
+                when (val now = e.at(path)) {
+                    is QuickEntry.Run -> e.replaced(path, now.copy(icon = icon))
+                    is QuickEntry.Menu -> e.replaced(path, now.copy(icon = icon))
+                    null -> e
+                }
+            }
+        },
+    )
+}
+
+/** The picture a floating key draws from the key itself, the first choice of its Icon page. */
+internal class OwnIcon(
+    val choose: () -> Unit,
+    val glyph: @Composable (ink: Color) -> Unit,
+)
+
+/**
+ * The Icon page: the app's icons, then the user's SVGs and Add SVG. A tap gives an icon to [choose]
+ * at once. An added file is asked how to draw it, then copied into the app and picked. The files
+ * nothing uses are deleted when the page opens. With [own] that picture comes first, and is the
+ * one in effect while [selected] is null. An icon that cannot be drawn shows [fallback].
+ */
+@Composable
+internal fun IconPage(
+    page: SettingsPage,
+    nav: SettingsNav,
+    easy: EasyControls,
+    settings: AppSettings,
+    selected: IconRef?,
+    fallback: IconRef.Tasty,
+    choose: (IconRef) -> Unit,
+    own: OwnIcon? = null,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { settings.sweepIcons() }
-    val path = page.path
-    val entry = easy.at(path) ?: return Gone(nav)
     var picked by remember { mutableStateOf<PickedSvg?>(null) }
-    val choose = { icon: IconRef ->
-        settings.updateEasy { e ->
-            val now = e.at(path) ?: return@updateEasy e
-            e.replaced(
-                path,
-                when (now) {
-                    is QuickEntry.Run -> now.copy(icon = icon)
-                    is QuickEntry.Menu -> now.copy(icon = icon)
-                },
-            )
-        }
-    }
     val failed = { name: String, why: Int ->
         nav.band(
             page,
@@ -759,12 +785,24 @@ private fun IconPage(
                 }
             }
         }
-    val selected = entry.icon ?: defaultIcon(entry)
     Box(Modifier.fillMaxSize()) {
         PageFrame(stringResource(R.string.qa_icon), onBack = nav::up) {
             RowList {
                 item { PageBandView(nav, page) }
-                item { GroupHeading(stringResource(R.string.qa_icons_tasty)) }
+                if (own != null) {
+                    item { GroupHeading(stringResource(R.string.pad_icon_own)) }
+                    item {
+                        Box(Modifier.padding(horizontal = T.spaceSm)) {
+                            IconCell(
+                                stringResource(R.string.pad_icon_own),
+                                selected == null,
+                                own.choose,
+                                own.glyph,
+                            )
+                        }
+                    }
+                }
+                item { GroupHeading(stringResource(R.string.qa_icons_tasty), rule = own != null) }
                 item {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = T.spaceSm)) {
                         for ((name, vector) in QUICK_ICONS) {
@@ -787,7 +825,7 @@ private fun IconPage(
                             for (icon in easy.icons.values) {
                                 val ref = IconRef.User(icon.file)
                                 IconCell(icon.file, selected == ref, { choose(ref) }) { ink ->
-                                    QuickIcon(ref, defaultIcon(entry), ink, enabled = true, user = icon)
+                                    QuickIcon(ref, fallback, ink, enabled = true, user = icon)
                                 }
                             }
                         }
