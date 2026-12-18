@@ -1,6 +1,7 @@
-# The files the app bundles for the documents it shows, one row each: every file in the folders that
-# scripts/notices.sh looks at (app/src/main/assets/viewer/, rust/tasty-mobile-core/src/doc_render/js/,
-# and rust/tasty-mobile-core/assets/ when it is there) has a row, and every row a file. The library is
+# The files the app bundles for the documents it shows and the fonts of its terminal, one row each:
+# every file in the folders that scripts/notices.sh looks at (app/src/main/assets/viewer/,
+# app/src/main/res/font/, rust/tasty-mobile-core/src/doc_render/js/, and rust/tasty-mobile-core/assets/
+# when it is there) has a row, and every row a file. The library is
 # a row of notices/bundled-libraries.tsv, or "-" for a file of the app's own. sha256 is of the file as
 # committed ("-" for the app's own files): the check fails when a file changes without its row. The
 # note says how a file differs from the one published, or "-" when it does not.
@@ -30,3 +31,5 @@ app/src/main/assets/viewer/KaTeX_Typewriter-Regular.woff2	KaTeX	71d517d67827787c
 app/src/main/assets/viewer/mermaid.min.js	mermaid	18327bef70d96fb505fe7287d9f6a7362ebf07ff6576ddfaffb1a06f3e1a2954	-
 rust/tasty-mobile-core/src/doc_render/js/highlight.min.js	highlight.js	471ef9ae90c407af440fcdc48edfeeb562106b3267bd12d99071c162fb52ed32	-
 rust/tasty-mobile-core/src/doc_render/js/katex.min.js	KaTeX	2ec5916941ef4383e0314eaabcc712301b06001d9fb68e08d751d2bae5a27a1a	-
+app/src/main/res/font/noto_sans_symbols2.ttf	Noto Sans Symbols 2	c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d	renamed
+app/src/main/res/font/symbols_nerd_font_mono.ttf	Symbols Nerd Font Mono	fe471e538392f51910faab985fa8e192a39dd3426125edd15b71b3680df0e749	renamed

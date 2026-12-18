@@ -93,6 +93,7 @@ class TerminalView(
     private val cellWidth = textPaint.measureText("M")
     private val cellHeight: Float
     private val baseline: Float
+    private val fallbackGlyphs: FallbackGlyphs
     private var cols = 0
     private var rows = 0
     private var composing = ""
@@ -118,6 +119,7 @@ class TerminalView(
         val metrics = textPaint.fontMetrics
         cellHeight = ceil(metrics.descent - metrics.ascent)
         baseline = -metrics.ascent
+        fallbackGlyphs = FallbackGlyphs(context, cellWidth, cellHeight, baseline)
         isFocusable = true
         isFocusableInTouchMode = true
         setBackgroundColor(palette.background)
@@ -274,26 +276,41 @@ class TerminalView(
         textPaint.textSkewX = if (flags and FLAG_ITALIC != 0) ITALIC_SKEW else 0f
         textPaint.isUnderlineText = flags and FLAG_UNDERLINE != 0
         textPaint.isStrikeThruText = flags and FLAG_STRIKETHROUGH != 0
-        drawText(canvas, span, left, top + baseline)
+        drawText(canvas, span, left, top)
     }
 
-    /** Draws a span. Non-ASCII text goes cell by cell so fallback fonts cannot shift the grid. */
+    /**
+     * Draws a span. Non-ASCII text goes cell by cell so fallback fonts cannot shift the grid. A span
+     * with fewer or more characters than cells is one wide or combined character.
+     */
     private fun drawText(
         canvas: Canvas,
         span: TextSpan,
         left: Float,
-        y: Float,
+        top: Float,
     ) {
         val text = span.text
-        if (text.all { it.code < ASCII_LIMIT } || span.cells.toInt() != text.codePointCount(0, text.length)) {
+        val y = top + baseline
+        if (text.all { it.code < ASCII_LIMIT }) {
             canvas.drawText(text, left, y, textPaint)
+            return
+        }
+        val cells = span.cells.toInt()
+        if (cells != text.codePointCount(0, text.length)) {
+            if (!fallbackGlyphs.draw(canvas, text, text.codePointAt(0), cells, left, top, textPaint)) {
+                canvas.drawText(text, left, y, textPaint)
+            }
             return
         }
         var x = left
         var index = 0
         while (index < text.length) {
             val next = text.offsetByCodePoints(index, 1)
-            canvas.drawText(text, index, next, x, y, textPaint)
+            val codePoint = text.codePointAt(index)
+            val bundled =
+                fallbackGlyphs.typefaceFor(codePoint) != null &&
+                    fallbackGlyphs.draw(canvas, text.substring(index, next), codePoint, 1, x, top, textPaint)
+            if (!bundled) canvas.drawText(text, index, next, x, y, textPaint)
             x += cellWidth
             index = next
         }

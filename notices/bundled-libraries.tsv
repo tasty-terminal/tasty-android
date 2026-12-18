@@ -4,6 +4,8 @@
 # there ("-" for a library with files of its own). files are the texts under notices/ printed for it.
 # The libraries inside mermaid are the ones its file names in its "Bundled license information"
 # comments.
+# The icon sets inside Symbols Nerd Font Mono are the ones the license audit of Nerd Fonts lists; each
+# marker is the name of one of its glyphs.
 # library	version	license	source	within	marker	files
 mermaid	11.16.1	MIT	https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist/mermaid.min.js	-	-	bundled/mermaid-LICENSE.txt
 KaTeX	0.18.4	MIT	https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/	-	-	bundled/katex-LICENSE.txt
@@ -12,3 +14,18 @@ DOMPurify	3.4.0	Apache-2.0 OR MPL-2.0	https://github.com/cure53/DOMPurify	mermai
 js-yaml	4.1.1	MIT	https://github.com/nodeca/js-yaml	mermaid	js-yaml 4.1.1	bundled/js-yaml-LICENSE.txt
 lodash-es	4.18.1	MIT	https://github.com/lodash/lodash	mermaid	lodash/lodash#4.18.1	bundled/lodash-LICENSE.txt
 parts in cytoscape	-	MIT	https://github.com/cytoscape/cytoscape.js	mermaid	Runge-Kutta spring physics function generator	bundled/cytoscape-parts.txt MIT.txt
+Noto Sans Symbols 2	2.008	OFL-1.1	https://github.com/notofonts/symbols	-	-	bundled/noto-sans-symbols-2-OFL.txt
+Symbols Nerd Font Mono	3.5.1	MIT	https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1	-	-	bundled/nerd-fonts-LICENSE.txt
+Codicons	-	CC-BY-4.0	https://github.com/microsoft/vscode-codicons	Symbols Nerd Font Mono	cod-add	bundled/codicons-LICENSE.txt
+Devicons	-	MIT	https://github.com/devicons/devicon	Symbols Nerd Font Mono	dev-aarch64	bundled/devicons-LICENSE.txt
+Font Awesome Free	-	CC-BY-4.0	https://github.com/FortAwesome/Font-Awesome	Symbols Nerd Font Mono	fa-martini_glass_empty	bundled/font-awesome-LICENSE.txt
+Font Awesome Extension	-	MIT	https://github.com/AndreLZGava/font-awesome-extension	Symbols Nerd Font Mono	fae-smaller	bundled/font-awesome-extension-LICENSE.txt
+Font Logos	-	Unlicense	https://github.com/lukas-w/font-logos	Symbols Nerd Font Mono	linux-alpine	bundled/font-logos-LICENSE.txt
+IEC Power Symbols	-	MIT	https://github.com/jloughry/Unicode	Symbols Nerd Font Mono	iec-power	bundled/iec-power-symbols-LICENSE.txt
+Material Design Icons	-	Apache-2.0	https://github.com/Templarian/MaterialDesign	Symbols Nerd Font Mono	md-vector_square	bundled/material-design-icons-LICENSE.txt Apache-2.0.txt
+Octicons	-	MIT	https://github.com/primer/octicons	Symbols Nerd Font Mono	oct-light_bulb	bundled/octicons-LICENSE.txt
+Pomicons	-	OFL-1.1	https://github.com/gabrielelana/pomicons	Symbols Nerd Font Mono	pom-clean_code	bundled/pomicons-LICENSE.txt
+Powerline Extra Symbols	-	MIT	https://github.com/ryanoasis/powerline-extra-symbols	Symbols Nerd Font Mono	ple-right_half_circle_thick	bundled/powerline-extra-symbols-LICENSE.txt
+Powerline Symbols	-	MIT	https://github.com/powerline/powerline	Symbols Nerd Font Mono	pl-branch	bundled/powerline-symbols-LICENSE.txt
+Seti UI	-	MIT	https://github.com/jesseweed/seti-ui	Symbols Nerd Font Mono	custom-folder_npm	bundled/seti-ui-LICENSE.txt
+Weather Icons	-	OFL-1.1	https://github.com/erikflowers/weather-icons	Symbols Nerd Font Mono	weather-day_cloudy_gusts	bundled/weather-icons-OFL.txt

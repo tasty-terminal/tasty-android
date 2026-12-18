@@ -28,8 +28,9 @@
 #      app/src/main/java/dev/tasty/android/ui/TastyIcons.kt), with the Lucide license and the Feather
 #      license of the parts Lucide took from it (notices/icons/); texts of the Lucide release in
 #      notices/icons/VERSION
-#   8. the web files the app bundles for the documents it shows (notices/bundled.tsv, one row for each
-#      file of app/src/main/assets/viewer/, rust/tasty-mobile-core/assets/ and
+#   8. the web files the app bundles for the documents it shows and the fonts of its terminal
+#      (notices/bundled.tsv, one row for each file of app/src/main/assets/viewer/,
+#      app/src/main/res/font/, rust/tasty-mobile-core/assets/ and
 #      rust/tasty-mobile-core/src/doc_render/js/ with its sha256), the
 #      libraries they come from and those bundled inside them (notices/bundled-libraries.tsv), and
 #      their license texts (notices/bundled/)
@@ -400,9 +401,9 @@ icons() {
     print_files icons/LICENSE-feather.txt
 }
 
-# The folders whose files the app bundles for its documents, from the repo root. A folder that is not
-# there has no files.
-bundled_dirs="app/src/main/assets/viewer rust/tasty-mobile-core/assets rust/tasty-mobile-core/src/doc_render/js"
+# The folders whose files the app bundles for its documents and its terminal, from the repo root. A
+# folder that is not there has no files.
+bundled_dirs="app/src/main/assets/viewer app/src/main/res/font rust/tasty-mobile-core/assets rust/tasty-mobile-core/src/doc_render/js"
 
 # notices/bundled.tsv lists exactly the files of the bundled folders, each with the sha256 of the file
 # as it is; notices/bundled-libraries.tsv has a row for each library they name, each library inside
@@ -516,8 +517,8 @@ bundled_library() {
 }
 
 bundled() {
-    echo "The app bundles these files and serves them to the documents it shows. Each is the file as its"
-    echo "library published it, unless a note says how it was changed."
+    echo "The app bundles these files for the documents it shows and for the text of its terminal. Each is the"
+    echo "file as its library published it, unless a note says how it was changed."
     echo
     local library version license source inside marker files
     while IFS=$'\t' read -r library version license source inside marker files; do
@@ -525,7 +526,7 @@ bundled() {
         bundled_library "$library" "$version" "$license" "$source" "$files"
         awk -F'\t' -v l="$library" '$5 == l' "$tmp/library-rows" > "$tmp/inside-rows"
         [ -s "$tmp/inside-rows" ] || continue
-        echo "$library includes these libraries, as the license comments in its file name them:"
+        echo "$library includes these libraries, under these licenses:"
         echo
         while IFS=$'\t' read -r library version license source inside marker files; do
             bundled_library "$library" "$version" "$license" "$source" "$files"
@@ -568,7 +569,7 @@ build() {
         jna_libffi
         section "Icons"
         icons
-        section "Bundled web files"
+        section "Bundled web files and fonts"
         bundled
     } | squeeze_blank_lines | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$1"
 }
