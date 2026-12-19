@@ -51,7 +51,7 @@
     <activity
       android:name="dev.tasty.android.MainActivity"
       android:exported="true"
-      android:windowSoftInputMode="adjustResize">
+      android:windowSoftInputMode="stateUnchanged|adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
 

@@ -2,12 +2,15 @@ package dev.tasty.android.workspace
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
 import dev.tasty.android.terminal.SurfaceSession
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -83,8 +86,25 @@ class HardwareKeysTest {
         }
     }
 
+    /** The terminal has the focus from the start, and only a touch on it asks for the on-screen keyboard. */
+    @Test
+    fun theStartLeavesTheOnScreenKeyboardAway() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.showKeys()
+            val end = SystemClock.uptimeMillis() + KEYBOARD_MS
+            while (SystemClock.uptimeMillis() < end) {
+                scenario.onActivity { activity ->
+                    val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                    assertFalse(checkNotNull(insets).isVisible(WindowInsetsCompat.Type.ime()))
+                }
+                SystemClock.sleep(STEP_MS)
+            }
+        }
+    }
+
     private companion object {
         const val WAIT_MS = 15_000L
         const val STEP_MS = 50L
+        const val KEYBOARD_MS = 2_000L
     }
 }
