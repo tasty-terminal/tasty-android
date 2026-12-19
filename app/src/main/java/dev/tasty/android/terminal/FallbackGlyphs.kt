@@ -22,7 +22,7 @@ internal class FallbackGlyphs(
 ) {
     private val symbols = context.resources.getFont(R.font.noto_sans_symbols2)
     private val icons = context.resources.getFont(R.font.symbols_nerd_font_mono)
-    private val system = Paint().apply { typeface = Typeface.MONOSPACE }
+    private val system = Paint().apply { typeface = GridText.typeface }
     private val symbolsProbe = Paint().apply { typeface = symbols }
     private val iconsProbe = Paint().apply { typeface = icons }
     private val typefaces = HashMap<Int, Typeface?>()

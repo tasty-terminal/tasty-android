@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.text.LineBreaker
 import android.text.InputType
 import android.text.Layout
@@ -86,7 +85,7 @@ class TerminalView(
 
     private val textPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.MONOSPACE
+            typeface = GridText.typeface
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, FONT_SP, resources.displayMetrics)
         }
     private val fillPaint = Paint()
@@ -292,7 +291,7 @@ class TerminalView(
         val text = span.text
         val y = top + baseline
         if (text.all { it.code < ASCII_LIMIT }) {
-            canvas.drawText(text, left, y, textPaint)
+            GridText.draw(canvas, text, left, y, cellWidth, textPaint)
             return
         }
         val cells = span.cells.toInt()
