@@ -19,7 +19,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.tasty_net.ChannelTransport
+import uniffi.tasty_net.LocalSide
 import uniffi.tasty_net.NoHandle
+import uniffi.tasty_net.PeerRecord
 import uniffi.tasty_net.ReadEnd
 import uniffi.tasty_net.RequestChannel
 import uniffi.tasty_net.RequestFailure
@@ -53,6 +56,17 @@ class RemoteTastyOverviewDeviceTest {
     ) : RequestChannel(NoHandle) {
         val finishes = AtomicInteger()
         val calls = AtomicInteger()
+
+        override fun peer() =
+            PeerRecord(
+                deviceId = "device",
+                instanceId = INSTANCE,
+                holder = null,
+                caps = listOf(RemoteTastyOverview.NET_REQUEST),
+                transport = ChannelTransport.SSH,
+                localSide = LocalSide.DIALER,
+                localHolds = false,
+            )
 
         override fun hasCap(name: String): Boolean {
             checkAlive()
@@ -128,7 +142,7 @@ class RemoteTastyOverviewDeviceTest {
                     ),
                 capabilities = listOf("workspace.overview"),
             )
-        assertEquals(OverviewState.Listed(expected), stateAfterReading { R3_REPLY_JSON })
+        assertEquals(OverviewState.Listed(expected, INSTANCE), stateAfterReading { R3_REPLY_JSON })
     }
 
     @Test
@@ -226,6 +240,8 @@ class RemoteTastyOverviewDeviceTest {
     }
 
     private companion object {
+        const val INSTANCE = "instance"
+
         /** A reply of the R3 answer's shape: one workspace with two surfaces. */
         const val R3_REPLY_JSON =
             """{"workspaces":[{"id":1,"name":"main","subtitle":"~/src","busy_count":1,"mirror":false,""" +
