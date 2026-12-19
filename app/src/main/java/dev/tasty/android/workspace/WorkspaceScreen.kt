@@ -460,8 +460,9 @@ private fun SurfaceView(
     Box(modifier.fillMaxSize()) {
         key(surfaceId) {
             if (kind == SurfaceKind.TERMINAL) {
+                var terminal by remember { mutableStateOf<TerminalView?>(null) }
                 AndroidView(
-                    factory = { ctx -> TerminalView(ctx, model.session(surfaceId)) },
+                    factory = { ctx -> TerminalView(ctx, model.session(surfaceId)).also { terminal = it } },
                     update = { view ->
                         view.onTap = { if (!focused) model.focusSurface(surfaceId) }
                         view.covered = scope.context.pageOpen || !scope.context.terminalFocused
@@ -472,6 +473,12 @@ private fun SurfaceView(
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
+                // Compose clears a focus the view takes while it is being added, so the new view takes it
+                // again once the changes that added it are applied.
+                DisposableEffect(Unit) {
+                    if (focused && !scope.context.popupOpen) terminal?.requestFocus()
+                    onDispose {}
+                }
             } else {
                 RemoteSurfaceBox(surfaceId, focused, lit, scope.context)
             }
