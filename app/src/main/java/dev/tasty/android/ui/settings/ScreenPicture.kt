@@ -196,6 +196,13 @@ private fun WorkspacePicture(
             if (setup.easy && setup.bayOf(BayWidget.Buttons) == null) {
                 repeat(minOf(buttons, SIDE_BUTTONS)) { Dot(scale) }
             }
+            if (setup.list) {
+                Box(
+                    Modifier
+                        .size(scale.of(LIST_BUTTON), scale.of(BUTTON))
+                        .background(T.accentPrimary, RoundedCornerShape(T.radiusSm)),
+                )
+            }
             if (setup.bayOf(BayWidget.Logo) == null) Logo(scale)
         }
         Line()
@@ -236,6 +243,7 @@ private const val ACROSS_INSET = 12
 private const val GAP = 16
 private const val LOGO = 22
 private const val BUTTON = 12
+private const val LIST_BUTTON = 22
 private const val ROW = 8
 
 /** A workspace row's share of its sidebar's width. */

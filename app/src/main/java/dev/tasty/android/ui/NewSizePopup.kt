@@ -1,15 +1,25 @@
 package dev.tasty.android.ui
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -17,7 +27,6 @@ import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.settings.ScreenSizes
 import dev.tasty.android.ui.remote.PopupActions
-import dev.tasty.android.ui.remote.PopupBody
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -101,7 +110,8 @@ internal fun rememberNewSize(
 
 /**
  * The question a size that is new opens: the settings of the size used before, or settings of its
- * own, a copy of what is on screen. Closing it answers nothing.
+ * own, a copy of what is on screen or the default layout. Closing it answers nothing. In an area too
+ * short for it the words and the buttons scroll as one under the title.
  */
 @Composable
 internal fun NewSizePopup(
@@ -111,26 +121,56 @@ internal fun NewSizePopup(
     onDismiss: () -> Unit,
 ) {
     val before = sizes.before(window) ?: return
-    PopupFrame(stringResource(R.string.size_new_title), onDismiss) {
-        PopupBody {
-            Text(
-                stringResource(R.string.size_new_body, window.named(), before.named()),
-                color = T.textPrimary,
-                fontSize = T.androidPopupFontSize,
-            )
-            Text(
-                stringResource(R.string.size_new_later),
-                color = T.textSecondary,
-                fontSize = T.fontSizeCaption,
-                lineHeight = T.lineHeightUi,
+    PopupFrame(stringResource(R.string.size_new_title), onDismiss, width = T.androidPopupWideWidth) {
+        ScrollingWhole {
+            Column(
+                Modifier.padding(
+                    start = T.androidPopupPaddingX,
+                    end = T.androidPopupPaddingX,
+                    top = T.androidPopupPaddingX,
+                ),
+                verticalArrangement = Arrangement.spacedBy(T.spaceSm),
+            ) {
+                Text(
+                    stringResource(R.string.size_new_body, window.named(), before.named()),
+                    color = T.textPrimary,
+                    fontSize = T.androidPopupFontSize,
+                )
+                Text(
+                    stringResource(R.string.size_new_later),
+                    color = T.textSecondary,
+                    fontSize = T.fontSizeCaption,
+                    lineHeight = T.lineHeightUi,
+                )
+            }
+            PopupActions(
+                stringResource(R.string.size_new_same) to
+                    { settings.updateSizes { it.shared(window, before).rested(window) } },
+                stringResource(R.string.size_new_own) to
+                    { settings.updateSizes { it.setUp(window).rested(window) } },
+                stringResource(R.string.size_new_default) to
+                    { settings.updateSizes { it.defaulted(window).rested(window) } },
             )
         }
-        PopupActions(
-            stringResource(R.string.size_new_same) to
-                { settings.updateSizes { it.shared(window, before).rested(window) } },
-            stringResource(R.string.size_new_own) to
-                { settings.updateSizes { it.setUp(window).rested(window) } },
-        )
+    }
+}
+
+/** [content] in what is left of the height; when it is taller it scrolls, beside a scroll lane. */
+@Composable
+private fun ColumnScope.ScrollingWhole(content: @Composable () -> Unit) {
+    val state = rememberScrollState()
+    val at by remember { derivedStateOf { state.value.toFloat() / maxOf(1, state.maxValue) } }
+    Row(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        Column(Modifier.weight(1f).verticalScroll(state)) { content() }
+        // Before it is measured the state has no end.
+        if (state.maxValue in 1 until Int.MAX_VALUE) {
+            ScrollLane(
+                above = state.canScrollBackward,
+                below = state.canScrollForward,
+                share = state.viewportSize.toFloat() / (state.viewportSize + state.maxValue),
+                at = at,
+            )
+        }
     }
 }
 

@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tasty.android.settings.ActionGroup
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
+import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.IconRef
 import dev.tasty.android.settings.QuickEntry
@@ -336,7 +337,9 @@ private fun ButtonsPage(
     val add = TitleAction(TastyIcons.plus, stringResource(R.string.qa_add_button), enabled = !full) { adding = true }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The buttons' arrangement in the window now, as the tab bar or the bay that holds them has it.
-        val under = QuickArrangement.of(count, setup.buttonSlots(maxWidth, maxHeight, count)).more.toSet()
+        val slots = setup.buttonSlots(maxWidth, maxHeight, count)
+        val list = setup.list && setup.bayOf(BayWidget.Buttons) == null
+        val under = QuickArrangement.of(count, slots, list).more.toSet()
         PageFrame(
             stringResource(R.string.a11y_buttons),
             onBack = nav::up,

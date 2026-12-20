@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.settings.AppAction
@@ -23,6 +26,7 @@ import dev.tasty.android.settings.KeyChord
 import dev.tasty.android.settings.QuickEntry
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.settings.ScreenSizes
+import dev.tasty.android.settings.SizeSetup
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.theme.TastyTheme
@@ -162,6 +166,30 @@ class SettingsPagesTest {
                 .setup(other)
                 .easy,
         )
+    }
+
+    @Test
+    fun aScreenSizeGoesBackToTheDefaultLayout() {
+        val size = ScreenSize(360, 5000)
+        settings.updateSizes { it.rested(size).shared(ScreenSize(400, 420), size) }
+        val setup = { settings.sizes.value.setup(size) }
+        val scrollTo = { id: Int -> rule.onNode(hasScrollAction()).performScrollToNode(hasText(text(id))) }
+        open()
+        tap(R.string.size_title)
+        rule.onNodeWithText(context.resources.getQuantityString(R.plurals.size_also, 1, 1, size.numbers)).performClick()
+        rule.waitForIdle()
+        scrollTo(R.string.size_reset)
+        rule.onNodeWithText(text(R.string.size_reset)).assertIsNotEnabled()
+        scrollTo(R.string.size_list)
+        tap(R.string.size_list)
+        assertFalse(setup().list)
+        scrollTo(R.string.size_reset)
+        shot("size-reset-row")
+        tap(R.string.size_reset)
+        shot("size-reset")
+        tap(R.string.pad_reset_ok)
+        assertEquals(SizeSetup.defaultFor(size), setup())
+        assertTrue(setup().list)
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +79,8 @@ sealed interface PopupItem {
      * the popup's place: such a row [stays], so choosing it does not close the popup. [thin] draws
      * a short rule inset at both sides on the top edge, between rows of one source. [quiet] draws
      * the label in secondary ink, for a row that only closes the menu. [value] is a word at the
-     * row's end, such as the bar a widget is on now.
+     * row's end, such as the bar a widget is on now. [onLongClick] is what a long press does, in the
+     * popup's place.
      */
     data class Action(
         val label: String,
@@ -91,9 +94,19 @@ sealed interface PopupItem {
         val thin: Boolean = false,
         val quiet: Boolean = false,
         val value: String? = null,
+        val onLongClick: (() -> Unit)? = null,
         val onClick: () -> Unit,
     ) : PopupItem
 }
+
+/**
+ * Where a list that drops down from a button of the tab bar hangs: its top edge is [top] under the
+ * area's, and its right edge [end] from the area's.
+ */
+class PopupDrop(
+    val top: Dp,
+    val end: Dp,
+)
 
 /** The back row of a menu opened from a row of another: the back glyph and [label], the opening row's name. */
 class PopupBack(
@@ -115,6 +128,10 @@ class PopupBack(
  * A menu the user made has no [title]: it starts with [back], the row that goes one menu back,
  * when it was opened from a row of another, then with its description, [note], when it has one.
  * Both stay in view while the rows scroll, as a title does.
+ *
+ * [foot] is one row under the list that stays in view too. The list opens with the row [shown] in
+ * view. With [drop] it hangs from a button instead of standing in the middle; [label] names a list
+ * without a title to accessibility.
  */
 @Composable
 fun ListPopup(
@@ -126,8 +143,12 @@ fun ListPopup(
     sub: String? = null,
     back: PopupBack? = null,
     note: String? = null,
+    foot: PopupItem.Action? = null,
+    shown: Int = 0,
+    drop: PopupDrop? = null,
+    label: String? = null,
 ) {
-    PopupFrame(title, onDismiss, modifier, onBack, sub) { room ->
+    PopupFrame(title, onDismiss, modifier, onBack, sub, drop = drop, label = label) { room ->
         val density = LocalDensity.current
         var noteHeight by remember { mutableStateOf(0.dp) }
         if (back != null) PopupBackRow(back)
@@ -137,12 +158,14 @@ fun ListPopup(
         val head =
             (if (title != null) T.androidPopupTitleHeight else 0.dp) +
                 (if (back != null) T.androidPopupTitleHeight else 0.dp) +
-                (if (note != null) noteHeight else 0.dp)
+                (if (note != null) noteHeight else 0.dp) +
+                (if (foot != null) T.androidPopupRowHeight else 0.dp)
         val listRoom = room - head - T.borderWidth * 2
         val fitting = (listRoom / T.androidPopupRowHeight).toInt()
         val rows = fitting.coerceIn(1, items.size.coerceAtLeast(1))
         // A list that changes in place, as a menu opened from a row does, starts again at its top.
-        key(items.size, back?.label) { PopupList(items, rows, onDismiss) }
+        key(items.size, back?.label) { PopupList(items, rows, shown, onDismiss) }
+        if (foot != null) PopupRow(foot, onDismiss)
     }
 }
 
@@ -203,7 +226,8 @@ private const val NOTE_LINES = 3
 /**
  * The frame every Android popup shares: a scrim over the area it is placed in, and in its middle a
  * panel with a title row. [content] goes under the title and gets the height the panel may take.
- * Tapping the scrim calls [onDismiss], and so does going back unless [onBack] is given.
+ * Tapping the scrim calls [onDismiss], and so does going back unless [onBack] is given. The panel is
+ * up to [width] wide. With [drop] it hangs from a button instead of standing in the middle.
  */
 @Composable
 internal fun PopupFrame(
@@ -212,6 +236,9 @@ internal fun PopupFrame(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = onDismiss,
     sub: String? = null,
+    width: Dp = T.androidPopupMaxWidth,
+    drop: PopupDrop? = null,
+    label: String? = null,
     content: @Composable ColumnScope.(room: Dp) -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -220,14 +247,20 @@ internal fun PopupFrame(
             .fillMaxSize()
             .background(T.scrimBg)
             .clickable(interactionSource = null, indication = null, onClick = onDismiss)
-            .padding(T.androidPopupMargin),
-        contentAlignment = Alignment.Center,
+            .padding(
+                start = T.androidPopupMargin,
+                top = drop?.top ?: T.androidPopupMargin,
+                end = drop?.end ?: T.androidPopupMargin,
+                bottom = T.androidPopupMargin,
+            ),
+        contentAlignment = if (drop == null) Alignment.Center else Alignment.TopEnd,
     ) {
         val room = maxHeight
         Column(
             Modifier
-                .width(min(maxWidth, T.androidPopupMaxWidth))
-                .shadow(16.dp, RoundedCornerShape(T.radius))
+                .width(min(maxWidth, width))
+                .then(if (label != null) Modifier.semantics { paneTitle = label } else Modifier)
+                .shadow(if (drop == null) 16.dp else 6.dp, RoundedCornerShape(T.radius))
                 .background(T.bgPanel, RoundedCornerShape(T.radius))
                 .border(T.borderWidth, T.borderFrame, RoundedCornerShape(T.radius))
                 .padding(T.borderWidth)
@@ -269,9 +302,10 @@ private fun PopupTitle(
 private fun PopupList(
     items: List<PopupItem>,
     rows: Int,
+    shown: Int,
     onDismiss: () -> Unit,
 ) {
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, shown - rows + 1))
     val fling = rememberSnapFlingBehavior(state, SnapPosition.Start)
     val scrolls = items.size > rows
     Row(Modifier.fillMaxWidth().height(T.androidPopupRowHeight * rows)) {
@@ -340,11 +374,12 @@ private fun PopupRow(
             // popup of actions are not choices, so the others say nothing of it.
             .then(if (item.current) Modifier.semantics { selected = true } else Modifier)
             .then(if (item.thin && !item.rule) Modifier.thinRule() else Modifier)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = item.enabled,
                 role = Role.Button,
+                onLongClick = item.onLongClick,
             ) {
                 if (!item.stays) onDismiss()
                 item.onClick()

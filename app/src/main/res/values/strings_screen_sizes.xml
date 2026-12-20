@@ -31,6 +31,16 @@
   <string name="size_bars_heading">Bars</string>
   <!-- Group heading over other sizes that use this size's settings -->
   <string name="size_shared_heading">Also used on</string>
+  <!-- Row of a size's page -->
+  <string name="size_reset">Reset to defaults</string>
+  <!-- Reason line while that row is not available -->
+  <string name="size_reset_done">Already the defaults</string>
+  <!-- Title of the confirmation, %1$s is the size's name -->
+  <string name="size_reset_title">Reset %1$s?</string>
+  <!-- Body of the confirmation. The button is pad_reset_ok -->
+  <string name="size_reset_body">Its bars, workspace list button, Easy controls and floating keys go back to the defaults for its orientation.</string>
+  <!-- Second sentence of that body, only when other sizes share the settings -->
+  <string name="size_reset_shared">Sizes that share these settings change too.</string>
   <!-- Last row of a size's page -->
   <string name="size_remove">Remove this size</string>
   <!-- Reason line: the size cannot be removed while its settings are on screen -->
@@ -47,6 +57,8 @@
   <string name="size_action_turns">A button also turns it on and off</string>
   <!-- Detail line under the action Show or hide floating keys: it changes only the current size -->
   <string name="size_action_detail">For the screen size in use</string>
+  <!-- Switch row: a button in the tab bar that drops down the list of workspaces -->
+  <string name="size_list">Workspace list button</string>
   <!-- Row on the Accessibility page that leads to Layout, where Easy controls and floating keys are turned on and off -->
   <string name="size_where">Show or hide</string>
   <!-- Detail line of that row -->
@@ -55,14 +67,16 @@
   <string name="size_in_tab_bar">In the tab bar</string>
   <!-- Title of the popup shown when the window gets a size it never had -->
   <string name="size_new_title">New screen size</string>
-  <!-- Popup body. %1$s the new size, e.g. Landscape (800 × 360). %2$s the size used before, e.g. Portrait (360 × 640) -->
-  <string name="size_new_body">%1$s can have its own bars, Easy controls and floating keys, or the same settings as %2$s.</string>
+  <!-- Popup body. Its three parts match the three buttons. %1$s the new size, e.g. Landscape (800 × 360). %2$s the size used before, e.g. Portrait (360 × 640) -->
+  <string name="size_new_body">%1$s can start with the defaults for its orientation, get its own copy of what is on screen now, or share the settings of %2$s.</string>
   <!-- Second paragraph of the popup. Keep the › and use the app's words for Settings and Layout -->
   <string name="size_new_later">You can change this later in Settings › Layout.</string>
   <!-- Popup button, must be short: use the other size's settings -->
   <string name="size_new_same">Same settings</string>
   <!-- Popup button, must be short: give the new size its own settings -->
   <string name="size_new_own">Set up separately</string>
+  <!-- Popup button, must be short: the new size starts with the default layout of its orientation -->
+  <string name="size_new_default">Use defaults</string>
   <string name="bay_left">Left sidebar</string>
   <string name="bay_right">Right sidebar</string>
   <string name="bay_top">Top bar</string>

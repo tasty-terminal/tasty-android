@@ -65,6 +65,9 @@ internal sealed interface BayHeld {
     ) : BayHeld
 
     data object Open : BayHeld
+
+    /** The button in the tab bar that lists the workspaces. */
+    data object List : BayHeld
 }
 
 /** How a bay draws its cells: a square of the top or bottom bar, a square of a narrow sidebar, or a row with a name. */
@@ -406,12 +409,13 @@ private fun WorkspaceRow(
     }
 }
 
-/** The menu a long press on a workspace opens, under its whole name. */
-private fun workspaceMenu(
+/** The menu a long press on a workspace opens, under its whole name. [held] is what it was pressed on. */
+internal fun workspaceMenu(
     context: WorkspaceContext,
     workspace: WorkspaceSummary,
     rename: String,
     save: String,
+    held: BayHeld = BayHeld.Workspace(workspace.id.toLong()),
 ): Popup {
     val id = workspace.id.toLong()
     val input =
@@ -428,7 +432,7 @@ private fun workspaceMenu(
                 PopupItem.Action(rename) { context.openPopup(input) },
                 PopupItem.Action(context.labels.closeWorkspace, rule = true) { context.model.closeWorkspace(id) },
             ),
-        held = BayHeld.Workspace(id),
+        held = held,
     )
 }
 

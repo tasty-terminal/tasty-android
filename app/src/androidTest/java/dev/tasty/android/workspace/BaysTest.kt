@@ -18,6 +18,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
+import dev.tasty.android.core.PaneNode
+import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.EasyControls
@@ -32,6 +34,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -287,6 +290,83 @@ class BaysTest {
     }
 
     @Test
+    fun uprightTheWorkspacesDropDownFromTheirButton() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForFirstSize()
+            assertEquals(SizeSetup.defaultFor(onlySize().size), onlySize().setup)
+            val button = text(R.string.bay_workspaces)
+            shot("default-portrait")
+            press(button)
+            press(text(R.string.workspace_new))
+            waitUntil("there are two workspaces") { scenario.names().size == 2 }
+            val (first, second) = scenario.names()
+            waitUntil("the list is closed") { bounds(text(R.string.workspace_new)) == null }
+            press(button)
+            waitUntil("the list is open") { bounds(text(R.string.workspace_new)) != null }
+            shot("workspace-list")
+            press(first)
+            waitUntil("the first is on screen") {
+                scenario.onModel { m -> m.snapshot.value.let { it.activeWorkspace == it.workspaces[0].id } }
+            }
+            press(button)
+            press(second, millis = ViewConfiguration.getLongPressTimeout() * 2L)
+            waitUntil("its menu opens") { bounds(text(R.string.bay_rename_workspace)) != null }
+            shot("workspace-list-menu")
+            assertTrue(scenario.onModel { m -> m.snapshot.value.let { it.activeWorkspace == it.workspaces[0].id } })
+        }
+    }
+
+    @Test
+    fun theWorkspaceListGoesUnderMoreInANarrowPane() {
+        assumeTrue(context.resources.configuration.screenWidthDp < NARROW_WINDOW)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForFirstSize()
+            // A quarter of the window has one slot for the buttons on every phone.
+            val panes = {
+                scenario.onModel { model ->
+                    model.snapshot.value.layout.nodes
+                        .filterIsInstance<PaneNode.Pane>()
+                        .map { it.id.toLong() }
+                }
+            }
+            val first = panes().single()
+            scenario.onModel { it.splitPane(first, SplitOrientation.SIDE_BY_SIDE) }
+            waitUntil("there are two panes") { panes().size == 2 }
+            val second = panes().single { it != first }
+            scenario.onModel { it.splitPane(second, SplitOrientation.SIDE_BY_SIDE) }
+            waitUntil("there are three panes") { panes().size == 3 }
+            press(text(R.string.qa_more))
+            waitUntil("the rows of the buttons are there") { bounds(text(R.string.bay_workspaces)) != null }
+            shot("workspace-list-more")
+            press(text(R.string.bay_workspaces))
+            waitUntil("the list is in their place") { bounds(text(R.string.workspace_new)) != null }
+            shot("workspace-list-in-more")
+            press(text(R.string.workspace_new))
+            waitUntil("there are two workspaces") { scenario.names().size == 2 }
+        }
+    }
+
+    @Test
+    fun aTurnedWindowCanTakeTheDefaultLayout() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForFirstSize()
+            turn(UiAutomation.ROTATION_FREEZE_90)
+            waitUntil("the question opens") { bounds(text(R.string.size_new_default)) != null }
+            shot("size-new-three")
+            press(text(R.string.size_new_default))
+            waitUntil("there are two sizes") { settings.sizes.value.entries.size == 2 }
+            val turned =
+                settings.sizes.value.entries
+                    .last()
+            assertTrue(turned.size.landscape)
+            assertEquals(SizeSetup.defaultFor(turned.size), turned.setup)
+            assertEquals(Edge.Left, turned.setup.bayOf(BayWidget.Workspaces))
+            waitUntil("the sidebar stands") { bounds(text(R.string.bay_collapse)) != null }
+            shot("default-landscape")
+        }
+    }
+
+    @Test
     fun theKeyboardIsNoNewSize() {
         shell("settings put secure show_ime_with_hard_keyboard 1")
         setUpFirst(
@@ -350,6 +430,9 @@ class BaysTest {
     }
 
     private companion object {
+        /** A window narrower than this has one slot for the buttons in a quarter of its width, in dp. */
+        const val NARROW_WINDOW = 500
+
         const val WAIT_MS = 15_000L
         const val STEP_MS = 100L
 

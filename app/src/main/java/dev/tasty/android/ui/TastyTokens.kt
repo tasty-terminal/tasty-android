@@ -164,6 +164,7 @@ object TastyTokens {
 
     // List popup.
     val androidPopupMaxWidth = 320.dp
+    val androidPopupWideWidth = 480.dp
     val androidPopupMargin = 16.dp
     val androidPopupTitleHeight = 48.dp
     val androidPopupRowHeight = 48.dp

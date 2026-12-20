@@ -33,4 +33,14 @@ class QuickArrangementTest {
     fun noButtonsTakeNoSlot() {
         assertEquals(0, QuickArrangement.of(0, 4).slots)
     }
+
+    @Test
+    fun theWorkspaceListIsTheLastButtonAndTakesASlot() {
+        assertEquals(listOf(0, 1, QuickArrangement.LIST), QuickArrangement.of(2, 3, list = true).shown)
+        val full = QuickArrangement.of(5, 3, list = true)
+        assertEquals(listOf(0, 1, 2, 3), full.more)
+        assertEquals(listOf(4, QuickArrangement.LIST), full.shown)
+        assertEquals(listOf(0, QuickArrangement.LIST), QuickArrangement.of(1, 1, list = true).more)
+        assertEquals(listOf(QuickArrangement.LIST), QuickArrangement.of(0, 1, list = true).shown)
+    }
 }

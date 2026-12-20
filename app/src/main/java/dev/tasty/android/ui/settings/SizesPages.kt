@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -129,6 +130,8 @@ private sealed interface SizePopup {
         val size: ScreenSize,
     ) : SizePopup
 
+    data object Reset : SizePopup
+
     data object Remove : SizePopup
 }
 
@@ -176,6 +179,13 @@ private fun SizePage(
                     ) { settings.updateSetup(size) { it.copy(easy = !it.easy) } }
                 }
                 item {
+                    ListRow(
+                        stringResource(R.string.size_list),
+                        detail = stringResource(R.string.size_in_tab_bar),
+                        end = { RowSwitch(setup.list) },
+                    ) { settings.updateSetup(size) { it.copy(list = !it.list) } }
+                }
+                item {
                     val turns = easy.runs(AppAction.ToggleFloatingKeys)
                     ListRow(
                         stringResource(R.string.pad_name),
@@ -198,8 +208,16 @@ private fun SizePage(
                 }
                 item {
                     ListRow(
-                        stringResource(R.string.size_remove),
+                        stringResource(R.string.size_reset),
                         rule = true,
+                        enabled = setup != SizeSetup.defaultFor(size),
+                        reason = stringResource(R.string.size_reset_done),
+                        held = popup == SizePopup.Reset,
+                    ) { popup = SizePopup.Reset }
+                }
+                item {
+                    ListRow(
+                        stringResource(R.string.size_remove),
                         enabled = sizes.inUse(window) != entry,
                         reason = stringResource(R.string.size_remove_now),
                         held = popup == SizePopup.Remove,
@@ -225,6 +243,10 @@ private fun SizePage(
                 )
             }
 
+            SizePopup.Reset -> {
+                ResetConfirm(entry, close) { settings.updateSizes { it.defaulted(size) } }
+            }
+
             SizePopup.Remove -> {
                 // The page goes up by itself once its size is gone.
                 Confirm(
@@ -238,6 +260,26 @@ private fun SizePage(
             null -> {}
         }
     }
+}
+
+/** Asks before the size of [entry] goes back to the default layout, and says when other sizes change with it. */
+@Composable
+private fun ResetConfirm(
+    entry: SizeEntry,
+    onDismiss: () -> Unit,
+    onOk: () -> Unit,
+) {
+    val body = stringResource(R.string.size_reset_body)
+    val shared = stringResource(R.string.size_reset_shared)
+    // Sentences of Japanese and Chinese follow each other without a space.
+    val gap = if (LocalConfiguration.current.locales[0].language in setOf("ja", "zh")) "" else " "
+    Confirm(
+        title = stringResource(R.string.size_reset_title, entry.size.named()),
+        body = if (entry.uses.isEmpty()) body else body + gap + shared,
+        ok = stringResource(R.string.pad_reset_ok),
+        onDismiss = onDismiss,
+        onOk = onOk,
+    )
 }
 
 /** What is on [bay], in order. */

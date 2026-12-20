@@ -163,7 +163,11 @@ fun WorkspaceScreen(
             surfaceStates = rememberSaveableStateHolder(),
             easy = easy,
             setup = setup,
-            openQuick = (popup as? Popup.Quick)?.start,
+            openQuick =
+                (popup as? Popup.Quick)?.start
+                    ?: QuickStart.Button(QuickArrangement.LIST).takeIf {
+                        (popup as? Popup.Menu)?.held == BayHeld.List
+                    },
             bayHeld = (popup as? Popup.Menu)?.held,
             togglePad = { settings.updateSizes { all -> all.changed(window) { it.copy(pad = !it.pad) } } },
             toggleBay = { edge -> settings.updateSizes { all -> all.changed(window) { it.toggled(edge) } } },
@@ -458,8 +462,13 @@ private fun PaneView(
                 tabCount = pane.tabs.size,
                 logo = end && setup.bayOf(BayWidget.Logo) == null,
                 quick =
-                    if (end && setup.easy && setup.bayOf(BayWidget.Buttons) == null) {
-                        QuickArrangement.of(context.easy.buttons.size, quickSlots(maxWidth))
+                    if (end) {
+                        val own = setup.easy && setup.bayOf(BayWidget.Buttons) == null
+                        QuickArrangement.of(
+                            if (own) context.easy.buttons.size else 0,
+                            quickSlots(maxWidth),
+                            setup.list,
+                        )
                     } else {
                         QuickArrangement(emptyList(), emptyList())
                     },
