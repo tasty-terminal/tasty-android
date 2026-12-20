@@ -217,10 +217,13 @@ internal class PopupAction(
 /**
  * The buttons of a popup, the confirming one last: in a row at the right while every label fits on one line. Otherwise
  * all of them are stacked over the whole width in the reverse order, so the confirming one is on top, and the focus goes
- * down them as they show.
+ * down them as they show. [part] gives each button, by its label, what a run that scrolls needs on it.
  */
 @Composable
-internal fun PopupButtons(actions: List<PopupAction>) {
+internal fun PopupButtons(
+    actions: List<PopupAction>,
+    part: (String) -> Modifier = { Modifier },
+) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(T.androidPopupPaddingX)) {
         val measurer = rememberTextMeasurer()
         val style = LocalTextStyle.current.merge(buttonStyle)
@@ -233,11 +236,11 @@ internal fun PopupButtons(actions: List<PopupAction>) {
             }
         if (fits) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(T.spaceSm, Alignment.End)) {
-                actions.forEach { PopupButton(it) }
+                actions.forEach { PopupButton(it, part(it.label)) }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(T.spaceSm)) {
-                actions.asReversed().forEach { PopupButton(it, Modifier.fillMaxWidth()) }
+                actions.asReversed().forEach { PopupButton(it, part(it.label).fillMaxWidth()) }
             }
         }
     }

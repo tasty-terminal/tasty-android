@@ -11,11 +11,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -107,6 +110,48 @@ class PopupButtonsTest {
         button(OWN).assertIsDisplayed()
         button(SAME).assertIsDisplayed()
         assertTrue(bounds(SAME).bottom <= 284.dp)
+    }
+
+    @Test
+    fun aRunThatScrollsCutsNoLineAndNoButtonWhereItRests() {
+        val labels = listOf("Discard", "Cancel", "Save")
+        rule.setContent {
+            Box(Modifier.size(240.dp, 260.dp)) {
+                PopupFrame("New screen size", onDismiss = {}) {
+                    ScrollingWhole { parts ->
+                        parts.Words("A line of the body. ".repeat(6), TastyTokens.textPrimary, TastyTokens.fontSizeBody)
+                        PopupButtons(
+                            labels.map { PopupAction(it, primary = it == "Save") {} },
+                            part = { Modifier.part(parts, it) },
+                        )
+                    }
+                }
+            }
+        }
+        // In the merged tree the panel, which takes taps, stands for what is in it.
+        val run = rule.onNode(hasScrollAction(), useUnmergedTree = true)
+
+        fun noneIsCut() {
+            rule.waitForIdle()
+            val view = run.getUnclippedBoundsInRoot()
+            for (label in labels) {
+                val at = bounds(label)
+                val inside = at.top >= view.top - 1.dp && at.bottom <= view.bottom + 1.dp
+                assertTrue(
+                    "$label $at in $view",
+                    inside || at.bottom <= view.top + 1.dp || at.top >= view.bottom - 1.dp,
+                )
+            }
+        }
+        noneIsCut()
+        shot("popup-whole-start")
+        run.performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.4f, durationMillis = 400) }
+        noneIsCut()
+        shot("popup-whole-middle")
+        repeat(3) { run.performTouchInput { swipeUp() } }
+        noneIsCut()
+        shot("popup-whole-end")
+        button("Discard").assertIsDisplayed()
     }
 
     private companion object {
