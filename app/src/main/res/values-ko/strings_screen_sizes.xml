@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="size_title">화면 크기</string>
+  <string name="size_title">레이아웃</string>
   <string name="size_note">화면 크기마다 바, 손쉬운 조작, 키 리모컨을 따로 설정할 수 있습니다.</string>
   <string name="size_portrait">세로</string>
   <string name="size_landscape">가로</string>
@@ -29,7 +29,7 @@
   <string name="size_in_tab_bar">탭 바에 표시</string>
   <string name="size_new_title">새 화면 크기</string>
   <string name="size_new_body">%1$s에서는 바, 손쉬운 조작, 키 리모컨을 따로 설정하거나 %2$s에서 쓰던 설정을 공유할 수 있습니다.</string>
-  <string name="size_new_later">나중에 설정 › 화면 크기에서 변경할 수 있습니다.</string>
+  <string name="size_new_later">나중에 설정 › 레이아웃에서 변경할 수 있습니다.</string>
   <string name="size_new_same">설정 공유</string>
   <string name="size_new_own">따로 설정</string>
   <string name="bay_left">왼쪽 사이드바</string>

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- Row on the Settings page and the page's title. A size is the width and height the app's window has, e.g. portrait, landscape, split screen -->
-  <string name="size_title">Screen sizes</string>
-  <!-- Text at the top of the Screen sizes page. Easy controls and floating keys are the app's feature names, see terms -->
+  <!-- Row on the Settings page and the page's title: how the workspace is laid out at each screen size. A size is the width and height the app's window has, e.g. portrait, landscape, split screen -->
+  <string name="size_title">Layout</string>
+  <!-- Text at the top of the Layout page. Easy controls and floating keys are the app's feature names, see terms -->
   <string name="size_note">Each size has its own bars, Easy controls and floating keys.</string>
   <!-- Name of a size that is taller than wide -->
   <string name="size_portrait">Portrait</string>
@@ -47,7 +47,7 @@
   <string name="size_action_turns">A button also turns it on and off</string>
   <!-- Detail line under the action Show or hide floating keys: it changes only the current size -->
   <string name="size_action_detail">For the screen size in use</string>
-  <!-- Row on the Accessibility page that leads to Screen sizes, where Easy controls and floating keys are turned on and off -->
+  <!-- Row on the Accessibility page that leads to Layout, where Easy controls and floating keys are turned on and off -->
   <string name="size_where">Show or hide</string>
   <!-- Detail line of that row -->
   <string name="size_where_detail">Set for each screen size</string>
@@ -57,8 +57,8 @@
   <string name="size_new_title">New screen size</string>
   <!-- Popup body. %1$s the new size, e.g. Landscape (800 × 360). %2$s the size used before, e.g. Portrait (360 × 640) -->
   <string name="size_new_body">%1$s can have its own bars, Easy controls and floating keys, or the same settings as %2$s.</string>
-  <!-- Second paragraph of the popup. Keep the › and use the app's words for Settings and Screen sizes -->
-  <string name="size_new_later">You can change this later in Settings › Screen sizes.</string>
+  <!-- Second paragraph of the popup. Keep the › and use the app's words for Settings and Layout -->
+  <string name="size_new_later">You can change this later in Settings › Layout.</string>
   <!-- Popup button, must be short: use the other size's settings -->
   <string name="size_new_same">Same settings</string>
   <!-- Popup button, must be short: give the new size its own settings -->

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="size_title">屏幕尺寸</string>
+  <string name="size_title">布局</string>
   <string name="size_note">可按屏幕尺寸分别设置栏、简易操作和悬浮按键。</string>
   <string name="size_portrait">竖屏</string>
   <string name="size_landscape">横屏</string>
@@ -29,7 +29,7 @@
   <string name="size_in_tab_bar">位于标签栏</string>
   <string name="size_new_title">新屏幕尺寸</string>
   <string name="size_new_body">可单独设置 %1$s 的栏、简易操作和悬浮按键，也可与 %2$s 共用设置。</string>
-  <string name="size_new_later">之后可在设置 › 屏幕尺寸中更改。</string>
+  <string name="size_new_later">之后可在设置 › 布局中更改。</string>
   <string name="size_new_same">共用设置</string>
   <string name="size_new_own">单独设置</string>
   <string name="bay_left">左侧边栏</string>

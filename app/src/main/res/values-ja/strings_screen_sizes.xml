@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="size_title">画面サイズ</string>
+  <string name="size_title">レイアウト</string>
   <string name="size_note">バー、かんたん操作、フローティングキーは画面サイズごとに設定できます。</string>
   <string name="size_portrait">縦向き</string>
   <string name="size_landscape">横向き</string>
@@ -29,7 +29,7 @@
   <string name="size_in_tab_bar">タブバー内</string>
   <string name="size_new_title">新しい画面サイズ</string>
   <string name="size_new_body">%1$sのバー、かんたん操作、フローティングキーは、個別に設定するか、%2$sと同じ設定を使えます。</string>
-  <string name="size_new_later">設定 › 画面サイズで後から変更できます。</string>
+  <string name="size_new_later">設定 › レイアウトで後から変更できます。</string>
   <string name="size_new_same">設定を共有</string>
   <string name="size_new_own">個別に設定</string>
   <string name="bay_left">左サイドバー</string>

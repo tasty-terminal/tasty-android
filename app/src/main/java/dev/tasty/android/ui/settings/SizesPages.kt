@@ -44,7 +44,7 @@ import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * The pages of Settings › Screen sizes: the sizes with settings of their own, one size, and one of
+ * The pages of Settings › Layout: the sizes with settings of their own, one size, and one of
  * its bays. Every change is kept at once, also for a size the window does not have now.
  */
 @Composable
