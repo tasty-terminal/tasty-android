@@ -244,8 +244,8 @@ private fun DiscardPopup(
     onDiscard: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PopupFrame(stringResource(R.string.discard_title), onDismiss) { room ->
-        PopupBody(room) { BodyText(stringResource(R.string.discard_body)) }
+    PopupFrame(stringResource(R.string.discard_title), onDismiss) {
+        PopupBody { BodyText(stringResource(R.string.discard_body)) }
         PopupActions(
             stringResource(R.string.discard_keep) to onDismiss,
             stringResource(R.string.discard_ok) to {

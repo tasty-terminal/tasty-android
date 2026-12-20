@@ -366,8 +366,8 @@ private fun DeleteKeyPopup(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PopupFrame(stringResource(R.string.delete_key_title), onDismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(stringResource(R.string.delete_key_title), onDismiss) {
+        PopupBody {
             if (key.users.isEmpty()) {
                 BodyText(stringResource(R.string.delete_key_body_unused, key.name))
             } else {

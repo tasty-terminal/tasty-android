@@ -595,8 +595,8 @@ internal fun SizeQuestion(
             FileValues.size(ask.size),
             FileValues.size(ask.limit.confirm),
         )
-    PopupFrame(stringResource(R.string.size_confirm_title), { onAnswer(false) }) { room ->
-        PopupBody(room) { BodyText(body) }
+    PopupFrame(stringResource(R.string.size_confirm_title), { onAnswer(false) }) {
+        PopupBody { BodyText(body) }
         PopupActions(
             stringResource(R.string.btn_cancel) to { onAnswer(false) },
             stringResource(R.string.size_confirm_ok) to { onAnswer(true) },

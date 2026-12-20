@@ -569,8 +569,8 @@ private fun DeletePopup(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PopupFrame(stringResource(R.string.delete_host_title), onDismiss) { room ->
-        PopupBody(room) { BodyText(stringResource(R.string.delete_host_body, alias)) }
+    PopupFrame(stringResource(R.string.delete_host_title), onDismiss) {
+        PopupBody { BodyText(stringResource(R.string.delete_host_body, alias)) }
         PopupActions(
             stringResource(R.string.cancel) to onDismiss,
             stringResource(R.string.delete_host_ok) to {

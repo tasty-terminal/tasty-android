@@ -255,8 +255,8 @@ fun FeedbackPopup(
 ) {
     val title = feedback.title ?: feedback.body
     val body = feedback.body.takeIf { feedback.title != null }?.text()
-    PopupFrame(title?.text().orEmpty(), onDismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(title?.text().orEmpty(), onDismiss) {
+        PopupBody {
             body?.let { BodyText(it) }
             feedback.detail?.let { DetailText(it) }
         }

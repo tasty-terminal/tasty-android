@@ -1,7 +1,6 @@
 package dev.tasty.android.ui.settings
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,7 +31,8 @@ import dev.tasty.android.settings.Preset
 import dev.tasty.android.settings.Recording
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PageBandView
-import dev.tasty.android.ui.PopupButton
+import dev.tasty.android.ui.PopupAction
+import dev.tasty.android.ui.PopupButtons
 import dev.tasty.android.ui.PopupFrame
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
@@ -324,8 +324,8 @@ private fun ActionPage(
             }
         }
         conflict?.let { (chord, owner) ->
-            PopupFrame(stringResource(R.string.keybind_conflict_title), { conflict = null }) { room ->
-                PopupBody(room) {
+            PopupFrame(stringResource(R.string.keybind_conflict_title), { conflict = null }) {
+                PopupBody {
                     Text(
                         stringResource(R.string.keybind_conflict_body, chord.label, stringResource(owner.label), name),
                         color = T.textPrimary,
@@ -419,12 +419,7 @@ private fun RecordPopup(
                 }
             Reason(stringResource(reason), Modifier.padding(top = T.spaceXs), tone)
         }
-        Row(
-            Modifier.fillMaxWidth().padding(T.androidPopupPaddingX),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            PopupButton(stringResource(R.string.btn_cancel), primary = false, enabled = true, onClick = onDismiss)
-        }
+        PopupButtons(listOf(PopupAction(stringResource(R.string.btn_cancel), primary = false, onClick = onDismiss)))
     }
 }
 
@@ -436,8 +431,8 @@ private fun UnsavedPopup(
     onDismiss: () -> Unit,
     vararg buttons: Pair<String, () -> Unit>,
 ) {
-    PopupFrame(title, onDismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(title, onDismiss) {
+        PopupBody {
             Text(
                 pluralStringResource(R.plurals.keybind_unsaved_body, count, count),
                 color = T.textPrimary,

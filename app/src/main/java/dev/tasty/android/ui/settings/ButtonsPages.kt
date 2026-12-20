@@ -204,8 +204,8 @@ internal fun Confirm(
     onDismiss: () -> Unit,
     onOk: () -> Unit,
 ) {
-    PopupFrame(title, onDismiss) { room ->
-        PopupBody(room) { Text(body, color = T.textPrimary, fontSize = T.androidPopupFontSize) }
+    PopupFrame(title, onDismiss) {
+        PopupBody { Text(body, color = T.textPrimary, fontSize = T.androidPopupFontSize) }
         PopupActions(
             stringResource(R.string.btn_cancel) to onDismiss,
             ok to {

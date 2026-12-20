@@ -111,8 +111,8 @@ internal fun NewSizePopup(
     onDismiss: () -> Unit,
 ) {
     val before = sizes.before(window) ?: return
-    PopupFrame(stringResource(R.string.size_new_title), onDismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(stringResource(R.string.size_new_title), onDismiss) {
+        PopupBody {
             Text(
                 stringResource(R.string.size_new_body, window.named(), before.named()),
                 color = T.textPrimary,

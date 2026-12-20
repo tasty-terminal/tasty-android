@@ -8,9 +8,12 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -18,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +46,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -50,6 +55,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import dev.tasty.android.ui.parts.Reason
 import dev.tasty.android.ui.parts.ReasonTone
 import dev.tasty.android.ui.TastyTokens as T
@@ -124,13 +131,12 @@ fun InputPopup(
                 ReasonTone.Error,
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(T.androidPopupPaddingX),
-            horizontalArrangement = Arrangement.spacedBy(T.spaceSm, Alignment.End),
-        ) {
-            PopupButton(cancelLabel, primary = false, enabled = true, onClick = onDismiss)
-            PopupButton(confirmLabel, primary = true, enabled = !blank && reason == null, onClick = confirm)
-        }
+        PopupButtons(
+            listOf(
+                PopupAction(cancelLabel, primary = false, onClick = onDismiss),
+                PopupAction(confirmLabel, primary = true, enabled = !blank && reason == null, onClick = confirm),
+            ),
+        )
     }
 }
 
@@ -200,14 +206,53 @@ internal fun PopupField(
     }
 }
 
-/** A button in the popup's action row. The primary one is filled; a disabled one stays in place. */
+/** A button of a popup: the [primary] one is filled, and one that is not [enabled] stays in place. */
+internal class PopupAction(
+    val label: String,
+    val primary: Boolean,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * The buttons of a popup, the confirming one last: in a row at the right while every label fits on one line. Otherwise
+ * all of them are stacked over the whole width in the reverse order, so the confirming one is on top, and the focus goes
+ * down them as they show.
+ */
 @Composable
-internal fun PopupButton(
-    label: String,
-    primary: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
+internal fun PopupButtons(actions: List<PopupAction>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(T.androidPopupPaddingX)) {
+        val measurer = rememberTextMeasurer()
+        val style = LocalTextStyle.current.merge(buttonStyle)
+        val fits =
+            with(LocalDensity.current) {
+                val gaps = T.spaceSm.roundToPx() * (actions.size - 1)
+                val padding = T.androidPopupPaddingX.roundToPx() * 2
+                val labels = actions.sumOf { measurer.measure(it.label, style, maxLines = 1).size.width + padding }
+                labels + gaps <= constraints.maxWidth
+            }
+        if (fits) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(T.spaceSm, Alignment.End)) {
+                actions.forEach { PopupButton(it) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(T.spaceSm)) {
+                actions.asReversed().forEach { PopupButton(it, Modifier.fillMaxWidth()) }
+            }
+        }
+    }
+}
+
+private val buttonStyle = TextStyle(fontSize = T.androidPopupFontSize, fontWeight = T.fontWeightSemibold)
+
+/** One button of a popup. A label wider than it wraps and makes it taller: no label is cut. */
+@Composable
+private fun PopupButton(
+    action: PopupAction,
+    modifier: Modifier = Modifier,
 ) {
+    val primary = action.primary
+    val enabled = action.enabled
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -225,8 +270,8 @@ internal fun PopupButton(
             else -> T.textPrimary
         }
     Box(
-        Modifier
-            .height(T.androidPopupRowHeight)
+        modifier
+            .heightIn(min = T.androidPopupRowHeight)
             .drawBehind {
                 if (focused) {
                     // The focus ring sits one border width outside the button.
@@ -247,10 +292,10 @@ internal fun PopupButton(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
-            ).padding(horizontal = T.androidPopupPaddingX),
+                onClick = action.onClick,
+            ).padding(horizontal = T.androidPopupPaddingX, vertical = T.spaceSm),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = ink, fontSize = T.androidPopupFontSize, fontWeight = T.fontWeightSemibold, maxLines = 1)
+        Text(action.label, color = ink, textAlign = TextAlign.Center, style = LocalTextStyle.current.merge(buttonStyle))
     }
 }

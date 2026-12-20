@@ -2,9 +2,8 @@ package dev.tasty.android.ui.remote
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
@@ -25,11 +23,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.Dp
 import dev.tasty.android.net.SshQuestion
 import dev.tasty.android.net.SshQuestionHandle
 import dev.tasty.android.net.SshQuestionScreen
-import dev.tasty.android.ui.PopupButton
+import dev.tasty.android.ui.PopupAction
+import dev.tasty.android.ui.PopupButtons
 import dev.tasty.android.ui.PopupField
 import dev.tasty.android.ui.PopupFrame
 import io.github.tasty_terminal.tasty.R
@@ -131,8 +129,8 @@ internal fun SecretPopup(
         values[0] = TextFieldValue("")
         onAnswer(typed)
     }
-    PopupFrame(title, onDismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(title, onDismiss) {
+        PopupBody {
             for (line in lines) BodyText(line)
             PopupField(
                 values[0],
@@ -164,8 +162,8 @@ private fun RoundPopup(
         for (i in values.indices) values[i] = TextFieldValue("")
         handle.answer(typed)
     }
-    PopupFrame(stringResource(R.string.ssh_round_title), handle::dismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(stringResource(R.string.ssh_round_title), handle::dismiss) {
+        PopupBody {
             if (round.name.isNotBlank() || round.instructions.isNotBlank()) {
                 CaptionText(stringResource(R.string.ssh_server_says))
                 if (round.name.isNotBlank()) BodyText(round.name)
@@ -200,8 +198,8 @@ private fun HostKeyPopup(
     key: SshQuestion.HostKey,
     handle: SshQuestionHandle,
 ) {
-    PopupFrame(stringResource(R.string.ssh_host_key_title), handle::dismiss) { room ->
-        PopupBody(room) {
+    PopupFrame(stringResource(R.string.ssh_host_key_title), handle::dismiss) {
+        PopupBody {
             BodyText(stringResource(R.string.ssh_host_key_unknown, key.host))
             CaptionText(stringResource(R.string.ssh_host_key_type))
             BodyText(key.keyType)
@@ -216,16 +214,13 @@ private fun HostKeyPopup(
     }
 }
 
-/** The scrolling body of a popup, leaving [room] for the title and the action row. */
+/** The body of a popup. It scrolls in what the title and the buttons, however tall, leave of the height. */
 @Composable
-internal fun PopupBody(
-    room: Dp,
-    content: @Composable () -> Unit,
-) {
+internal fun ColumnScope.PopupBody(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(max = room - T.androidPopupTitleHeight - T.androidPopupRowHeight - T.androidPopupPaddingX * 2)
+            .weight(1f, fill = false)
             .verticalScroll(rememberScrollState())
             .padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, top = T.androidPopupPaddingX),
         verticalArrangement = Arrangement.spacedBy(T.spaceSm),
@@ -234,17 +229,14 @@ internal fun PopupBody(
     }
 }
 
-/** The action row: the last action is the primary one. */
+/** The buttons of a popup: the last action is the primary one. */
 @Composable
 internal fun PopupActions(vararg actions: Pair<String, () -> Unit>) {
-    Row(
-        Modifier.fillMaxWidth().padding(T.androidPopupPaddingX),
-        horizontalArrangement = Arrangement.spacedBy(T.spaceSm, Alignment.End),
-    ) {
-        actions.forEachIndexed { index, (label, onClick) ->
-            PopupButton(label, primary = index == actions.lastIndex, enabled = true, onClick = onClick)
-        }
-    }
+    PopupButtons(
+        actions.mapIndexed { index, (label, onClick) ->
+            PopupAction(label, primary = index == actions.lastIndex, onClick = onClick)
+        },
+    )
 }
 
 @Composable
