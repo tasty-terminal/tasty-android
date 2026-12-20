@@ -466,7 +466,8 @@ private fun SurfaceView(
                     update = { view ->
                         view.onTap = { if (!focused) model.focusSurface(surfaceId) }
                         view.covered = scope.context.pageOpen || !scope.context.terminalFocused
-                        view.active = focused
+                        // Each update of an active view asks for the focus, so it is not active under what took it.
+                        view.active = focused && !scope.context.popupOpen
                         view.lit = lit
                         // Take the focus back once a popup that held it closes.
                         if (focused && !scope.context.popupOpen && !view.hasFocus()) view.requestFocus()
