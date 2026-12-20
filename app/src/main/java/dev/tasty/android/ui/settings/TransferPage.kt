@@ -308,17 +308,7 @@ private fun ImportRows(
             }
         }
         if (changes.controls) {
-            val onOff = { on: Boolean -> if (on) R.string.value_on else R.string.value_off }
             item { GroupHeading(stringResource(R.string.settings_accessibility), rule = rule) }
-            if (changes.easyOn) {
-                item {
-                    ListRow(
-                        stringResource(R.string.a11y_easy),
-                        detail = stringResource(R.string.compare_now, stringResource(onOff(now.easy.on))),
-                        end = { RowValue(stringResource(onOff(file.easy.on))) },
-                    )
-                }
-            }
             if (changes.buttons) {
                 item {
                     val was = now.easy.buttons.size
@@ -336,28 +326,17 @@ private fun ImportRows(
             }
             val was = now.pad
             val next = file.pad
-            if (was != null && next != null) {
-                if (changes.padOn) {
-                    item {
-                        ListRow(
-                            stringResource(R.string.pad_name),
-                            detail = stringResource(R.string.compare_now, stringResource(onOff(was.on))),
-                            end = { RowValue(stringResource(onOff(next.on))) },
-                        )
-                    }
-                }
-                if (changes.padKeys) {
-                    item {
-                        ListRow(
-                            stringResource(R.string.pad_layout),
-                            detail =
-                                stringResource(
-                                    R.string.compare_now,
-                                    pluralStringResource(R.plurals.count_keys, was.count, was.count),
-                                ),
-                            end = { RowValue(pluralStringResource(R.plurals.count_keys, next.count, next.count)) },
-                        )
-                    }
+            if (was != null && next != null && changes.padKeys) {
+                item {
+                    ListRow(
+                        stringResource(R.string.pad_layout),
+                        detail =
+                            stringResource(
+                                R.string.compare_now,
+                                pluralStringResource(R.plurals.count_keys, was.count, was.count),
+                            ),
+                        end = { RowValue(pluralStringResource(R.plurals.count_keys, next.count, next.count)) },
+                    )
                 }
             }
         }

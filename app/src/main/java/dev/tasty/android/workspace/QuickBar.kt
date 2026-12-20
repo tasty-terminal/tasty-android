@@ -89,9 +89,16 @@ internal fun WorkspaceContext.canRun(action: AppAction): Boolean {
     val tab = pane?.tabs?.firstOrNull { it.id == pane.activeTab }
     return when (action) {
         AppAction.NewWorkspace, AppAction.CloseWorkspace -> true
+
         AppAction.ToggleFloatingKeys, AppAction.CloseMenu -> true
+
+        AppAction.ToggleLeftBay, AppAction.ToggleRightBay, AppAction.ToggleTopBay, AppAction.ToggleBottomBay,
+        -> action.edge?.let { setup.bay(it).on } == true
+
         AppAction.SplitPaneRight, AppAction.SplitPaneDown, AppAction.ClosePane, AppAction.NewTab -> pane != null
+
         AppAction.CloseTab, AppAction.RenameTab -> tab != null
+
         AppAction.SplitSurfaceRight, AppAction.SplitSurfaceDown, AppAction.CloseSurface -> tab != null
     }
 }
@@ -152,23 +159,62 @@ internal fun WorkspaceContext.run(action: AppAction) {
             togglePad()
         }
 
+        AppAction.ToggleLeftBay, AppAction.ToggleRightBay, AppAction.ToggleTopBay, AppAction.ToggleBottomBay -> {
+            action.edge?.let(toggleBay)
+        }
+
         AppAction.CloseMenu -> {}
     }
 }
 
+/** Whether the button [entry] can be pressed now: a menu always opens. */
+internal fun WorkspaceContext.canPress(entry: QuickEntry): Boolean =
+    (entry as? QuickEntry.Run)?.let { canRun(it.action) } ?: true
+
+/** Presses the Easy controls button at [index]: runs its action or opens its menu. */
+internal fun WorkspaceContext.press(index: Int) {
+    when (val entry = easy.buttons.getOrNull(index)) {
+        is QuickEntry.Run -> {
+            run(entry.action)
+        }
+
+        is QuickEntry.Menu -> {
+            openPopup(Popup.Quick(QuickStart.Button(index)))
+        }
+
+        null -> {}
+    }
+}
+
+/** The icon of the button [entry] of [easy], in [ink]. */
+@Composable
+internal fun EntryGlyph(
+    entry: QuickEntry,
+    easy: EasyControls,
+    ink: Color,
+) {
+    QuickIcon(
+        entry.icon,
+        defaultIcon(entry),
+        ink,
+        enabled = ink != T.textDisabled,
+        user = easy.icons[(entry.icon as? IconRef.User)?.file],
+    )
+}
+
 /**
- * The Easy controls buttons of the pane at the top right, left of the logo at [logoX]. Each is a
+ * The Easy controls buttons of the pane at the top right, ending at [endX]: the logo, or the pane's edge. Each is a
  * tab bar button, its target reaching below the bar; a rule parts them from the tabs and +.
  */
 @Composable
 internal fun QuickBar(
     easy: EasyControls,
     arrangement: QuickArrangement,
-    logoX: Dp,
+    endX: Dp,
     context: WorkspaceContext,
 ) {
     if (arrangement.slots == 0) return
-    val start = logoX - T.androidTabButtonWidth * arrangement.slots
+    val start = endX - T.androidTabButtonWidth * arrangement.slots
     Box(
         Modifier
             .offset(x = start)
@@ -191,28 +237,14 @@ internal fun QuickBar(
     }
     for (index in arrangement.shown) {
         val entry = easy.buttons[index]
-        val enabled = (entry as? QuickEntry.Run)?.let { context.canRun(it.action) } ?: true
         QuickButton(
             x = x,
             label = entry.label(),
             menu = entry is QuickEntry.Menu,
-            enabled = enabled,
+            enabled = context.canPress(entry),
             held = held == QuickStart.Button(index),
-            onClick = {
-                when (entry) {
-                    is QuickEntry.Run -> context.run(entry.action)
-                    is QuickEntry.Menu -> context.openPopup(Popup.Quick(QuickStart.Button(index)))
-                }
-            },
-        ) { ink ->
-            QuickIcon(
-                entry.icon,
-                defaultIcon(entry),
-                ink,
-                enabled,
-                user = easy.icons[(entry.icon as? IconRef.User)?.file],
-            )
-        }
+            onClick = { context.press(index) },
+        ) { ink -> EntryGlyph(entry, easy, ink) }
         x += T.androidTabButtonWidth
     }
 }

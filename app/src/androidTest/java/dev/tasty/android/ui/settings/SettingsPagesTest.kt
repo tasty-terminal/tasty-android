@@ -4,17 +4,25 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
+import dev.tasty.android.settings.BayWidget
+import dev.tasty.android.settings.BayWidth
 import dev.tasty.android.settings.EasyControls
+import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.IconRef
 import dev.tasty.android.settings.KeyChord
+import dev.tasty.android.settings.QuickEntry
+import dev.tasty.android.settings.ScreenSize
+import dev.tasty.android.settings.ScreenSizes
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.theme.TastyTheme
@@ -31,7 +39,7 @@ import org.junit.runner.RunWith
 
 /**
  * Walks the Settings pages on a device: every page goes back by its own back button, the
- * Easy controls switch is kept, and each page is saved as a screenshot
+ * settings of a screen size are kept, and each page is saved as a screenshot
  * ([dev.tasty.android.ui.ScreenShots]) for the review of the screens.
  */
 @RunWith(AndroidJUnit4::class)
@@ -70,12 +78,14 @@ class SettingsPagesTest {
     @Before
     fun firstSetup() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.updateSizes { ScreenSizes() }
         settings.keyDraft.value = null
     }
 
     @After
     fun putBack() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.updateSizes { ScreenSizes() }
         settings.keyDraft.value = null
     }
 
@@ -106,13 +116,73 @@ class SettingsPagesTest {
     }
 
     @Test
-    fun theEasyControlsSwitchIsKept() {
+    fun aScreenSizeAndItsBaysAreSetAndKept() {
+        // One size this window cannot have, so every step works on a size that is not on screen.
+        val size = ScreenSize(360, 5000)
+        settings.updateSizes { it.rested(size).setUp(ScreenSize(5000, 360)).shared(ScreenSize(400, 420), size) }
+        val setup = { settings.sizes.value.setup(size) }
+        open()
+        tap(R.string.size_title)
+        shot("sizes")
+        rule.onNodeWithText(context.resources.getQuantityString(R.plurals.size_also, 1, 1, size.numbers)).performClick()
+        rule.waitForIdle()
+        shot("size")
+        tap(R.string.bay_left)
+        rule.onNodeWithText(text(R.string.bay_add)).assertIsNotEnabled()
+        tap(R.string.bay_use)
+        assertEquals(BayWidth.Narrow, setup().bay(Edge.Left).width)
+        for (widget in listOf(R.string.bay_logo, R.string.bay_workspaces)) {
+            tap(R.string.bay_add)
+            tap(widget)
+        }
+        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), setup().bay(Edge.Left).widgets)
+        shot("size-bay")
+        tap(R.string.bay_width)
+        rule.onNodeWithText(text(R.string.bay_wide)).assertIsNotEnabled()
+        shot("size-bay-width")
+        tap(R.string.bay_medium)
+        assertEquals(BayWidth.Medium, setup().bay(Edge.Left).width)
+        back()
+        tap(R.string.bay_top)
+        tap(R.string.bay_use)
+        tap(R.string.bay_add)
+        rule.onNodeWithText(text(R.string.bay_workspaces)).assertIsNotEnabled()
+        shot("size-bay-add")
+        // Picked here, the logo leaves the sidebar.
+        tap(R.string.bay_logo)
+        assertEquals(listOf(BayWidget.Workspaces), setup().bay(Edge.Left).widgets)
+        assertEquals(Edge.Top, setup().bayOf(BayWidget.Logo))
+        back()
+        shot("size-edited")
+        tap(R.string.a11y_easy)
+        assertFalse(setup().easy)
+        val other = ScreenSize(5000, 360)
+        assertTrue(
+            settings.sizes.value
+                .setup(other)
+                .easy,
+        )
+    }
+
+    @Test
+    fun theActionsOfTheBaysAreListed() {
+        settings.updateEasy { it.copy(buttons = listOf(QuickEntry.Run(AppAction.ToggleLeftBay))) }
         open()
         tap(R.string.settings_accessibility)
-        tap(R.string.a11y_easy)
-        assertEquals(false, settings.easy.value.on)
-        tap(R.string.a11y_easy)
-        assertEquals(true, settings.easy.value.on)
+        tap(R.string.a11y_buttons)
+        tap(R.string.bay_toggle_left)
+        rule.onNodeWithText(text(R.string.size_action_detail)).assertExists()
+        shot("button-bay-action")
+        back()
+        back()
+        tap(R.string.size_where)
+        rule.onNodeWithText(text(R.string.size_note)).assertExists()
+        back()
+        back()
+        tap(R.string.settings_keys)
+        tap(R.string.size_bars_heading)
+        rule.onNodeWithText(text(R.string.bay_toggle_bottom)).assertExists()
+        shot("settings-keys-bays")
     }
 
     private fun cell(

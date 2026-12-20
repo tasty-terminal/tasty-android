@@ -134,8 +134,6 @@
   <string name="btn_discard">Discard</string>
   <!-- Switch row. The mode that shows a bar of buttons beside the logo -->
   <string name="a11y_easy">Easy controls</string>
-  <!-- Detail line of the Easy controls row -->
-  <string name="a11y_easy_detail">Buttons beside the logo</string>
   <!-- Row under Easy controls and the title of the page it opens -->
   <string name="a11y_buttons">Buttons</string>
   <!-- End value of the Buttons row -->

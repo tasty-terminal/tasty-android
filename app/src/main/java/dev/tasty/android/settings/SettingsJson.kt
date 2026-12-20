@@ -7,12 +7,17 @@ import org.json.JSONObject
  * The JSON form of the app's settings, the same in the app's own storage and in a settings file.
  *
  * Keybindings are an object of action ids, each an array of the desktop's key tokens. Easy controls
- * are `on`, the `buttons` and the `icons` the buttons use: a button or item is an object with
+ * are the `buttons` and the `icons` the buttons use: a button or item is an object with
  * `run` (an action id) or `menu` (its `items` and `number`), and may have `name`, `note` and
  * `icon`. Words are a string the user typed, `{"given": id}` or `{"action": id}`; an icon is `{"tasty": name}` or
- * `{"user": file}`. The floating keys are `on`, `rows`, `cols` and `keys`, one per cell in reading
+ * `{"user": file}`. The floating keys are `rows`, `cols` and `keys`, one per cell in reading
  * order: null, or an object with `key` (a key token) and maybe `icon`. A name the app does not
- * know is left out where it is read, so a file from a newer app still reads.
+ * know is left out where it is read, so a file from a newer app still reads. Easy controls and the
+ * floating keys of an app from before screen sizes also have `on`, which [wasOn] reads.
+ *
+ * Screen sizes are the `sizes` with settings of their own, each with `width`, `height`, `split`,
+ * `setup` and the sizes that use it (`uses`), the setup before there is one (`first`) and the `last`
+ * size. A setup is `bars` by edge, `easy`, `pad` and `place`.
  */
 object SettingsJson {
     fun keys(keys: Keybindings): JSONObject =
@@ -33,7 +38,6 @@ object SettingsJson {
 
     fun easy(easy: EasyControls): JSONObject =
         JSONObject().apply {
-            put("on", easy.on)
             put("buttons", entries(easy.buttons))
             put(
                 "icons",
@@ -50,7 +54,6 @@ object SettingsJson {
     fun easy(json: JSONObject): EasyControls {
         val icons = json.optJSONObject("icons") ?: JSONObject()
         return EasyControls(
-            on = json.optBoolean("on", true),
             buttons = entries(json.optJSONArray("buttons")).take(EasyControls.MAX_BUTTONS),
             icons =
                 icons.keys().asSequence().associateWith { file ->
@@ -61,7 +64,6 @@ object SettingsJson {
 
     fun pad(pad: FloatingKeys): JSONObject =
         JSONObject().apply {
-            put("on", pad.on)
             put("rows", pad.rows)
             put("cols", pad.cols)
             val cells =
@@ -82,12 +84,108 @@ object SettingsJson {
         val cols = json.optInt("cols", first.cols).coerceIn(1, FloatingKeys.MAX_COLS)
         val keys = json.optJSONArray("keys") ?: JSONArray()
         return FloatingKeys(
-            on = json.optBoolean("on", first.on),
             rows = rows,
             cols = cols,
             keys = List(rows * cols) { index -> keys.optJSONObject(index)?.let(::padKey) },
         )
     }
+
+    /** The `on` of [json], Easy controls or floating keys written before screen sizes were. */
+    fun wasOn(json: JSONObject): Boolean = json.optBoolean("on", true)
+
+    fun sizes(sizes: ScreenSizes): JSONObject =
+        JSONObject().apply {
+            put(
+                "sizes",
+                JSONArray(
+                    sizes.entries.map { entry ->
+                        size(entry.size)
+                            .put("setup", setup(entry.setup))
+                            .put("uses", JSONArray(entry.uses.map(::size)))
+                    },
+                ),
+            )
+            put("first", setup(sizes.first))
+            sizes.last?.let { put("last", size(it)) }
+        }
+
+    /** Screen sizes read from [json]; a size that cannot be read is left out. */
+    fun sizes(json: JSONObject): ScreenSizes =
+        ScreenSizes(
+            entries =
+                objects(json.optJSONArray("sizes")).mapNotNull { entry ->
+                    size(entry)?.let { size ->
+                        SizeEntry(
+                            size,
+                            setup(entry.optJSONObject("setup") ?: JSONObject()),
+                            objects(entry.optJSONArray("uses")).mapNotNull(::size),
+                        )
+                    }
+                },
+            first = setup(json.optJSONObject("first") ?: JSONObject()),
+            last = json.optJSONObject("last")?.let(::size),
+        )
+
+    private fun size(size: ScreenSize): JSONObject =
+        JSONObject().put("width", size.width).put("height", size.height).put("split", size.split)
+
+    private fun size(json: JSONObject): ScreenSize? {
+        val width = json.optInt("width")
+        val height = json.optInt("height")
+        if (width <= 0 || height <= 0) return null
+        return ScreenSize(width, height, json.optBoolean("split"))
+    }
+
+    private fun setup(setup: SizeSetup): JSONObject =
+        JSONObject().apply {
+            put("bars", JSONObject().apply { for ((edge, bay) in setup.bays) put(edge.id, bay(bay)) })
+            put("easy", setup.easy)
+            put("pad", setup.pad)
+            put("place", place(setup.place))
+        }
+
+    private fun setup(json: JSONObject): SizeSetup {
+        val bars = json.optJSONObject("bars") ?: JSONObject()
+        val held = mutableSetOf<BayWidget>()
+        return SizeSetup(
+            bays =
+                Edge.entries
+                    .mapNotNull { edge -> bars.optJSONObject(edge.id)?.let { edge to bay(edge, it, held) } }
+                    .toMap(),
+            easy = json.optBoolean("easy", true),
+            pad = json.optBoolean("pad", true),
+            place = json.optJSONObject("place")?.let(::place) ?: PadPlace.FIRST,
+        )
+    }
+
+    private fun bay(bay: Bay): JSONObject =
+        JSONObject().apply {
+            put("on", bay.on)
+            put("collapsed", bay.collapsed)
+            bay.width?.let { put("width", it.id) }
+            put("widgets", JSONArray(bay.widgets.map { it.id }))
+        }
+
+    /** The bay of [edge]. A widget stands in one place, so one that is already [held] is left out. */
+    private fun bay(
+        edge: Edge,
+        json: JSONObject,
+        held: MutableSet<BayWidget>,
+    ): Bay {
+        val widgets = json.optJSONArray("widgets") ?: JSONArray()
+        return Bay(
+            on = json.optBoolean("on"),
+            collapsed = json.optBoolean("collapsed"),
+            width = BayWidth.of(json.optString("width")),
+            widgets =
+                (0 until widgets.length())
+                    .mapNotNull { BayWidget.of(widgets.optString(it)) }
+                    .filter { it.fits(edge) && held.add(it) },
+        )
+    }
+
+    private fun objects(array: JSONArray?): List<JSONObject> =
+        (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
 
     private fun padKey(json: JSONObject): PadKey? =
         KeyChord.parse(json.optString("key"))?.takeIf { it.keyCode != null }?.let { PadKey(it, icon(json)) }

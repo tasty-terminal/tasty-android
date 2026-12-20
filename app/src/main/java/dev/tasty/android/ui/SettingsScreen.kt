@@ -22,10 +22,10 @@ import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.parts.Band
+import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
-import dev.tasty.android.ui.parts.RowSwitch
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.settings.ButtonsPages
 import dev.tasty.android.ui.settings.FloatingKeysPages
@@ -35,6 +35,7 @@ import dev.tasty.android.ui.settings.KeysPages
 import dev.tasty.android.ui.settings.PageBand
 import dev.tasty.android.ui.settings.SettingsNav
 import dev.tasty.android.ui.settings.SettingsPage
+import dev.tasty.android.ui.settings.SizesPages
 import dev.tasty.android.ui.settings.TransferPage
 import io.github.tasty_terminal.tasty.R
 
@@ -65,6 +66,13 @@ fun SettingsScreen(
 
             SettingsPage.Accessibility -> {
                 AccessibilityPage(nav)
+            }
+
+            SettingsPage.Sizes,
+            is SettingsPage.Size,
+            is SettingsPage.SizeBay,
+            -> {
+                SizesPages(page, nav)
             }
 
             SettingsPage.Keys,
@@ -131,6 +139,7 @@ private fun RootPage(nav: SettingsNav) {
                     chevron = true,
                 ) { nav.open(SettingsPage.General) }
             }
+            item { ListRow(stringResource(R.string.size_title), chevron = true) { nav.open(SettingsPage.Sizes) } }
             item { ListRow(stringResource(R.string.settings_keys), chevron = true) { nav.open(SettingsPage.Keys) } }
             item {
                 ListRow(stringResource(R.string.settings_accessibility), chevron = true) {
@@ -205,8 +214,8 @@ private fun GeneralPage(nav: SettingsNav) {
 }
 
 /**
- * Accessibility: the switch of Easy controls and the way to its buttons, then the same two rows for
- * the floating keys. Both can be set while they are off.
+ * Accessibility: what the Easy controls buttons and the floating keys are, the same at every screen
+ * size. Whether they show is set for each size, so the last row leads to the screen sizes.
  */
 @Composable
 private fun AccessibilityPage(nav: SettingsNav) {
@@ -215,14 +224,7 @@ private fun AccessibilityPage(nav: SettingsNav) {
     val pad by settings.pad.collectAsStateWithLifecycle()
     PageFrame(stringResource(R.string.settings_accessibility), onBack = nav::up) {
         RowList {
-            item {
-                ListRow(
-                    name = stringResource(R.string.a11y_easy),
-                    detail = stringResource(R.string.a11y_easy_detail),
-                    end = { RowSwitch(easy.on) },
-                    onClick = { settings.updateEasy { it.copy(on = !it.on) } },
-                )
-            }
+            item { GroupHeading(stringResource(R.string.a11y_easy)) }
             item {
                 ListRow(
                     name = stringResource(R.string.a11y_buttons),
@@ -235,21 +237,22 @@ private fun AccessibilityPage(nav: SettingsNav) {
                     onClick = { nav.open(SettingsPage.Buttons) },
                 )
             }
-            item {
-                ListRow(
-                    name = stringResource(R.string.pad_name),
-                    detail = stringResource(R.string.pad_detail),
-                    end = { RowSwitch(pad.on) },
-                    rule = true,
-                    onClick = { settings.updatePad { it.copy(on = !it.on) } },
-                )
-            }
+            item { GroupHeading(stringResource(R.string.pad_name), rule = true) }
             item {
                 ListRow(
                     name = stringResource(R.string.pad_layout),
                     end = { RowValue(pluralStringResource(R.plurals.count_keys, pad.count, pad.count)) },
                     chevron = true,
                     onClick = { nav.open(SettingsPage.Pad) },
+                )
+            }
+            item {
+                ListRow(
+                    name = stringResource(R.string.size_where),
+                    detail = stringResource(R.string.size_where_detail),
+                    chevron = true,
+                    rule = true,
+                    onClick = { nav.open(SettingsPage.Sizes) },
                 )
             }
         }

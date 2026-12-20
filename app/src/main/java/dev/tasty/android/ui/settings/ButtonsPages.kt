@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,15 +32,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.tasty.android.settings.ActionGroup
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.EasyControls
@@ -76,8 +76,9 @@ import dev.tasty.android.ui.quickIconLabel
 import dev.tasty.android.ui.remote.PopupActions
 import dev.tasty.android.ui.remote.PopupBody
 import dev.tasty.android.ui.remote.displayName
+import dev.tasty.android.ui.windowSize
 import dev.tasty.android.workspace.QuickArrangement
-import dev.tasty.android.workspace.quickSlots
+import dev.tasty.android.workspace.buttonSlots
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,7 +116,8 @@ internal fun ButtonsPages(
             ButtonIconPage(page, nav, easy, settings)
         }
 
-        SettingsPage.Root, SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
+        SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+        SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Transfer,
         SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
         is SettingsPage.PadIcon,
@@ -173,7 +175,7 @@ private fun KindList(
 
 /** The list a row's More button opens: move up, move down, then remove after a rule. */
 @Composable
-private fun RowMenu(
+internal fun RowMenu(
     name: String,
     index: Int,
     count: Int,
@@ -329,15 +331,12 @@ private fun ButtonsPage(
     val full = count >= EasyControls.MAX_BUTTONS
     var adding by remember { mutableStateOf(false) }
     val rows = remember { RowsState() }
-    // The bar's arrangement at the window's width now, as the bar itself has it.
-    val width =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp()
-        }
-    val under = QuickArrangement.of(count, quickSlots(width)).more.toSet()
+    val sizes by settings.sizes.collectAsStateWithLifecycle()
+    val setup = sizes.setup(windowSize())
     val add = TitleAction(TastyIcons.plus, stringResource(R.string.qa_add_button), enabled = !full) { adding = true }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The buttons' arrangement in the window now, as the tab bar or the bay that holds them has it.
+        val under = QuickArrangement.of(count, setup.buttonSlots(maxWidth, maxHeight, count)).more.toSet()
         PageFrame(
             stringResource(R.string.a11y_buttons),
             onBack = nav::up,
@@ -473,6 +472,12 @@ private fun EntryPage(
                         is QuickEntry.Run -> {
                             ListRow(
                                 stringResource(R.string.qa_action),
+                                detail =
+                                    if (entry.action.forSizeInUse) {
+                                        stringResource(R.string.size_action_detail)
+                                    } else {
+                                        null
+                                    },
                                 end = { RowValue(stringResource(entry.action.label)) },
                                 held = popup == EntryPopup.Action,
                             ) { popup = EntryPopup.Action }
@@ -581,7 +586,10 @@ private fun EntryPage(
 /** The popups a button's page opens. */
 private enum class EntryPopup { Kind, KindToRun, Name, Action, Remove }
 
-/** The actions by group, the check on [current], then the floating keys and Close menu, each in a group of its own. */
+/**
+ * The actions by group, the check on [current], then the floating keys, the bays and Close menu,
+ * each in a group of its own.
+ */
 @Composable
 private fun ActionList(
     current: AppAction,
@@ -589,15 +597,12 @@ private fun ActionList(
     onPick: (AppAction) -> Unit,
 ) {
     val items = mutableListOf<PopupItem>()
-    KEY_GROUPS.forEachIndexed { gi, group ->
+    val groups = KEY_GROUPS - ActionGroup.Bays + listOf(ActionGroup.FloatingKeys, ActionGroup.Bays, ActionGroup.Menu)
+    groups.forEachIndexed { gi, group ->
         items += PopupItem.Heading(stringResource(group.label), rule = gi > 0)
         for (action in AppAction.entries.filter { it.group == group }) {
             items += PopupItem.Action(stringResource(action.label), current = action == current) { onPick(action) }
         }
-    }
-    for (action in listOf(AppAction.ToggleFloatingKeys, AppAction.CloseMenu)) {
-        items += PopupItem.Heading(stringResource(action.group.label), rule = true)
-        items += PopupItem.Action(stringResource(action.label), current = action == current) { onPick(action) }
     }
     ListPopup(title = stringResource(R.string.qa_action), items = items, onDismiss = onDismiss)
 }

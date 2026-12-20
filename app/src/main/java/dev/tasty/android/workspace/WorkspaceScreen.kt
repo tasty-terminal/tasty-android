@@ -56,21 +56,28 @@ import dev.tasty.android.core.SurfaceNode
 import dev.tasty.android.core.TabInfo
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
+import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.EasyControls
+import dev.tasty.android.settings.Edge
+import dev.tasty.android.settings.ScreenSizes
+import dev.tasty.android.settings.SizeSetup
 import dev.tasty.android.terminal.TerminalStatus
 import dev.tasty.android.terminal.TerminalView
 import dev.tasty.android.ui.AboutScreen
 import dev.tasty.android.ui.InputPopup
 import dev.tasty.android.ui.LicensesScreen
 import dev.tasty.android.ui.ListPopup
+import dev.tasty.android.ui.NewSizePopup
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.TastyTokens
+import dev.tasty.android.ui.rememberNewSize
 import dev.tasty.android.ui.remote.ExplorerDestination
 import dev.tasty.android.ui.remote.GitDestination
 import dev.tasty.android.ui.remote.GitPopup
 import dev.tasty.android.ui.remote.RemoteScreen
 import dev.tasty.android.ui.remote.RemoteSurfaceView
+import dev.tasty.android.ui.windowSize
 import io.github.tasty_terminal.tasty.R
 import kotlin.math.roundToInt
 
@@ -79,14 +86,19 @@ import kotlin.math.roundToInt
  * by the upper layout and each has its own tab bar; each tab places its surfaces with the lower
  * layout. The Tasty logo sits at the end of the tab bar of the pane in the top right corner.
  *
+ * What stands around the panes belongs to the size of the window ([ScreenSizes]): a bay on each edge
+ * ([BayView]), the Easy controls buttons and the floating keys. The bays take their room from the
+ * workspace. A bay that holds the logo or the buttons takes them out of the tab bar. When the window
+ * comes to rest at a size that is new, a popup asks for its settings ([NewSizePopup]).
+ *
  * Menus open as a [ListPopup] over the whole screen area. That area ends above an open on-screen
  * keyboard, so the keyboard stays open and the popup sits above it. A [Page] such as About covers
  * the workspace, which keeps running under it; going back closes the page. Git of a remote host
  * opens in a popup over both ([GitPopup]). Explorer and the viewers are surfaces, opened in a tab
  * of their own.
  *
- * The floating keys ([FloatingKeysPad]), when they are on, float over the workspace and under what
- * opens over it.
+ * The floating keys ([FloatingKeysPad]), when they are on, float over the panes, between the bays,
+ * and under what opens over the workspace.
  *
  * Going back cancels what is open over the workspace. With nothing open it opens the logo's menu,
  * and going back again from that menu leaves the app ([exitApp]), as the menu's Quit does. The menu
@@ -94,18 +106,22 @@ import kotlin.math.roundToInt
  *
  * [overlay] is drawn over all of it in the same area, so a popup the activity puts there (an SSH
  * question, for one) also ends above the keyboard and inside the system bars, as the menus do.
+ * [overlayOpen] says there is one, so nothing is asked under it.
  */
 @Composable
 fun WorkspaceScreen(
     modifier: Modifier = Modifier,
     model: WorkspaceViewModel = viewModel(),
+    overlayOpen: Boolean = false,
     overlay: @Composable () -> Unit = {},
 ) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val settings = AppSettings.of(LocalContext.current)
     val easy by settings.easy.collectAsStateWithLifecycle()
     val pad by settings.pad.collectAsStateWithLifecycle()
-    val padPlace by settings.place.collectAsStateWithLifecycle()
+    val sizes by settings.sizes.collectAsStateWithLifecycle()
+    val window = windowSize()
+    val setup = sizes.setup(window)
     val statuses by model.statuses.collectAsStateWithLifecycle()
     var popup by remember { mutableStateOf<Popup?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
@@ -126,6 +142,9 @@ fun WorkspaceScreen(
         page = null
         model.openExplorer(profileId, path)
     }
+    val front = popup == null && page == null && git == null
+    val newSize = rememberNewSize(window, sizes, settings)
+    val asking = front && !overlayOpen && newSize.asks
     val labels = MenuLabels.load()
     val activity = LocalActivity.current
     val exit = { exitApp(activity) }
@@ -136,28 +155,31 @@ fun WorkspaceScreen(
             folderNames,
             model,
             labels,
-            popupOpen = popup != null || page != null || git != null,
+            popupOpen = !front || asking,
             pageOpen = page != null || git != null,
             openPage = { if (it == Page.Remote) openRemote(null) else page = it },
             openGit = { profileId, folder -> git = profileId to folder },
             exit = exit,
             surfaceStates = rememberSaveableStateHolder(),
             easy = easy,
+            setup = setup,
             openQuick = (popup as? Popup.Quick)?.start,
-            togglePad = { settings.updatePad { it.copy(on = !it.on) } },
+            bayHeld = (popup as? Popup.Menu)?.held,
+            togglePad = { settings.updateSizes { all -> all.changed(window) { it.copy(pad = !it.pad) } } },
+            toggleBay = { edge -> settings.updateSizes { all -> all.changed(window) { it.toggled(edge) } } },
         ) { popup = it }
     // While nothing covers the workspace, the keys that are set run their actions.
     val appKeys = LocalAppKeys.current
-    val front = popup == null && page == null && git == null
+    val takesKeys = front && !asking
     val current by rememberUpdatedState(context)
-    DisposableEffect(appKeys, front) {
-        appKeys.runner = if (front) ({ action: AppAction -> current.run(action) }) else null
+    DisposableEffect(appKeys, takesKeys) {
+        appKeys.runner = if (takesKeys) ({ action: AppAction -> current.run(action) }) else null
         onDispose { appKeys.runner = null }
     }
     // Before the popups, the pages and the overlay: the one opened last takes Back first.
     val appName = stringResource(R.string.app_name)
     val exitHint = stringResource(R.string.menu_exit_hint)
-    BackHandler(enabled = popup == null && page == null && git == null) {
+    BackHandler(enabled = takesKeys) {
         popup = tastyMenu(context, appName, exitHint, onBack = exit)
     }
     Surface(modifier = modifier.fillMaxSize(), color = TastyTokens.bgApp) {
@@ -168,18 +190,22 @@ fun WorkspaceScreen(
                 .imePadding()
                 .fillMaxSize(),
         ) {
-            key(snapshot.layout.workspaceId) {
-                PaneTree(snapshot.layout.root.toLong(), context)
-            }
-            // Over the workspace, and under what opens over it: a popup's scrim and a page cover the keys.
-            if (pad.on) {
-                FloatingKeysPad(
-                    pad = pad,
-                    icons = easy.icons,
-                    savedPlace = padPlace,
-                    onPlace = settings::savePlace,
-                    onType = { chord -> activity?.let { typeKey(it, appKeys, chord) } },
-                )
+            BaysAround(context) {
+                key(snapshot.layout.workspaceId) {
+                    PaneTree(snapshot.layout.root.toLong(), context)
+                }
+                // Over the panes, and under what opens over the workspace: a popup's scrim and a page cover the keys.
+                if (setup.pad) {
+                    FloatingKeysPad(
+                        pad = pad,
+                        icons = easy.icons,
+                        savedPlace = setup.place,
+                        onPlace = { at ->
+                            settings.updateSizes { all -> all.changed(window) { it.copy(place = at) } }
+                        },
+                        onType = { chord -> activity?.let { typeKey(it, appKeys, chord) } },
+                    )
+                }
             }
             when (val open = popup) {
                 is Popup.Menu -> {
@@ -211,6 +237,7 @@ fun WorkspaceScreen(
 
                 null -> {}
             }
+            if (asking) NewSizePopup(window, sizes, settings, onDismiss = newSize::decline)
             when (page) {
                 Page.Remote -> {
                     key(remoteVisit) {
@@ -263,6 +290,30 @@ fun WorkspaceScreen(
 }
 
 /**
+ * The workspace ([content]) between the bays that stand: the top and bottom bars take the whole
+ * width, and the sidebars stand between them.
+ */
+@Composable
+private fun BaysAround(
+    context: WorkspaceContext,
+    content: @Composable () -> Unit,
+) {
+    val setup = context.setup
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widths = setup.drawnWidths(maxWidth.value)
+        Column(Modifier.fillMaxSize()) {
+            if (setup.bay(Edge.Top).standing) BayView(Edge.Top, context)
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                widths[Edge.Left]?.let { BayView(Edge.Left, context, it) }
+                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                widths[Edge.Right]?.let { BayView(Edge.Right, context, it) }
+            }
+            if (setup.bay(Edge.Bottom).standing) BayView(Edge.Bottom, context)
+        }
+    }
+}
+
+/**
  * Leaves the app: its task ends with the activity, so the shells and the connections the screens
  * hold end with their models.
  */
@@ -290,6 +341,8 @@ internal sealed interface Popup {
         val onBack: (() -> Unit)? = null,
         /** A second line under the title. */
         val sub: String? = null,
+        /** What on a bay, or before the tabs, opened it. */
+        val held: BayHeld? = null,
     ) : Popup
 
     /** The menu of an Easy controls button, or of `…`. */
@@ -324,12 +377,18 @@ internal class WorkspaceContext(
     val exit: () -> Unit,
     /** What each surface of a remote host saves of its view, such as its scroll, while another tab shows. */
     val surfaceStates: SaveableStateHolder,
-    /** Easy controls: the buttons beside the logo. */
+    /** Easy controls: the buttons beside the logo, or on a bay. */
     val easy: EasyControls,
+    /** What the window's size shows: its bays, whether the buttons do. */
+    val setup: SizeSetup,
     /** The button whose menu is open, which keeps its pressed ground; null when none is. */
     val openQuick: QuickStart?,
-    /** Shows or hides the floating keys. */
+    /** What on a bay, or before the tabs, opened the menu that is open. */
+    val bayHeld: BayHeld?,
+    /** Shows or hides the floating keys at the window's size. */
     val togglePad: () -> Unit,
+    /** Puts the bay of an edge away, or opens it, at the window's size. */
+    val toggleBay: (Edge) -> Unit,
     val openPopup: (Popup) -> Unit,
 ) {
     /** Whether the surface in focus is a terminal. With another kind in focus no terminal takes keys. */
@@ -343,7 +402,12 @@ internal class WorkspaceContext(
                 ?.kind
         } == SurfaceKind.TERMINAL
     val panes = snapshot.layout.nodes.associateBy { it.nodeId() }
-    val logoPane = topRightPane(snapshot)
+
+    /** The pane whose tab bar holds the logo and the buttons, while no bay does. */
+    val endPane = cornerPane(snapshot, right = true)
+
+    /** The pane whose tab bar starts with the button that opens a bay, while one is put away. */
+    val leadPane = if (setup.collapsed.isEmpty()) null else cornerPane(snapshot, right = false)
 }
 
 @Composable
@@ -386,19 +450,20 @@ private fun PaneView(
     val focused = context.snapshot.layout.focusedPane == pane.id
     val tab = pane.tabs.firstOrNull { it.id == pane.activeTab } ?: return
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val logo = pane.id.toLong() == context.logoPane
-        val easy = context.easy
+        val end = pane.id.toLong() == context.endPane
+        val setup = context.setup
         val bar =
             PaneTabBarLayout(
                 paneWidth = maxWidth,
                 tabCount = pane.tabs.size,
-                logo = logo,
+                logo = end && setup.bayOf(BayWidget.Logo) == null,
                 quick =
-                    if (logo && easy.on) {
-                        QuickArrangement.of(easy.buttons.size, quickSlots(maxWidth))
+                    if (end && setup.easy && setup.bayOf(BayWidget.Buttons) == null) {
+                        QuickArrangement.of(context.easy.buttons.size, quickSlots(maxWidth))
                     } else {
                         QuickArrangement(emptyList(), emptyList())
                     },
+                lead = pane.id.toLong() == context.leadPane,
             )
         Column(Modifier.fillMaxSize()) {
             PaneTabBar(pane, focused, bar, context)
@@ -582,14 +647,17 @@ internal fun tabTitle(
         ?: tab.title
 
 /**
- * The pane whose tab bar reaches the top right corner: follow the right child of side-by-side
- * splits and the top child of stacked splits.
+ * The pane whose tab bar reaches the workspace's top right corner, or its top left one: follow the
+ * child of side-by-side splits on that side and the top child of stacked splits.
  */
-private fun topRightPane(snapshot: StoreSnapshot): Long {
+private fun cornerPane(
+    snapshot: StoreSnapshot,
+    right: Boolean,
+): Long {
     val nodes = snapshot.layout.nodes.associateBy { it.nodeId() }
     var node = nodes[snapshot.layout.root.toLong()]
     while (node is PaneNode.Split) {
-        val next = if (node.orientation == SplitOrientation.SIDE_BY_SIDE) node.second else node.first
+        val next = if (right && node.orientation == SplitOrientation.SIDE_BY_SIDE) node.second else node.first
         node = nodes[next.toLong()]
     }
     return node?.nodeId() ?: -1

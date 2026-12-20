@@ -11,7 +11,6 @@ class EasyControlsTest {
 
     @Test
     fun theFirstSetupIsOneMenuOfTheFourObjects() {
-        assertTrue(first.on)
         val button = first.buttons.single() as QuickEntry.Menu
         assertEquals(1, button.number)
         assertEquals(IconRef.Tasty("list"), button.icon)
@@ -19,6 +18,14 @@ class EasyControlsTest {
             listOf(GivenWords.Workspace, GivenWords.Pane, GivenWords.Tab, GivenWords.Surface),
             button.items.map { ((it as QuickEntry.Menu).name as Words.Given).key },
         )
+    }
+
+    @Test
+    fun anActionIsFoundInAnyMenu() {
+        assertTrue(first.runs(AppAction.CloseSurface))
+        assertEquals(false, first.runs(AppAction.ToggleFloatingKeys))
+        val deep = first.added(listOf(0, 0, 1), QuickEntry.Run(AppAction.ToggleFloatingKeys))
+        assertTrue(deep.runs(AppAction.ToggleFloatingKeys))
     }
 
     @Test

@@ -19,6 +19,7 @@ import dev.tasty.android.settings.KeyChord
 import dev.tasty.android.settings.PadAxis
 import dev.tasty.android.settings.PadKey
 import dev.tasty.android.settings.PadPlace
+import dev.tasty.android.settings.ScreenSizes
 import dev.tasty.android.ui.ScreenShots.shot
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,8 +44,14 @@ class FloatingKeysPadTest {
     @After
     fun firstSetup() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
-        settings.savePlace(PadPlace.FIRST)
+        settings.updateSizes { ScreenSizes() }
     }
+
+    /** Where the pad is at the one size there is. */
+    private fun place(): PadPlace =
+        settings.sizes.value
+            .let { it.entries.singleOrNull()?.setup ?: it.first }
+            .place
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
@@ -179,14 +186,14 @@ class FloatingKeysPadTest {
             scenario.showKeys()
             val from = middle("Left")
             drag("Left", dx = -FAR, dy = 0f)
-            waitUntil("the pad is at the left edge") { settings.place.value.x == PadAxis.Start }
+            waitUntil("the pad is at the left edge") { place().x == PadAxis.Start }
             waitUntil("Left moved from $from") { middle("Left").first < from.first }
             shot("pad-left")
             drag("Down", dx = 0f, dy = FAR)
-            assertEquals(PadAxis.End, settings.place.value.y)
+            assertEquals(PadAxis.End, place().y)
             shot("pad-corner")
             drag("Up", dx = MIDWAY, dy = -MIDWAY)
-            assertTrue(settings.place.value.x is PadAxis.Free && settings.place.value.y is PadAxis.Free)
+            assertTrue(place().x is PadAxis.Free && place().y is PadAxis.Free)
             // Back where it started, a finger that moved still types nothing.
             val (x, y) = middle("Up")
             val down = SystemClock.uptimeMillis()
@@ -247,7 +254,12 @@ class FloatingKeysPadTest {
             tap(chord.label)
             waitUntil("a tab opens") { scenario.onModel { it.snapshot.value.surfaces.size } == before + 1 }
             assertNotEquals(null, bounds("Left"))
-            settings.updatePad { it.copy(on = false) }
+            settings.updateSizes { all ->
+                all.copy(
+                    entries = all.entries.map { it.copy(setup = it.setup.copy(pad = false)) },
+                    first = all.first.copy(pad = false),
+                )
+            }
             waitUntil("the pad is gone") { bounds("Left") == null }
         }
     }

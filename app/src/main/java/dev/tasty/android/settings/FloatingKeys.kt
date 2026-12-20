@@ -12,11 +12,11 @@ data class PadKey(
 )
 
 /**
- * The floating keys: whether the pad is [on], and its grid of [rows] by [cols] cells. [keys] has
- * one entry per cell in reading order, null for an empty cell.
+ * The floating keys: a grid of [rows] by [cols] cells. [keys] has one entry per cell in reading
+ * order, null for an empty cell. Whether the pad shows, and where, belongs to a screen size
+ * ([SizeSetup]).
  */
 data class FloatingKeys(
-    val on: Boolean,
     val rows: Int,
     val cols: Int,
     val keys: List<PadKey?>,
@@ -31,7 +31,7 @@ data class FloatingKeys(
     val count: Int get() = keys.count { it != null }
 
     /** Whether the size, the keys and their pictures are the first setup's. */
-    val isFirst: Boolean get() = copy(on = FIRST.on) == FIRST
+    val isFirst: Boolean get() = this == FIRST
 
     /** Whether there is a cell at [row] and [col], from 0. */
     fun has(
@@ -84,10 +84,9 @@ data class FloatingKeys(
         const val MAX_ROWS = 5
         const val MAX_COLS = 6
 
-        /** The first setup: on, with PageDown, Up and PageUp over Left, Down and Right. */
+        /** The first setup: PageDown, Up and PageUp over Left, Down and Right. */
         val FIRST =
             FloatingKeys(
-                on = true,
                 rows = 2,
                 cols = 3,
                 keys = listOf("pagedown", "up", "pageup", "left", "down", "right").map { PadKey(KeyChord(key = it)) },
@@ -152,7 +151,7 @@ sealed interface PadAxis {
     }
 }
 
-/** Where the pad is. It belongs to this device's screen, so a settings file does not hold it. */
+/** Where the pad is. It belongs to a screen size, so a settings file does not hold it. */
 data class PadPlace(
     val x: PadAxis,
     val y: PadAxis,

@@ -13,11 +13,10 @@ class FloatingKeysTest {
     private fun names(pad: FloatingKeys) = pad.keys.map { it?.chord?.key }
 
     @Test
-    fun theFirstSetupIsOnWithPagesAndArrows() {
-        assertTrue(first.on)
+    fun theFirstSetupHasPagesAndArrows() {
         assertEquals(2 to 3, first.rows to first.cols)
         assertEquals(listOf("pagedown", "up", "pageup", "left", "down", "right"), names(first))
-        assertTrue(first.copy(on = false).isFirst)
+        assertTrue(first.isFirst)
         assertFalse(first.with(0, 0, null).isFirst)
     }
 

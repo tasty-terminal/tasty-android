@@ -214,6 +214,20 @@ impl WorkspaceStore {
         self.lock().close_workspace(workspace_id)
     }
 
+    /// Names a workspace. A name that is empty after trimming is not taken.
+    pub fn rename_workspace(&self, workspace_id: u64, name: String) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let mut state = self.lock();
+        let Some(workspace) = state.workspaces.iter_mut().find(|w| w.id == workspace_id) else {
+            return false;
+        };
+        workspace.name = name.to_owned();
+        true
+    }
+
     /// Adds a tab with one surface to a pane, selects it and returns the surface id.
     pub fn new_tab(&self, pane_id: u64) -> Option<u64> {
         let mut state = self.lock();
@@ -705,6 +719,19 @@ mod tests {
         assert!(store.rename_tab(tab, "   ".to_owned()));
         assert_eq!(first_tab(&store).custom_title, None);
         assert!(!store.rename_tab(9999, "x".to_owned()));
+    }
+
+    #[test]
+    fn renaming_a_workspace_takes_a_trimmed_name_and_leaves_the_one_on_screen() {
+        let store = WorkspaceStore::create();
+        let first = store.snapshot().active_workspace;
+        let second = store.new_workspace();
+        assert!(store.rename_workspace(first, "  build  ".to_owned()));
+        assert!(!store.rename_workspace(first, "   ".to_owned()));
+        assert!(!store.rename_workspace(9999, "x".to_owned()));
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.workspaces[0].name, "build");
+        assert_eq!(snapshot.active_workspace, second);
     }
 
     #[test]

@@ -43,6 +43,12 @@ class KeybindingsTest {
     }
 
     @Test
+    fun theBaysTakeKeysAndHaveNoneInAnyPreset() {
+        for (preset in Preset.entries) assertEquals(emptyList<KeyChord>(), preset.keys[AppAction.ToggleLeftBay])
+        assertEquals(Edge.entries, AppAction.BINDABLE.mapNotNull { it.edge })
+    }
+
+    @Test
     fun closeMenuTakesNoKeys() {
         assertEquals(false, AppAction.CloseMenu in AppAction.BINDABLE)
         assertEquals(false, AppAction.ToggleFloatingKeys in AppAction.BINDABLE)

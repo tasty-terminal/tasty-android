@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
 import dev.tasty.android.settings.AppSettings
@@ -112,7 +114,9 @@ class MainActivity : ComponentActivity() {
             TastyTheme(darkTheme = true) {
                 CompositionLocalProvider(LocalAppKeys provides appKeys) {
                     // Inside the workspace's own area, so the popups end above the keyboard.
-                    WorkspaceScreen {
+                    val question by questions.question.collectAsStateWithLifecycle()
+                    val passphrase by passphrases.request.collectAsStateWithLifecycle()
+                    WorkspaceScreen(overlayOpen = question != null || passphrase != null) {
                         SshQuestionPopup(questions)
                         KeyPassphrasePopup(passphrases)
                     }

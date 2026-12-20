@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.min
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.core.TabInfo
+import dev.tasty.android.settings.Edge
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
 import io.github.tasty_terminal.tasty.R
@@ -50,7 +51,9 @@ import dev.tasty.android.ui.TastyTokens as T
 /**
  * Where the parts of one pane's tab bar go. Tabs share the room the buttons leave, each between
  * the min and max tab width. + follows the last tab and stays at the end when the tabs overflow;
- * the logo, on the pane that reaches the top right of the screen, sits at the far right.
+ * the logo, on the pane that reaches the top right of the workspace, sits at the far right unless a
+ * bay holds it. [lead] is a button before the tabs, on the pane at the top left while a bay is put
+ * away.
  */
 class PaneTabBarLayout(
     paneWidth: Dp,
@@ -58,15 +61,20 @@ class PaneTabBarLayout(
     val logo: Boolean,
     /** The slots of the Easy controls bar, left of the logo; 0 without it. */
     val quick: QuickArrangement = QuickArrangement(emptyList(), emptyList()),
+    val lead: Boolean = false,
 ) {
-    private val buttons = T.androidTabButtonWidth * ((if (logo) 2 else 1) + quick.slots)
+    private val buttons = T.androidTabButtonWidth * (1 + (if (logo) 1 else 0) + (if (lead) 1 else 0) + quick.slots)
     private val room = max(paneWidth - buttons, Dp(0f))
     val tabWidth: Dp = (room / tabCount.coerceAtLeast(1)).coerceIn(T.androidTabMinWidth, T.androidTabMaxWidth)
 
     /** Width of the scrolling tab row: all tabs, or the room left when they overflow. */
     val tabRowWidth: Dp = min(tabWidth * tabCount, room)
-    val plusX: Dp = tabRowWidth
+    val tabsX: Dp = if (lead) T.androidTabButtonWidth else Dp(0f)
+    val plusX: Dp = tabsX + tabRowWidth
     val logoX: Dp = paneWidth - T.androidTabButtonWidth
+
+    /** Where the Easy controls buttons end. */
+    val quickEnd: Dp = if (logo) logoX else paneWidth
 }
 
 /** The bar: tabs only. The + and logo buttons are drawn over the pane by [PaneBarButtons]. */
@@ -87,7 +95,13 @@ internal fun PaneTabBar(
                 drawLine(T.separator, Offset(0f, y), Offset(size.width, y), T.borderWidth.toPx())
             },
     ) {
-        Row(Modifier.width(layout.tabRowWidth).height(T.androidTabHeight).horizontalScroll(rememberScrollState())) {
+        Row(
+            Modifier
+                .offset(x = layout.tabsX)
+                .width(layout.tabRowWidth)
+                .height(T.androidTabHeight)
+                .horizontalScroll(rememberScrollState()),
+        ) {
             pane.tabs.forEachIndexed { index, tab ->
                 PaneTab(
                     title = tabTitle(tab, context.statuses, context.folderNames),
@@ -162,7 +176,8 @@ private fun PaneTab(
 }
 
 /**
- * The + and logo buttons, laid over the whole pane, with the Easy controls bar left of the logo.
+ * The +, the logo and the button that opens a bay, laid over the whole pane, with the Easy controls bar left of the
+ * logo.
  * Each is drawn at the bar height, and its target reaches [T.androidTabButtonReach] further down
  * into the pane's own terminal. The bar and the logo are drawn last, so in a pane too narrow for
  * them and a tab they cover the tabs and +.
@@ -186,8 +201,9 @@ internal fun PaneBarButtons(
                 modifier = Modifier.size(T.iconSizeMd),
             )
         }
+        QuickBar(context.easy, layout.quick, layout.quickEnd, context)
+        if (layout.lead) OpenBayButton(context)
         if (layout.logo) {
-            QuickBar(context.easy, layout.quick, layout.logoX, context)
             val title = stringResource(R.string.app_name)
             BarButton(
                 x = layout.logoX,
@@ -204,11 +220,54 @@ internal fun PaneBarButtons(
     }
 }
 
+/**
+ * The button before the tabs that brings back the bays put away. For one, chevrons point the way it
+ * comes in and a tap opens it; for several, a tap opens the list of them.
+ */
+@Composable
+private fun OpenBayButton(context: WorkspaceContext) {
+    val away = context.setup.collapsed
+    val names = away.map { stringResource(it.label) }
+    val many = stringResource(R.string.bay_open_many)
+    val one = away.singleOrNull()
+    BarButton(
+        x = Dp(0f),
+        label = if (one == null) many else stringResource(R.string.bay_open, names.first()),
+        onClick = {
+            if (one != null) {
+                context.toggleBay(one)
+            } else {
+                val rows = away.mapIndexed { i, edge -> PopupItem.Action(names[i]) { context.toggleBay(edge) } }
+                context.openPopup(Popup.Menu(many, rows, held = BayHeld.Open))
+            }
+        },
+        held = context.bayHeld == BayHeld.Open,
+    ) {
+        val icon =
+            when (one) {
+                Edge.Left -> TastyIcons.chevronsRight
+                Edge.Right -> TastyIcons.chevronsLeft
+                Edge.Top -> TastyIcons.chevronsDown
+                Edge.Bottom -> TastyIcons.chevronsUp
+                null -> TastyIcons.columns
+            }
+        Icon(icon, contentDescription = null, tint = T.iconButtonFg, modifier = Modifier.size(T.iconSizeMd))
+    }
+    Box(
+        Modifier
+            .offset(x = T.androidTabButtonWidth - T.borderWidth)
+            .width(T.borderWidth)
+            .height(T.androidTabHeight)
+            .background(T.tabSeparator),
+    )
+}
+
 @Composable
 private fun BarButton(
     x: Dp,
     label: String,
     onClick: () -> Unit,
+    held: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -231,7 +290,7 @@ private fun BarButton(
             Modifier
                 .fillMaxWidth()
                 .height(T.androidTabHeight)
-                .background(if (pressed) T.overlayActive else androidx.compose.ui.graphics.Color.Transparent),
+                .background(if (pressed || held) T.overlayActive else androidx.compose.ui.graphics.Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             content()

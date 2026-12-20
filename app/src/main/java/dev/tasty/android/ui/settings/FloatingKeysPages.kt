@@ -78,7 +78,8 @@ internal fun FloatingKeysPages(
             PadIconPage(page, nav, pad, settings)
         }
 
-        SettingsPage.Root, SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
+        SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+        SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Buttons,
         is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
         SettingsPage.Import,
@@ -185,7 +186,7 @@ private fun PadPage(
                     body = stringResource(R.string.pad_reset_body),
                     ok = stringResource(R.string.pad_reset_ok),
                     onDismiss = close,
-                ) { settings.updatePad { FloatingKeys.FIRST.copy(on = it.on) } }
+                ) { settings.updatePad { FloatingKeys.FIRST } }
             }
 
             null -> {}

@@ -50,7 +50,6 @@ class SettingsFileTest {
     fun ownWordsAndUserIconsReadBack() {
         val easy =
             EasyControls(
-                on = false,
                 buttons =
                     listOf(
                         QuickEntry.Run(AppAction.RenameTab, Words.Own("Rename"), IconRef.User("a.svg")),
@@ -65,7 +64,7 @@ class SettingsFileTest {
     fun menusDeeperThanFiveLevelsAreCut() {
         var entry: QuickEntry = QuickEntry.Run(AppAction.NewTab)
         repeat(7) { entry = QuickEntry.Menu(it + 1, listOf(entry)) }
-        val read = SettingsJson.easy(SettingsJson.easy(EasyControls(true, listOf(entry))))
+        val read = SettingsJson.easy(SettingsJson.easy(EasyControls(listOf(entry))))
         var depth = 0
         var menu = read.buttons.single() as? QuickEntry.Menu
         while (menu != null) {
@@ -134,6 +133,50 @@ class SettingsFileTest {
     }
 
     @Test
+    fun screenSizesReadBack() {
+        val split = ScreenSize(360, 420, split = true)
+        val setup =
+            SizeSetup(easy = false, place = PadPlace(PadAxis.Start, PadAxis.Free(0.25f)))
+                .turned(Edge.Left, on = true, screen = 360)
+                .added(Edge.Left, BayWidget.Workspaces)
+                .added(Edge.Left, BayWidget.Logo)
+                .toggled(Edge.Left)
+        val sizes =
+            ScreenSizes()
+                .rested(ScreenSize(360, 800))
+                .setUp(ScreenSize(800, 360))
+                .shared(split, ScreenSize(800, 360))
+                .changed(split) { setup }
+                .rested(split)
+        assertEquals(setup, sizes.setup(ScreenSize(800, 360)))
+        assertEquals(sizes, SettingsJson.sizes(SettingsJson.sizes(sizes)))
+        assertEquals(ScreenSizes(), SettingsJson.sizes(JSONObject()))
+    }
+
+    @Test
+    fun aWidgetStandsInOnePlaceAndWhereItFits() {
+        val bars =
+            JSONObject()
+                .put("left", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces")))
+                .put("top", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces").put("buttons")))
+        val read = SettingsJson.sizes(JSONObject().put("first", JSONObject().put("bars", bars))).first
+        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), read.bay(Edge.Left).widgets)
+        assertEquals(listOf(BayWidget.Buttons), read.bay(Edge.Top).widgets)
+    }
+
+    @Test
+    fun theSwitchesOfAnOlderFileAreNoChange() {
+        val now = settings()
+        val json = now.toJson()
+        json.getJSONObject("easyControls").put("on", false)
+        json.getJSONObject("floatingKeys").put("on", false)
+        val read = (SettingsFile.parse(json.toString()) as SettingsFile.Parsed.Read).file
+        assertEquals(0, read.changesFrom(now).count)
+        assertEquals(false, SettingsJson.wasOn(json.getJSONObject("easyControls")))
+        assertEquals(true, SettingsJson.wasOn(JSONObject()))
+    }
+
+    @Test
     fun aFileThatTastyDidNotWriteIsRefused() {
         assertEquals(SettingsFile.Parsed.NotSettings, SettingsFile.parse("not json"))
         assertEquals(SettingsFile.Parsed.NotSettings, SettingsFile.parse("{\"format\":\"other\"}"))
@@ -146,11 +189,11 @@ class SettingsFileTest {
             settings(
                 language = null,
                 keys = Keybindings.DEFAULT.with(AppAction.NewTab, emptyList()).with(AppAction.RenameTab, emptyList()),
-                easy = EasyControls.FIRST.copy(on = false, buttons = emptyList()),
+                easy = EasyControls.FIRST.copy(buttons = emptyList()),
             )
         val changes = next.changesFrom(now)
-        assertTrue(changes.language && changes.easyOn && changes.buttons)
+        assertTrue(changes.language && changes.buttons)
         assertEquals(listOf(AppAction.NewTab, AppAction.RenameTab), changes.keys)
-        assertEquals(5, changes.count)
+        assertEquals(4, changes.count)
     }
 }

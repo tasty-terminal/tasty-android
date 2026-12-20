@@ -9,6 +9,7 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.FloatingKeys
+import dev.tasty.android.settings.ScreenSizes
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
 import org.junit.After
@@ -31,6 +32,7 @@ class QuickBarTest {
     @After
     fun firstSetup() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.updateSizes { ScreenSizes() }
     }
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =

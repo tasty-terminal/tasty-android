@@ -70,7 +70,6 @@
   </plurals>
   <string name="btn_discard">버리기</string>
   <string name="a11y_easy">손쉬운 조작</string>
-  <string name="a11y_easy_detail">로고 옆에 버튼 표시</string>
   <string name="a11y_buttons">버튼</string>
   <plurals name="count_buttons">
     <item quantity="other">버튼 %1$d개</item>

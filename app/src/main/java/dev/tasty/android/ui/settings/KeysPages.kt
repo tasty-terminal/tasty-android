@@ -114,7 +114,8 @@ internal fun KeysPages(
                 PresetPage(page.preset, nav, keys)
             }
 
-            SettingsPage.Root, SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Buttons,
+            SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+            SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Buttons,
             is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
             SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
             is SettingsPage.PadIcon,
@@ -532,5 +533,6 @@ internal fun SummaryText(text: String) {
     )
 }
 
-/** The groups of actions that take keys, in the desktop's order. */
-internal val KEY_GROUPS = listOf(ActionGroup.Workspace, ActionGroup.Pane, ActionGroup.Tab, ActionGroup.Surface)
+/** The groups of actions that take keys, in the desktop's order, with the bays last. */
+internal val KEY_GROUPS =
+    listOf(ActionGroup.Workspace, ActionGroup.Pane, ActionGroup.Tab, ActionGroup.Surface, ActionGroup.Bays)

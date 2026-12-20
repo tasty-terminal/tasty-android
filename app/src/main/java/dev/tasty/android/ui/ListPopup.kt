@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +75,8 @@ sealed interface PopupItem {
      * so the label lines up with rows that have one. [chevron] says the row opens another menu in
      * the popup's place: such a row [stays], so choosing it does not close the popup. [thin] draws
      * a short rule inset at both sides on the top edge, between rows of one source. [quiet] draws
-     * the label in secondary ink, for a row that only closes the menu.
+     * the label in secondary ink, for a row that only closes the menu. [value] is a word at the
+     * row's end, such as the bar a widget is on now.
      */
     data class Action(
         val label: String,
@@ -87,6 +89,7 @@ sealed interface PopupItem {
         val stays: Boolean = chevron,
         val thin: Boolean = false,
         val quiet: Boolean = false,
+        val value: String? = null,
         val onClick: () -> Unit,
     ) : PopupItem
 }
@@ -368,6 +371,16 @@ private fun PopupRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (item.value != null) {
+            Text(
+                text = item.value,
+                color = if (item.enabled) T.textSecondary else T.textMuted,
+                fontSize = T.fontSizeBody,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = (T.androidPopupMaxWidth - T.androidPopupPaddingX * 2) / 2),
+            )
+        }
         if (item.current) {
             Icon(
                 TastyIcons.check,
@@ -414,8 +427,9 @@ internal fun ScrollLane(
     }
 }
 
+/** One end of a scroll lane: its chevron, lit when rows lie that way. */
 @Composable
-private fun LaneEnd(
+internal fun LaneEnd(
     icon: ImageVector,
     lit: Boolean,
 ) {

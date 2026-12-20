@@ -83,7 +83,7 @@ import kotlin.math.roundToInt
 import dev.tasty.android.ui.TastyTokens as T
 
 /** The length of the pad over [cells] cells, its edge included. */
-private fun padLength(cells: Int): Dp = T.androidPadKeySize * cells + T.androidPadGap * (cells + 1) + T.borderWidth * 2
+internal fun padLength(cells: Int): Dp = T.androidPadKeySize * cells + T.androidPadGap * (cells + 1) + T.borderWidth * 2
 
 /**
  * The pad's size and the area it moves in, in pixels. [whole] is the area's height with the on-screen
@@ -122,7 +122,8 @@ private class PadTouch {
  * The floating keys: a translucent pad of keys over the workspace, under the tab bar of the top
  * row. A key released where it was pressed is given to [onType] once. A finger that moves,
  * anywhere on the pad, moves the pad instead, and a key held long shows its name; neither types.
- * The pad takes every touch inside its edge, never the focus, and is clear of the keyboard.
+ * The pad takes every touch inside its edge, never the focus, and is clear of the keyboard. It moves
+ * in the area it is placed in, between the bays.
  */
 @Composable
 internal fun FloatingKeysPad(
@@ -134,7 +135,7 @@ internal fun FloatingKeysPad(
 ) {
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime.exclude(WindowInsets.navigationBars).getBottom(density)
-    var rested by remember { mutableStateOf(savedPlace) }
+    var rested by remember(savedPlace) { mutableStateOf(savedPlace) }
     val touch = remember { PadTouch() }
     BoxWithConstraints(
         Modifier

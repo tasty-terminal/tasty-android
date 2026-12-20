@@ -14,8 +14,8 @@ import java.util.UUID
 
 /**
  * The settings of the app process that the user changes on the Settings pages, other than the
- * language ([LanguageSetting]): the keys ([keys]), Easy controls ([easy]) and the floating keys
- * ([pad], and their [place] on this screen). Each is kept in the app's preferences as JSON
+ * language ([LanguageSetting]): the keys ([keys]), Easy controls ([easy]), the floating keys
+ * ([pad]) and what each screen size shows ([sizes]). Each is kept in the app's preferences as JSON
  * ([SettingsJson]) and read once, when the process makes this object.
  * The SVGs the user added are files in the app's own storage, one per icon.
  */
@@ -28,7 +28,13 @@ class AppSettings private constructor(
     private val easyControls = MutableStateFlow(read(EASY) { SettingsJson.easy(it) } ?: EasyControls.FIRST)
 
     private val floatingKeys = MutableStateFlow(read(PAD) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST)
-    private val padPlace = MutableStateFlow(read(PLACE) { SettingsJson.place(it) } ?: PadPlace.FIRST)
+    private val screenSizes =
+        MutableStateFlow(read(SIZES) { SettingsJson.sizes(it) } ?: ScreenSizes(first = setupBefore()))
+
+    init {
+        // Kept at once: the next change of the buttons or the keys writes them without the switch it is read from.
+        if (!prefs.contains(SIZES)) updateSizes { it }
+    }
 
     /** The keys in effect. */
     val keys: StateFlow<Keybindings> = savedKeys.asStateFlow()
@@ -45,8 +51,8 @@ class AppSettings private constructor(
     /** The floating keys as they are now. */
     val pad: StateFlow<FloatingKeys> = floatingKeys.asStateFlow()
 
-    /** Where the floating keys are. */
-    val place: StateFlow<PadPlace> = padPlace.asStateFlow()
+    /** The screen sizes and what each shows. */
+    val sizes: StateFlow<ScreenSizes> = screenSizes.asStateFlow()
 
     /** Makes [keys] the keys in effect and keeps them. */
     fun saveKeys(keys: Keybindings) {
@@ -66,11 +72,22 @@ class AppSettings private constructor(
         prefs.edit { putString(PAD, SettingsJson.pad(floatingKeys.value).toString()) }
     }
 
-    /** Keeps [place] as where the floating keys are. */
-    fun savePlace(place: PadPlace) {
-        padPlace.value = place
-        prefs.edit { putString(PLACE, SettingsJson.place(place).toString()) }
+    /** Changes the screen sizes by [change] and keeps the result. */
+    fun updateSizes(change: (ScreenSizes) -> ScreenSizes) {
+        screenSizes.update(change)
+        prefs.edit { putString(SIZES, SettingsJson.sizes(screenSizes.value).toString()) }
     }
+
+    /**
+     * What the first screen size starts with: the switches and the pad's place kept by an app from
+     * before there were sizes, or a new install's.
+     */
+    private fun setupBefore(): SizeSetup =
+        SizeSetup(
+            easy = read(EASY, SettingsJson::wasOn) ?: true,
+            pad = read(PAD, SettingsJson::wasOn) ?: true,
+            place = read(PLACE) { SettingsJson.place(it) } ?: PadPlace.FIRST,
+        )
 
     /**
      * Forgets the SVGs no button and no floating key uses and deletes their files, with any other file in the
@@ -101,7 +118,7 @@ class AppSettings private constructor(
     /**
      * Puts [easy] and [pad] in place of Easy controls and the floating keys, with the SVGs of
      * [svgs] by file as their icons: both are replaced as a whole. Files of the SVGs are written
-     * new, and the ones nothing uses any more are deleted. The pad's place stays.
+     * new, and the ones nothing uses any more are deleted. What each screen size shows stays.
      */
     fun replaceControls(
         easy: EasyControls,
@@ -136,7 +153,11 @@ class AppSettings private constructor(
         private const val KEYS = "keybindings"
         private const val EASY = "easy_controls"
         private const val PAD = "floating_keys"
+
+        /** Read only: where an app from before screen sizes kept the pad's place. */
         private const val PLACE = "floating_keys_place"
+
+        private const val SIZES = "screen_sizes"
         private const val ICONS = "quick-icons"
 
         @Volatile private var app: AppSettings? = null

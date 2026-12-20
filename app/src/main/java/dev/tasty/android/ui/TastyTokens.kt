@@ -33,6 +33,14 @@ object TastyTokens {
     val bgApp = Color(0xFF11111B)
     val scrimBg = Color(0x80000000)
     val borderFrame = Color(0xFF585B70)
+
+    /** `surface-active`: primitive color-neutral-500. */
+    val surfaceActive = Color(0xFF585B70)
+    val textOnActive = Color(0xFFCDD6F4)
+    val textOnActiveHover = Color(0xFFFFFFFF)
+
+    /** `accent-primary-on-active`: color-blue 65% mixed with white. */
+    val accentPrimaryOnActive = Color(0xFFB2CEFC)
     val menuSeparator = Color(0xFF45475A)
 
     /** `border-strong`: primitive color-neutral-400. */
@@ -109,6 +117,7 @@ object TastyTokens {
     val fontWeightSemibold = FontWeight.SemiBold
     val spaceXs = 4.dp
     val spaceMd = 12.dp
+    val spaceLg = 16.dp
     val spaceXl = 24.dp
     val iconSizeXs = 12.dp
     val iconSizeLg = 24.dp
@@ -145,6 +154,13 @@ object TastyTokens {
     val androidTabButtonWidth = 40.dp
     val androidTabButtonReach = 8.dp
     val androidTabLogoSize = 20.dp
+
+    // Bays. The widths of a sidebar are `BayWidth`'s, from `android-bay-narrow`, `-medium` and `-wide`.
+    val androidBayHeight = 40.dp
+
+    /** The most width and height of the picture of a screen size. */
+    val androidScreenPictureWidth = 240.dp
+    val androidScreenPictureHeight = 160.dp
 
     // List popup.
     val androidPopupMaxWidth = 320.dp

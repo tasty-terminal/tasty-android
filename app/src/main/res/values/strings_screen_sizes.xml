@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Row on the Settings page and the page's title. A size is the width and height the app's window has, e.g. portrait, landscape, split screen -->
+  <string name="size_title">Screen sizes</string>
+  <!-- Text at the top of the Screen sizes page. Easy controls and floating keys are the app's feature names, see terms -->
+  <string name="size_note">Each size has its own bars, Easy controls and floating keys.</string>
+  <!-- Name of a size that is taller than wide -->
+  <string name="size_portrait">Portrait</string>
+  <!-- Name of a size that is wider than tall -->
+  <string name="size_landscape">Landscape</string>
+  <!-- Name: the window is taller than wide, and the system shows two apps at once -->
+  <string name="size_portrait_split">Portrait, split screen</string>
+  <!-- Name: the window is wider than tall, and the system shows two apps at once -->
+  <string name="size_landscape_split">Landscape, split screen</string>
+  <!-- A size in a sentence: its name, then its numbers such as 800 × 360 -->
+  <string name="size_named">%1$s (%2$s)</string>
+  <!-- Short mark on the size the window has now -->
+  <string name="size_now">Now</string>
+  <!-- Detail line: the numbers of the size (%2$s, e.g. 800 × 360), then how many other sizes use the same settings -->
+  <plurals name="size_also">
+    <item quantity="one">%2$s, and %1$d more size</item>
+    <item quantity="other">%2$s, and %1$d more sizes</item>
+  </plurals>
+  <!-- Row: gives the size the window has now its own settings -->
+  <string name="size_add">Set up this screen size</string>
+  <!-- Reason line of the row above when there is nothing to do -->
+  <string name="size_add_done">It already has its own settings</string>
+  <!-- Group heading over two switches: Easy controls, Floating keys -->
+  <string name="size_show_heading">On the workspace</string>
+  <!-- Group heading over the four bars on the screen's edges -->
+  <string name="size_bars_heading">Bars</string>
+  <!-- Group heading over other sizes that use this size's settings -->
+  <string name="size_shared_heading">Also used on</string>
+  <!-- Last row of a size's page -->
+  <string name="size_remove">Remove this size</string>
+  <!-- Reason line: the size cannot be removed while its settings are on screen -->
+  <string name="size_remove_now">In use now</string>
+  <!-- Title of the confirmation, %1$s is the size's name -->
+  <string name="size_remove_title">Remove %1$s?</string>
+  <!-- Body of the confirmation -->
+  <string name="size_remove_body">Its settings are deleted. Tasty asks again when the screen next has this size, or a size that used its settings.</string>
+  <!-- List row: the size stops sharing and gets its own settings, starting as a copy -->
+  <string name="size_own">Set up separately</string>
+  <!-- List row: the app asks about this size again next time -->
+  <string name="size_forget">Forget this size</string>
+  <!-- Detail line of the Floating keys switch when the user has a button that shows or hides them. Short -->
+  <string name="size_action_turns">A button also turns it on and off</string>
+  <!-- Detail line under the action Show or hide floating keys: it changes only the current size -->
+  <string name="size_action_detail">For the screen size in use</string>
+  <!-- Row on the Accessibility page that leads to Screen sizes, where Easy controls and floating keys are turned on and off -->
+  <string name="size_where">Show or hide</string>
+  <!-- Detail line of that row -->
+  <string name="size_where_detail">Set for each screen size</string>
+  <!-- Detail line: where the Easy controls buttons stand -->
+  <string name="size_in_tab_bar">In the tab bar</string>
+  <!-- Title of the popup shown when the window gets a size it never had -->
+  <string name="size_new_title">New screen size</string>
+  <!-- Popup body. %1$s the new size, e.g. Landscape (800 × 360). %2$s the size used before, e.g. Portrait (360 × 640) -->
+  <string name="size_new_body">%1$s can have its own bars, Easy controls and floating keys, or the same settings as %2$s.</string>
+  <!-- Second paragraph of the popup. Keep the › and use the app's words for Settings and Screen sizes -->
+  <string name="size_new_later">You can change this later in Settings › Screen sizes.</string>
+  <!-- Popup button, must be short: use the other size's settings -->
+  <string name="size_new_same">Same settings</string>
+  <!-- Popup button, must be short: give the new size its own settings -->
+  <string name="size_new_own">Set up separately</string>
+  <string name="bay_left">Left sidebar</string>
+  <string name="bay_right">Right sidebar</string>
+  <string name="bay_top">Top bar</string>
+  <string name="bay_bottom">Bottom bar</string>
+  <!-- Switch row -->
+  <string name="bay_use">Use this bar</string>
+  <!-- Row and list title: width of a sidebar -->
+  <string name="bay_width">Width</string>
+  <string name="bay_narrow">Narrow</string>
+  <string name="bay_medium">Medium</string>
+  <string name="bay_wide">Wide</string>
+  <!-- Second title line of the Width list, when a wider choice is not available because it would leave the workspace too narrow. 160 is a width in the same units as 800 × 360 -->
+  <string name="bay_width_limit">The workspace keeps 160 at least</string>
+  <!-- Group heading: what the bar holds -->
+  <string name="bay_widgets">Widgets</string>
+  <!-- Row and list title -->
+  <string name="bay_add">Add widget</string>
+  <!-- A bar with nothing on it -->
+  <string name="bay_none">No widgets</string>
+  <!-- Reason line -->
+  <string name="bay_off_reason">This bar is off</string>
+  <!-- Second title line of the Add widget list on the top or bottom bar, where Workspaces is not available -->
+  <string name="bay_side_only">Workspaces goes on a sidebar</string>
+  <!-- Reason line of the Easy controls widget while it is switched off for the size -->
+  <string name="bay_hidden">Hidden on this screen size</string>
+  <!-- Widget: the Tasty logo, opens the Tasty menu -->
+  <string name="bay_logo">Logo</string>
+  <!-- Widget: the list of workspaces -->
+  <string name="bay_workspaces">Workspaces</string>
+  <!-- Button at a bar's end: puts the bar away -->
+  <string name="bay_collapse">Collapse</string>
+  <!-- Content description of the button that brings a collapsed bar back. %1$s is bay_left, bay_right, bay_top or bay_bottom -->
+  <string name="bay_open">Open %1$s</string>
+  <!-- The same button when several bars are collapsed, and the title of the list it opens -->
+  <string name="bay_open_many">Open a bar</string>
+  <!-- Row of a workspace's menu and title of the popup -->
+  <string name="bay_rename_workspace">Rename workspace</string>
+  <!-- Action name -->
+  <string name="bay_toggle_left">Show or hide left sidebar</string>
+  <!-- Action name -->
+  <string name="bay_toggle_right">Show or hide right sidebar</string>
+  <!-- Action name -->
+  <string name="bay_toggle_top">Show or hide top bar</string>
+  <!-- Action name -->
+  <string name="bay_toggle_bottom">Show or hide bottom bar</string>
+</resources>

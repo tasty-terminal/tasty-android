@@ -135,6 +135,12 @@ class WorkspaceViewModel(
 
     fun closeWorkspace(workspaceId: Long) = update { store.closeWorkspace(workspaceId.toULong()) }
 
+    /** Names a workspace; a blank name changes nothing. */
+    fun renameWorkspace(
+        workspaceId: Long,
+        name: String,
+    ) = update { store.renameWorkspace(workspaceId.toULong(), name) }
+
     fun newTab(paneId: Long) = update { store.newTab(paneId.toULong()) }
 
     fun selectTab(tabId: Long) = update { store.selectTab(tabId.toULong()) }

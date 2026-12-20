@@ -88,13 +88,13 @@ sealed interface QuickEntry {
 }
 
 /**
- * The Easy controls setting: whether the bar is [on], its [buttons] from left to right, and the
- * SVGs the user added that the buttons and the floating keys use, by file.
+ * The Easy controls setting: its [buttons] from left to right, and the SVGs the user added that the
+ * buttons and the floating keys use, by file. Whether the buttons show, and where, belongs to a
+ * screen size ([SizeSetup]).
  *
  * A place in it is a path: the button's index, then an item's index in each menu down to it.
  */
 data class EasyControls(
-    val on: Boolean,
     val buttons: List<QuickEntry>,
     val icons: Map<String, UserIcon> = emptyMap(),
 ) {
@@ -159,6 +159,18 @@ data class EasyControls(
         return generateSequence(1) { it + 1 }.first { it !in used }
     }
 
+    /** Whether some button, or an item of its menus, runs [action]. */
+    fun runs(action: AppAction): Boolean {
+        fun within(list: List<QuickEntry>): Boolean =
+            list.any {
+                when (it) {
+                    is QuickEntry.Run -> it.action == action
+                    is QuickEntry.Menu -> within(it.items)
+                }
+            }
+        return within(buttons)
+    }
+
     /** The user's SVGs some button uses. */
     fun usedIcons(): Set<String> = buttons.mapNotNull { (it.icon as? IconRef.User)?.file }.toSet()
 
@@ -173,7 +185,7 @@ data class EasyControls(
         /** The deepest a menu goes: a button's menu is level 1. */
         const val MAX_LEVEL = 5
 
-        /** The first setup: on, with one menu button that holds the actions of each object, closes behind a confirmation. */
+        /** The first setup: one menu button that holds the actions of each object, closes behind a confirmation. */
         val FIRST: EasyControls
             get() {
                 var number = 1
@@ -219,7 +231,6 @@ data class EasyControls(
                         ),
                     )
                 return EasyControls(
-                    on = true,
                     buttons = listOf(QuickEntry.Menu(1, items, icon = IconRef.Tasty("list"))),
                 )
             }

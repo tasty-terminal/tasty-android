@@ -70,7 +70,6 @@
   </plurals>
   <string name="btn_discard">放弃</string>
   <string name="a11y_easy">简易操作</string>
-  <string name="a11y_easy_detail">在标志旁显示按钮</string>
   <string name="a11y_buttons">按钮</string>
   <plurals name="count_buttons">
     <item quantity="other">%1$d 个按钮</item>

@@ -13,7 +13,9 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.platform.LocalContext
 import dev.tasty.android.settings.ActionGroup
 import dev.tasty.android.settings.AppAction
+import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.Preset
+import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.ui.parts.FeedbackTone
 
 /** A page under Settings. [key] names it in the saved stack of pages. */
@@ -108,6 +110,26 @@ sealed interface SettingsPage {
         override val key = "pad-icon:$row.$col"
     }
 
+    /** The screen sizes. */
+    data object Sizes : SettingsPage {
+        override val key = "sizes"
+    }
+
+    /** The page of [size], a screen size with settings of its own. */
+    data class Size(
+        val size: ScreenSize,
+    ) : SettingsPage {
+        override val key = "size:${keyOf(size)}"
+    }
+
+    /** The page of the bay of [edge] at [size]. */
+    data class SizeBay(
+        val size: ScreenSize,
+        val edge: Edge,
+    ) : SettingsPage {
+        override val key = "size-bay:${keyOf(size)}.${edge.id}"
+    }
+
     data object Transfer : SettingsPage {
         override val key = "transfer"
     }
@@ -139,9 +161,26 @@ sealed interface SettingsPage {
                 "pad-cell" -> cell(path(), ::PadCell)
                 "pad-key" -> cell(path(), ::PadKeyPick)
                 "pad-icon" -> cell(path(), ::PadIcon)
+                "sizes" -> Sizes
+                "size" -> sizeOf(arg)?.let(::Size)
+                "size-bay" -> sizeBay(arg)
                 "transfer" -> Transfer
                 else -> null
             }
+        }
+
+        private fun keyOf(size: ScreenSize) = "${size.width}.${size.height}.${size.split}"
+
+        private fun sizeOf(key: String): ScreenSize? {
+            val parts = key.split('.')
+            val width = parts.getOrNull(0)?.toIntOrNull() ?: return null
+            val height = parts.getOrNull(1)?.toIntOrNull() ?: return null
+            return ScreenSize(width, height, parts.getOrNull(2) == "true")
+        }
+
+        private fun sizeBay(key: String): SettingsPage? {
+            val size = sizeOf(key) ?: return null
+            return Edge.of(key.substringAfterLast('.'))?.let { SizeBay(size, it) }
         }
 
         private fun cell(

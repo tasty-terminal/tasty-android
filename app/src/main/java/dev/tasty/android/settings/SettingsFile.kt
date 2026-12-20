@@ -4,8 +4,9 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * A settings file: every setting of the Settings pages, so another device, or this one later,
- * can take them all at once. It holds the [language] (its stored value; null follows the
+ * A settings file: the settings of the Settings pages, so another device, or this one later, can
+ * take them all at once. What is kept for a screen size ([ScreenSizes]) belongs to one device's
+ * screen and is not in it. It holds the [language] (its stored value; null follows the
  * device), the [keys], [easy] Easy controls, the floating keys ([pad]; null in a file from before
  * there were any) and the SVGs the buttons and the keys use, by file ([svgs]).
  *
@@ -39,9 +40,7 @@ class SettingsFile(
         return SettingsChanges(
             language = language != now.language,
             keys = keys,
-            easyOn = easy.on != now.easy.on,
             buttons = !sameButtons(now),
-            padOn = pad != null && pad.on != now.pad?.on,
             padKeys = pad != null && !samePad(pad, now),
         )
     }
@@ -75,7 +74,7 @@ class SettingsFile(
     private fun samePad(
         pad: FloatingKeys,
         now: SettingsFile,
-    ): Boolean = pad == now.pad?.copy(on = pad.on) && sameIcons(pad.usedIcons(), now)
+    ): Boolean = pad == now.pad && sameIcons(pad.usedIcons(), now)
 
     private fun sameIcons(
         files: Set<String>,
@@ -131,20 +130,18 @@ class SettingsFile(
 }
 
 /**
- * What an import changes: the language, the actions whose keys change, Easy controls' switch, the
- * buttons, the floating keys' switch, their size and keys.
+ * What an import changes: the language, the actions whose keys change, the Easy controls buttons,
+ * the floating keys' size and keys.
  */
 data class SettingsChanges(
     val language: Boolean,
     val keys: List<AppAction>,
-    val easyOn: Boolean,
     val buttons: Boolean,
-    val padOn: Boolean,
     val padKeys: Boolean,
 ) {
     /** Whether Easy controls or the floating keys change. */
-    val controls: Boolean get() = easyOn || buttons || padOn || padKeys
+    val controls: Boolean get() = buttons || padKeys
 
     /** How many settings change: one for each of these, one for each action. */
-    val count: Int get() = keys.size + listOf(language, easyOn, buttons, padOn, padKeys).count { it }
+    val count: Int get() = keys.size + listOf(language, buttons, padKeys).count { it }
 }

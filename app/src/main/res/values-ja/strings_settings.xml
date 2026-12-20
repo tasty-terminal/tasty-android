@@ -70,7 +70,6 @@
   </plurals>
   <string name="btn_discard">破棄</string>
   <string name="a11y_easy">かんたん操作</string>
-  <string name="a11y_easy_detail">ロゴの横にボタンを表示</string>
   <string name="a11y_buttons">ボタン</string>
   <plurals name="count_buttons">
     <item quantity="other">ボタン%1$d個</item>
