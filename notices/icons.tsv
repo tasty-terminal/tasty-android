@@ -42,6 +42,9 @@ arrowLeft	adapted	arrow-left
 arrowRight	adapted	arrow-right
 chevronsUp	same	chevrons-up
 chevronsDown	same	chevrons-down
+chevronsLeft	same	chevrons-left
+chevronsRight	same	chevrons-right
+columns	-	-
 chevronFirst	same	chevron-first
 chevronLast	same	chevron-last
 ctrlKey	-	-

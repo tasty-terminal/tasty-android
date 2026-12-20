@@ -11740,6 +11740,8 @@ Same shape as a Lucide icon:
   remote (Lucide "terminal")
   chevronsUp (Lucide "chevrons-up")
   chevronsDown (Lucide "chevrons-down")
+  chevronsLeft (Lucide "chevrons-left")
+  chevronsRight (Lucide "chevrons-right")
   chevronFirst (Lucide "chevron-first")
   chevronLast (Lucide "chevron-last")
   cmdKey (Lucide "command")
