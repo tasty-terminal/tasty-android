@@ -136,7 +136,7 @@ class SettingsFileTest {
     fun screenSizesReadBack() {
         val split = ScreenSize(360, 420, split = true)
         val setup =
-            SizeSetup(easy = false, place = PadPlace(PadAxis.Start, PadAxis.Free(0.25f)))
+            SizeSetup(easy = false, list = true, place = PadPlace(PadAxis.Start, PadAxis.Free(0.25f)))
                 .turned(Edge.Left, on = true, screen = 360)
                 .added(Edge.Left, BayWidget.Workspaces)
                 .added(Edge.Left, BayWidget.Logo)
@@ -159,7 +159,8 @@ class SettingsFileTest {
             JSONObject()
                 .put("left", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces")))
                 .put("top", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces").put("buttons")))
-        val read = SettingsJson.sizes(JSONObject().put("first", JSONObject().put("bars", bars))).first
+        val sizes = SettingsJson.sizes(JSONObject().put("first", JSONObject().put("bars", bars)))
+        val read = checkNotNull(sizes.first)
         assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), read.bay(Edge.Left).widgets)
         assertEquals(listOf(BayWidget.Buttons), read.bay(Edge.Top).widgets)
     }

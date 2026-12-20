@@ -25,6 +25,35 @@ class ScreenSizesTest {
     }
 
     @Test
+    fun withNothingSetBeforeTheFirstSizeHasTheDefaultLayout() {
+        val wide =
+            ScreenSizes()
+                .rested(landscape)
+                .entries
+                .single()
+                .setup
+        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), wide.bay(Edge.Left).widgets)
+        assertEquals(listOf(Edge.Left), Edge.entries.filter { wide.bay(it).on })
+        assertFalse(wide.list)
+        val tall = one.entries.single().setup
+        assertTrue(tall.list)
+        assertEquals(emptyMap<Edge, Bay>(), tall.bays)
+        assertEquals(wide, ScreenSizes().setup(landscape))
+    }
+
+    @Test
+    fun theDefaultLayoutCanBeTakenForANewSizeAndForAKnownOne() {
+        val changed = one.changed(portrait, noPad)
+        val two = changed.defaulted(landscape)
+        assertTrue(two.own(landscape))
+        assertEquals(SizeSetup.defaultFor(landscape), two.setup(landscape))
+        assertFalse(two.setup(portrait).pad)
+        assertEquals(SizeSetup.defaultFor(portrait), two.defaulted(portrait).setup(portrait))
+        val shared = one.shared(half, portrait).defaulted(half)
+        assertTrue(shared.own(half))
+    }
+
+    @Test
     fun aSmallDifferenceIsTheSameSize() {
         assertTrue(one.known(ScreenSize(360 + ScreenSize.SLACK, 800 - ScreenSize.SLACK)))
         assertFalse(one.known(ScreenSize(361 + ScreenSize.SLACK, 800)))

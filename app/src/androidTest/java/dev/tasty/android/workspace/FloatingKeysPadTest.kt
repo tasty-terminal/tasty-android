@@ -51,7 +51,8 @@ class FloatingKeysPadTest {
     private fun place(): PadPlace =
         settings.sizes.value
             .let { it.entries.singleOrNull()?.setup ?: it.first }
-            .place
+            ?.place
+            ?: PadPlace.FIRST
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
@@ -257,7 +258,7 @@ class FloatingKeysPadTest {
             settings.updateSizes { all ->
                 all.copy(
                     entries = all.entries.map { it.copy(setup = it.setup.copy(pad = false)) },
-                    first = all.first.copy(pad = false),
+                    first = all.first?.copy(pad = false),
                 )
             }
             waitUntil("the pad is gone") { bounds("Left") == null }

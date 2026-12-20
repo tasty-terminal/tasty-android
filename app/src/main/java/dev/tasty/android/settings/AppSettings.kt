@@ -80,14 +80,16 @@ class AppSettings private constructor(
 
     /**
      * What the first screen size starts with: the switches and the pad's place kept by an app from
-     * before there were sizes, or a new install's.
+     * before there were sizes, or null when it kept none: then it is the default layout.
      */
-    private fun setupBefore(): SizeSetup =
-        SizeSetup(
+    private fun setupBefore(): SizeSetup? {
+        if (listOf(EASY, PAD, PLACE).none(prefs::contains)) return null
+        return SizeSetup(
             easy = read(EASY, SettingsJson::wasOn) ?: true,
             pad = read(PAD, SettingsJson::wasOn) ?: true,
             place = read(PLACE) { SettingsJson.place(it) } ?: PadPlace.FIRST,
         )
+    }
 
     /**
      * Forgets the SVGs no button and no floating key uses and deletes their files, with any other file in the

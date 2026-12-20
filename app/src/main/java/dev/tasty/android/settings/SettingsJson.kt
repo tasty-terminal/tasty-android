@@ -17,7 +17,7 @@ import org.json.JSONObject
  *
  * Screen sizes are the `sizes` with settings of their own, each with `width`, `height`, `split`,
  * `setup` and the sizes that use it (`uses`), the setup before there is one (`first`) and the `last`
- * size. A setup is `bars` by edge, `easy`, `pad` and `place`.
+ * size. A setup is `bars` by edge, `easy`, `list`, `pad` and `place`.
  */
 object SettingsJson {
     fun keys(keys: Keybindings): JSONObject =
@@ -105,7 +105,7 @@ object SettingsJson {
                     },
                 ),
             )
-            put("first", setup(sizes.first))
+            sizes.first?.let { put("first", setup(it)) }
             sizes.last?.let { put("last", size(it)) }
         }
 
@@ -122,7 +122,7 @@ object SettingsJson {
                         )
                     }
                 },
-            first = setup(json.optJSONObject("first") ?: JSONObject()),
+            first = json.optJSONObject("first")?.let(::setup),
             last = json.optJSONObject("last")?.let(::size),
         )
 
@@ -140,6 +140,7 @@ object SettingsJson {
         JSONObject().apply {
             put("bars", JSONObject().apply { for ((edge, bay) in setup.bays) put(edge.id, bay(bay)) })
             put("easy", setup.easy)
+            put("list", setup.list)
             put("pad", setup.pad)
             put("place", place(setup.place))
         }
@@ -155,6 +156,7 @@ object SettingsJson {
             easy = json.optBoolean("easy", true),
             pad = json.optBoolean("pad", true),
             place = json.optJSONObject("place")?.let(::place) ?: PadPlace.FIRST,
+            list = json.optBoolean("list"),
         )
     }
 

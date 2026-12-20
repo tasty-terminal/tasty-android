@@ -103,13 +103,15 @@ data class Bay(
 
 /**
  * What the workspace shows at one screen size: the bays, whether the Easy controls buttons
- * ([easy]) and the floating keys ([pad]) show, and the floating keys' [place].
+ * ([easy]), the button that lists the workspaces ([list]) and the floating keys ([pad]) show, and
+ * the floating keys' [place].
  */
 data class SizeSetup(
     val bays: Map<Edge, Bay> = emptyMap(),
     val easy: Boolean = true,
     val pad: Boolean = true,
     val place: PadPlace = PadPlace.FIRST,
+    val list: Boolean = false,
 ) {
     fun bay(edge: Edge): Bay = bays[edge] ?: Bay()
 
@@ -209,6 +211,20 @@ data class SizeSetup(
         /** The least width the sidebars leave the workspace, in dp. */
         const val WORKSPACE_MIN = 160
 
+        /**
+         * The default layout of [size]: in landscape a left sidebar with the logo and the
+         * workspaces, in portrait no bay and the button that lists the workspaces.
+         */
+        fun defaultFor(size: ScreenSize): SizeSetup =
+            if (size.landscape) {
+                SizeSetup()
+                    .turned(Edge.Left, on = true, screen = size.width)
+                    .added(Edge.Left, BayWidget.Logo)
+                    .added(Edge.Left, BayWidget.Workspaces)
+            } else {
+                SizeSetup(list = true)
+            }
+
         /** Orders sidebars by width, and the right one after the left one of the same width. */
         private val WIDER = compareBy<Map.Entry<Edge, BayWidth>>({ it.value.dp }, { it.key })
     }
@@ -223,12 +239,12 @@ data class SizeEntry(
 
 /**
  * The screen sizes the app knows, in the order they were set up. Before there is one, the window
- * has the setup [first]. [last] is the known size the window had last: a new size can take its
+ * has the setup [first], or the default layout when that is null. [last] is the known size the window had last: a new size can take its
  * settings.
  */
 data class ScreenSizes(
     val entries: List<SizeEntry> = emptyList(),
-    val first: SizeSetup = SizeSetup(),
+    val first: SizeSetup? = null,
     val last: ScreenSize? = null,
 ) {
     /** The size [size] counts as, the nearest within the slack, or null for a size that is new. */
@@ -252,7 +268,7 @@ data class ScreenSizes(
     fun inUse(size: ScreenSize): SizeEntry? = entryOf(size) ?: entries.minByOrNull { it.size.distance(size) }
 
     /** What a window of [size] shows. */
-    fun setup(size: ScreenSize): SizeSetup = inUse(size)?.setup ?: first
+    fun setup(size: ScreenSize): SizeSetup = inUse(size)?.setup ?: first ?: SizeSetup.defaultFor(size)
 
     /** The size a new one can share the settings of: the one used before, or else the one on screen. */
     fun before(size: ScreenSize): ScreenSize? = last?.takeIf(::known) ?: inUse(size)?.size
@@ -262,14 +278,14 @@ data class ScreenSizes(
         size: ScreenSize,
         change: (SizeSetup) -> SizeSetup,
     ): ScreenSizes {
-        val target = inUse(size) ?: return copy(first = change(first))
+        val target = inUse(size) ?: return copy(first = change(setup(size)))
         return copy(entries = entries.map { if (it.size == target.size) it.copy(setup = change(it.setup)) else it })
     }
 
     /** These sizes once the window has come to rest at [size]: the first one is set up, a known one is the last. */
     fun rested(size: ScreenSize): ScreenSizes =
         when {
-            entries.isEmpty() -> copy(entries = listOf(SizeEntry(size, first)), last = size)
+            entries.isEmpty() -> copy(entries = listOf(SizeEntry(size, setup(size))), last = size)
             else -> match(size)?.let { copy(last = it) } ?: this
         }
 
@@ -281,6 +297,9 @@ data class ScreenSizes(
         val kept = entries.map { it.copy(uses = it.uses - known) }
         return copy(entries = kept + entry, last = if (last == null) known else last)
     }
+
+    /** These sizes with settings of its own for [size], the default layout. */
+    fun defaulted(size: ScreenSize): ScreenSizes = setUp(size).changed(size) { SizeSetup.defaultFor(size) }
 
     /** These sizes with the new [size] on the settings of [with]. */
     fun shared(
