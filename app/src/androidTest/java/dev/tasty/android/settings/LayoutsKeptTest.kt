@@ -78,8 +78,8 @@ class LayoutsKeptTest {
             )
         for (value in values) {
             stored.prefs.edit(commit = true) {
-                putString("layouts", value)
-                putString("floating_keys", "{\"rows\":1,\"cols\":1,\"keys\":[null]}")
+                putString(SettingsKey.Layouts.id, value)
+                putString(SettingsKey.KeyRemote.id, "{\"rows\":1,\"cols\":1,\"keys\":[null]}")
             }
             val read = stored.read()
             assertEquals(value, Layouts(), read.layouts.value)
