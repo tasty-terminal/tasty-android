@@ -11,7 +11,8 @@
 //!
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates. The bindings make or read the device
-//! key, and use the file store of `peer_store` as their trust store.
+//! key, and use the file store of `peer_store` as their trust store. The bindings of the settings
+//! document (`tasty-account-ffi`) are linked the same way.
 
 mod attachment;
 #[cfg(test)]
@@ -39,6 +40,8 @@ mod wrapped_keys;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+// Nothing here calls it: naming the crate is what links its exports into the library.
+use tasty_account_ffi as _;
 use tasty_terminal::{Pty, Terminal, TerminalConfig, TerminalViewport, spawn_terminal};
 
 pub use doc_render::{

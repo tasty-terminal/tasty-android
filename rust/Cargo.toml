@@ -30,6 +30,11 @@ tasty-net-ffi = { git = "https://github.com/tasty-terminal/tasty-network", rev =
 # develop commit of github.com/tasty-terminal/tasty, separate from the tasty-terminal rev above; bump
 # the rev on purpose and keep Cargo.lock in step.
 tasty-attach-protocol = { git = "https://github.com/tasty-terminal/tasty", rev = "6e99e0d0206ad045b4351f7a0e6b3b9b0a4f218b" }
+# UniFFI bindings of the settings document that the desktop app and this one share, linked into the
+# app library as an rlib. Without the default feature hub, so the Hub client and its HTTP and TLS
+# crates stay out. Pinned to a pushed commit of github.com/tasty-terminal/tasty-account, which has
+# no tag yet; bump the rev on purpose and keep Cargo.lock in step.
+tasty-account-ffi = { git = "https://github.com/tasty-terminal/tasty-account", rev = "0f725145f627ce3f4033a3ee0b93a44e99a83906", default-features = false }
 
 [profile.release]
 lto = "thin"

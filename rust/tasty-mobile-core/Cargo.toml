@@ -21,6 +21,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 # Network bindings, linked into the app library; the peer key store implements their trait.
 tasty-net-ffi.workspace = true
 tasty-net-frame.workspace = true
+# Settings document bindings, linked into the app library.
+tasty-account-ffi.workspace = true
 # Ed25519 SSH user keys (ssh_key). The same version and features as tasty-net-identity uses for
 # the device key, so no other package comes in.
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }

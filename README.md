@@ -50,10 +50,14 @@ It also depends on `tasty-net-identity` (the trusted device IDs of remote peers 
 
 The UniFFI bindings of the Tasty network library, `tasty-net-ffi`, come from the same repository and are pinned to the same rev. `tasty-mobile-core` links them as an rlib, so `libtasty_mobile_core.so` carries the exports of both crates and the generator writes the Kotlin of both from it (`uniffi.tasty_net` next to `dev.tasty.android.core`). The app uses `tasty-net-frame` to route terminal input and output by surface ID. Bump all three revs together, in the same commit, so `Cargo.lock` keeps one tasty-network commit. The app opens one `TastyNet` per process over `net` under the no-backup files folder: it makes the device key there on first use and reads it afterwards, so the device ID stays the same as long as that folder does. The app's file peer key store (`file_peer_key_store`, records in `net/peers`) is the trust store `TastyNet` checks and records peers in.
 
+The settings document that the desktop app and this one share comes from github.com/tasty-terminal/tasty-account. `tasty-mobile-core` links its bindings, `tasty-account-ffi`, the same way (`uniffi.tasty_account`), without the default feature `hub`, so the Hub client and its HTTP and TLS crates are not in the app. The rev is a commit on its `develop`: it has no tag yet, and until the first one the document can change without a new version number. Before an app that writes these documents is released, move the rev to a tagged commit.
+
+Which versions `Cargo.lock` may take is in [Dependencies](docs/dev-guide/dependencies.md).
+
 Gradle builds it as part of the app:
 
 - `cargoNdkBuild` builds `libtasty_mobile_core.so` in release mode for `arm64-v8a` and `x86_64`. Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator. The release APK packages `arm64-v8a` only.
-- `uniffiBindgen` generates the Kotlin bindings (packages `dev.tasty.android.core` and `uniffi.tasty_net`) into `app/build/generated/source/uniffi`.
+- `uniffiBindgen` generates the Kotlin bindings (packages `dev.tasty.android.core`, `uniffi.tasty_net` and `uniffi.tasty_account`) into `app/build/generated/source/uniffi`.
 
 ## Run on an emulator
 

@@ -58,10 +58,11 @@ wildcards = "warn"
 allow-wildcard-paths = true
 
 [sources]
-# Only crates.io, plus the two git repositories that Cargo.toml pins by rev.
+# Only crates.io, plus the git repositories that Cargo.toml pins by rev.
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
   "https://github.com/tasty-terminal/tasty",
+  "https://github.com/tasty-terminal/tasty-account",
   "https://github.com/tasty-terminal/tasty-network",
 ]

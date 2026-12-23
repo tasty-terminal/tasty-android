@@ -28,6 +28,27 @@ ignore-dev-dependencies = true
 # of their repository. For git and path crates cargo-about reads that file from the local checkout,
 # and the checksum pins its text.
 
+[tasty-account-doc.clarify]
+license = "MIT"
+
+[[tasty-account-doc.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-account-envelope.clarify]
+license = "MIT"
+
+[[tasty-account-envelope.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
+[tasty-account-ffi.clarify]
+license = "MIT"
+
+[[tasty-account-ffi.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
 [tasty-ansi.clarify]
 license = "MIT"
 

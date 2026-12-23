@@ -128,6 +128,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -448,6 +449,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "chacha20poly1305"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
+dependencies = [
+ "aead",
+ "chacha20",
+ "cipher",
+ "poly1305",
+ "zeroize",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -582,7 +596,7 @@ checksum = "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82"
 dependencies = [
  "cpubits",
  "ctutils",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hybrid-array",
  "num-traits",
  "rand_core 0.10.1",
@@ -607,7 +621,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hybrid-array",
  "rand_core 0.10.1",
 ]
@@ -1177,14 +1191,14 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "r-efi 6.0.0",
+ "r-efi 7.2.0",
  "rand_core 0.10.1",
  "wasm-bindgen",
 ]
@@ -2389,7 +2403,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
 dependencies = [
  "bytes",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "lru-slab",
  "rand 0.10.4",
  "rand_pcg",
@@ -2435,9 +2449,9 @@ checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rand"
@@ -2455,7 +2469,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "rand_core 0.10.1",
 ]
 
@@ -2654,7 +2668,7 @@ dependencies = [
  "elliptic-curve",
  "enum_dispatch",
  "futures",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "ghash",
  "hex-literal",
  "hmac",
@@ -3328,6 +3342,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasty-account-doc"
+version = "0.1.0"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=0f725145f627ce3f4033a3ee0b93a44e99a83906#0f725145f627ce3f4033a3ee0b93a44e99a83906"
+dependencies = [
+ "toml_edit",
+]
+
+[[package]]
+name = "tasty-account-envelope"
+version = "0.1.0"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=0f725145f627ce3f4033a3ee0b93a44e99a83906#0f725145f627ce3f4033a3ee0b93a44e99a83906"
+dependencies = [
+ "argon2",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "getrandom 0.4.4",
+ "hkdf",
+ "hmac",
+ "serde_json",
+ "sha2 0.11.3",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "tasty-account-ffi"
+version = "0.1.0"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=0f725145f627ce3f4033a3ee0b93a44e99a83906#0f725145f627ce3f4033a3ee0b93a44e99a83906"
+dependencies = [
+ "tasty-account-doc",
+ "tasty-account-envelope",
+ "uniffi",
+ "zeroize",
+]
+
+[[package]]
 name = "tasty-ansi"
 version = "0.1.0"
 source = "git+https://github.com/tasty-terminal/tasty?rev=e1e705bc49486612b39b38c7b3f91c4eba6ca9e9#e1e705bc49486612b39b38c7b3f91c4eba6ca9e9"
@@ -3363,7 +3413,7 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "html5ever",
  "image",
  "libc",
@@ -3372,6 +3422,7 @@ dependencies = [
  "rquickjs",
  "serde",
  "serde_json",
+ "tasty-account-ffi",
  "tasty-attach-protocol",
  "tasty-net-ffi",
  "tasty-net-frame",
@@ -3410,7 +3461,7 @@ version = "0.3.1"
 source = "git+https://github.com/tasty-terminal/tasty-network?rev=6ff920cfe99219d16c3402cbe28e449683588f68#6ff920cfe99219d16c3402cbe28e449683588f68"
 dependencies = [
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "libc",
  "serde_json",
  "subtle",
@@ -3423,7 +3474,7 @@ name = "tasty-net-p2p"
 version = "0.3.1"
 source = "git+https://github.com/tasty-terminal/tasty-network?rev=6ff920cfe99219d16c3402cbe28e449683588f68#6ff920cfe99219d16c3402cbe28e449683588f68"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "quinn",
  "rustix",
  "rustls",
@@ -3442,7 +3493,7 @@ version = "0.3.1"
 source = "git+https://github.com/tasty-terminal/tasty-network?rev=6ff920cfe99219d16c3402cbe28e449683588f68#6ff920cfe99219d16c3402cbe28e449683588f68"
 dependencies = [
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "libc",
  "quinn",
  "quinn-proto",
@@ -3491,7 +3542,7 @@ name = "tasty-net-transport"
 version = "0.3.1"
 source = "git+https://github.com/tasty-terminal/tasty-network?rev=6ff920cfe99219d16c3402cbe28e449683588f68#6ff920cfe99219d16c3402cbe28e449683588f68"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "serde_json",
  "sha2 0.11.3",
  "socket2",
@@ -3582,7 +3633,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3927,6 +3978,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4122,7 +4182,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bed99139f7dac9b5cfe5f17be4d66dc7079a34dee1d74bcc77217119240e267c"
 dependencies = [
  "atomic",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "js-sys",
  "wasm-bindgen",
 ]
