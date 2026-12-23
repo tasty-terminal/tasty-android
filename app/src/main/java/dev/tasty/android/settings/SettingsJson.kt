@@ -1,6 +1,7 @@
 package dev.tasty.android.settings
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -18,6 +19,9 @@ import org.json.JSONObject
  * Screen sizes are the `sizes` with settings of their own, each with `width`, `height`, `split`,
  * `setup` and the sizes that use it (`uses`), the setup before there is one (`first`) and the `last`
  * size. A setup is `bars` by edge, `easy`, `list`, `pad` and `place`.
+ *
+ * Layouts are the `active` and the `spare` ones, each with `id`, `name` and the keys of a setup, and
+ * the `sizes`, each with `width`, `height`, `split`, the id of its `layout` and the edges `collapsed`.
  */
 object SettingsJson {
     fun keys(keys: Keybindings): JSONObject =
@@ -125,6 +129,93 @@ object SettingsJson {
             first = json.optJSONObject("first")?.let(::setup),
             last = json.optJSONObject("last")?.let(::size),
         )
+
+    fun layouts(layouts: Layouts): JSONObject =
+        JSONObject().apply {
+            put("active", JSONArray(layouts.active.map(::layout)))
+            put("spare", JSONArray(layouts.spare.map(::layout)))
+            put(
+                "sizes",
+                JSONArray(
+                    layouts.sizes.map { choice ->
+                        size(choice.size)
+                            .put("layout", choice.layoutId)
+                            .put("collapsed", JSONArray(choice.collapsed.map { it.id }))
+                    },
+                ),
+            )
+        }
+
+    /**
+     * The layouts read from [json].
+     *
+     * @throws JSONException when a part is missing or the parts do not fit together ([Layouts]).
+     */
+    fun layouts(json: JSONObject): Layouts {
+        val active = all(json.getJSONArray("active")).map(::layout)
+        val spare = all(json.getJSONArray("spare")).map(::layout)
+        val sizes = all(json.getJSONArray("sizes")).map(::choice)
+        return try {
+            Layouts(active, spare, sizes)
+        } catch (e: IllegalArgumentException) {
+            throw JSONException("layouts that do not fit together").apply { initCause(e) }
+        }
+    }
+
+    private fun layout(layout: Layout): JSONObject =
+        JSONObject().apply {
+            put("id", layout.id)
+            put("name", layout.name)
+            put("bars", JSONObject().apply { for ((edge, bay) in layout.setup.bays) put(edge.id, bay(bay)) })
+            put("easy", layout.setup.easy)
+            put("list", layout.setup.list)
+            put("pad", layout.setup.pad)
+            put("place", place(layout.setup.place))
+        }
+
+    private fun layout(json: JSONObject): Layout {
+        val bars = json.getJSONObject("bars")
+        return Layout(
+            id = json.getString("id"),
+            name = json.getString("name"),
+            setup =
+                LayoutSetup.of(
+                    bays = Edge.entries.associateWith { layoutBay(bars.getJSONObject(it.id)) },
+                    easy = json.getBoolean("easy"),
+                    list = json.getBoolean("list"),
+                    pad = json.getBoolean("pad"),
+                    place = place(json.getJSONObject("place")),
+                ),
+        )
+    }
+
+    private fun bay(bay: LayoutBay): JSONObject =
+        JSONObject().apply {
+            put("on", bay.on)
+            bay.width?.let { put("width", it.id) }
+            put("widgets", JSONArray(bay.widgets.map { it.id }))
+        }
+
+    private fun layoutBay(json: JSONObject): LayoutBay {
+        val widgets = json.getJSONArray("widgets")
+        return LayoutBay(
+            on = json.getBoolean("on"),
+            width = BayWidth.of(json.optString("width")),
+            widgets = (0 until widgets.length()).mapNotNull { BayWidget.of(widgets.getString(it)) },
+        )
+    }
+
+    private fun choice(json: JSONObject): SizeChoice {
+        val collapsed = json.getJSONArray("collapsed")
+        return SizeChoice(
+            size = size(json) ?: throw JSONException("a size with no width or height"),
+            layoutId = json.getString("layout"),
+            collapsed = (0 until collapsed.length()).mapNotNull { Edge.of(collapsed.getString(it)) }.toSet(),
+        )
+    }
+
+    /** The objects of [array], which holds nothing else. */
+    private fun all(array: JSONArray): List<JSONObject> = List(array.length()) { array.getJSONObject(it) }
 
     private fun size(size: ScreenSize): JSONObject =
         JSONObject().put("width", size.width).put("height", size.height).put("split", size.split)

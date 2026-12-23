@@ -15,11 +15,11 @@ import java.util.UUID
 /**
  * The settings of the app process that the user changes on the Settings pages, other than the
  * language ([LanguageSetting]): the keys ([keys]), Easy controls ([easy]), the floating keys
- * ([pad]) and what each screen size shows ([sizes]). Each is kept in the app's preferences as JSON
- * ([SettingsJson]) and read once, when the process makes this object.
+ * ([pad]), what each screen size shows ([sizes]) and the layouts ([layouts]). Each is kept in the
+ * app's preferences as JSON ([SettingsJson]) and read once, when the process makes this object.
  * The SVGs the user added are files in the app's own storage, one per icon.
  */
-class AppSettings private constructor(
+class AppSettings internal constructor(
     private val prefs: SharedPreferences,
     /** The folder of the user's SVGs. */
     val iconFolder: File,
@@ -30,6 +30,8 @@ class AppSettings private constructor(
     private val floatingKeys = MutableStateFlow(read(PAD) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST)
     private val screenSizes =
         MutableStateFlow(read(SIZES) { SettingsJson.sizes(it) } ?: ScreenSizes(first = setupBefore()))
+
+    private val allLayouts = MutableStateFlow(read(LAYOUTS) { SettingsJson.layouts(it) } ?: Layouts())
 
     init {
         // Kept at once: the next change of the buttons or the keys writes them without the switch it is read from.
@@ -54,6 +56,12 @@ class AppSettings private constructor(
     /** The screen sizes and what each shows. */
     val sizes: StateFlow<ScreenSizes> = screenSizes.asStateFlow()
 
+    /**
+     * The active and the spare layouts, and the one each screen size shows. No screen reads them
+     * yet: they show [sizes].
+     */
+    val layouts: StateFlow<Layouts> = allLayouts.asStateFlow()
+
     /** Makes [keys] the keys in effect and keeps them. */
     fun saveKeys(keys: Keybindings) {
         prefs.edit { putString(KEYS, SettingsJson.keys(keys).toString()) }
@@ -76,6 +84,12 @@ class AppSettings private constructor(
     fun updateSizes(change: (ScreenSizes) -> ScreenSizes) {
         screenSizes.update(change)
         prefs.edit { putString(SIZES, SettingsJson.sizes(screenSizes.value).toString()) }
+    }
+
+    /** Changes the layouts by [change] and keeps the result. */
+    fun updateLayouts(change: (Layouts) -> Layouts) {
+        allLayouts.update(change)
+        prefs.edit { putString(LAYOUTS, SettingsJson.layouts(allLayouts.value).toString()) }
     }
 
     /**
@@ -160,6 +174,7 @@ class AppSettings private constructor(
         private const val PLACE = "floating_keys_place"
 
         private const val SIZES = "screen_sizes"
+        private const val LAYOUTS = "layouts"
         private const val ICONS = "quick-icons"
 
         @Volatile private var app: AppSettings? = null
