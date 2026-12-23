@@ -133,6 +133,11 @@ object SvgIcon {
         return SvgRead.Drawn(SvgDrawing(box[0], box[1], box[2], box[3], shapes))
     }
 
+    /** The drawing of [bytes], or null when it is not an SVG or cannot be drawn. */
+    fun vector(bytes: ByteArray): ImageVector? =
+        // A path the vector cannot take is found only when it is made.
+        (read(bytes) as? SvgRead.Drawn)?.let { read -> runCatching { read.drawing.toVector() }.getOrNull() }
+
     private fun parseXml(bytes: ByteArray): Element? =
         runCatching {
             val factory = DocumentBuilderFactory.newInstance()
