@@ -28,17 +28,13 @@ class AppSettings internal constructor(
 ) {
     private val lock = Any()
 
-    private val savedKeys =
-        MutableStateFlow(read(SettingsKey.Keybindings) { SettingsJson.keys(it) } ?: Keybindings.DEFAULT)
-    private val easyControls =
-        MutableStateFlow(read(SettingsKey.EasyControls) { SettingsJson.easy(it) } ?: EasyControls.FIRST)
-
-    private val floatingKeys =
-        MutableStateFlow(read(SettingsKey.KeyRemote) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST)
+    private val savedKeys = MutableStateFlow(readKeys())
+    private val easyControls = MutableStateFlow(readEasy())
+    private val floatingKeys = MutableStateFlow(readPad())
     private val screenSizes =
         MutableStateFlow(read(SettingsKey.ScreenSizes) { SettingsJson.sizes(it) } ?: ScreenSizes(first = setupBefore()))
 
-    private val allLayouts = MutableStateFlow(read(SettingsKey.Layouts) { SettingsJson.layouts(it) } ?: Layouts())
+    private val allLayouts = MutableStateFlow(readLayouts())
 
     init {
         // Kept at once: the next change of the buttons or the keys writes them without the switch it is read from.
@@ -164,6 +160,38 @@ class AppSettings internal constructor(
         sweepIcons()
     }
 
+    /** Runs [block] while no other thread changes a value or an icon file. */
+    internal fun <T> locked(block: () -> T): T = synchronized(lock) { block() }
+
+    /** The stored text of [key], or null when it has none. */
+    internal fun text(key: SettingsKey): String? = prefs.getString(key.id, null)
+
+    /**
+     * Writes [texts] to the disk in one step, a null taking its value away. False when the disk did
+     * not take them: [text] gives them all the same. They are in effect after a [reload].
+     */
+    internal fun commit(texts: Map<SettingsKey, String?>): Boolean =
+        synchronized(lock) {
+            prefs.commit { for ((key, text) in texts) putString(key.id, text) }
+        }
+
+    /** Puts the values an import can change in effect as they are stored. */
+    internal fun reload() =
+        synchronized(lock) {
+            savedKeys.value = readKeys()
+            easyControls.value = readEasy()
+            floatingKeys.value = readPad()
+            allLayouts.value = readLayouts()
+        }
+
+    private fun readKeys() = read(SettingsKey.Keybindings) { SettingsJson.keys(it) } ?: Keybindings.DEFAULT
+
+    private fun readEasy() = read(SettingsKey.EasyControls) { SettingsJson.easy(it) } ?: EasyControls.FIRST
+
+    private fun readPad() = read(SettingsKey.KeyRemote) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST
+
+    private fun readLayouts() = read(SettingsKey.Layouts) { SettingsJson.layouts(it) } ?: Layouts()
+
     private fun has(key: SettingsKey): Boolean = prefs.contains(key.id)
 
     private fun <T> read(
@@ -195,6 +223,12 @@ class AppSettings internal constructor(
                         )
                     }.also { app = it }
             }
+
+        /** Whether an import began and has not ended. */
+        internal fun importPending(context: Context): Boolean =
+            context
+                .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .contains(SettingsKey.ImportPending.id)
 
         private fun renamed(
             icon: IconRef?,

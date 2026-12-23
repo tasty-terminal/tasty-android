@@ -14,6 +14,11 @@ internal class FakeStore(
         this.value = value
     }
 
+    override fun writeNow(value: String?): Boolean {
+        write(value)
+        return true
+    }
+
     override fun setAside(value: String) {
         edits++
         kept = value

@@ -14,6 +14,9 @@ internal interface LanguageStore {
     /** Stores [value]; null removes the value. */
     fun write(value: String?)
 
+    /** Stores [value] on the disk before it returns, null removing it; false when the disk did not take it. */
+    fun writeNow(value: String?): Boolean
+
     /**
      * Takes [value] out of the setting and keeps it as a record of a value that could not be moved
      * to the system. Both happen in one edit.
@@ -32,6 +35,9 @@ internal class PreferencesLanguageStore(
     override fun write(value: String?) {
         preferences.edit { if (value == null) remove(KEY) else putString(KEY, value) }
     }
+
+    // A null text takes the value away.
+    override fun writeNow(value: String?): Boolean = preferences.commit { putString(KEY, value) }
 
     override fun setAside(value: String) {
         preferences.edit {
