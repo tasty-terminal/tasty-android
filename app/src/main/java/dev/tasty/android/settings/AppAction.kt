@@ -21,7 +21,10 @@ enum class ActionGroup(
 
 /**
  * An action of the app that a key or an Easy controls button runs. [id] is the name the settings
- * file keeps it under; [label] is the app's own words for it. A [bindable] action has keys;
+ * file keeps it under: the desktop Tasty's name for the same action. The desktop has no action for
+ * showing the floating keys (`toggle_key_remote`) or Close menu (`close_menu`); those two are named
+ * by the same rule, lowercase words joined by underscores.
+ * [label] is the app's own words for it. A [bindable] action has keys;
  * showing the floating keys and Close menu run only from a button or a menu and have none.
  * [edge] is the edge whose bay the action puts away or opens; null for any other action.
  */
@@ -32,23 +35,23 @@ enum class AppAction(
     val bindable: Boolean = true,
     val edge: Edge? = null,
 ) {
-    NewWorkspace("workspace.new", ActionGroup.Workspace, R.string.workspace_new),
-    CloseWorkspace("workspace.close", ActionGroup.Workspace, R.string.workspace_close),
-    SplitPaneRight("pane.split_right", ActionGroup.Pane, R.string.pane_split_right),
-    SplitPaneDown("pane.split_down", ActionGroup.Pane, R.string.pane_split_down),
-    ClosePane("pane.close", ActionGroup.Pane, R.string.pane_close),
-    NewTab("tab.new", ActionGroup.Tab, R.string.tab_new),
-    CloseTab("tab.close", ActionGroup.Tab, R.string.tab_close),
-    RenameTab("tab.rename", ActionGroup.Tab, R.string.tab_rename),
-    SplitSurfaceRight("surface.split_right", ActionGroup.Surface, R.string.surface_split_right),
-    SplitSurfaceDown("surface.split_down", ActionGroup.Surface, R.string.surface_split_down),
-    CloseSurface("surface.close", ActionGroup.Surface, R.string.surface_close),
-    ToggleLeftBay("bar.left", ActionGroup.Bays, R.string.bay_toggle_left, edge = Edge.Left),
-    ToggleRightBay("bar.right", ActionGroup.Bays, R.string.bay_toggle_right, edge = Edge.Right),
-    ToggleTopBay("bar.top", ActionGroup.Bays, R.string.bay_toggle_top, edge = Edge.Top),
-    ToggleBottomBay("bar.bottom", ActionGroup.Bays, R.string.bay_toggle_bottom, edge = Edge.Bottom),
-    ToggleFloatingKeys("floating_keys.toggle", ActionGroup.FloatingKeys, R.string.pad_toggle, bindable = false),
-    CloseMenu("menu.close", ActionGroup.Menu, R.string.qa_action_close_menu, bindable = false),
+    NewWorkspace("new_workspace", ActionGroup.Workspace, R.string.workspace_new),
+    CloseWorkspace("close_workspace", ActionGroup.Workspace, R.string.workspace_close),
+    SplitPaneRight("split_pane_vertical", ActionGroup.Pane, R.string.pane_split_right),
+    SplitPaneDown("split_pane_horizontal", ActionGroup.Pane, R.string.pane_split_down),
+    ClosePane("close_pane", ActionGroup.Pane, R.string.pane_close),
+    NewTab("new_tab", ActionGroup.Tab, R.string.tab_new),
+    CloseTab("close_active", ActionGroup.Tab, R.string.tab_close),
+    RenameTab("rename_tab", ActionGroup.Tab, R.string.tab_rename),
+    SplitSurfaceRight("split_surface_vertical", ActionGroup.Surface, R.string.surface_split_right),
+    SplitSurfaceDown("split_surface_horizontal", ActionGroup.Surface, R.string.surface_split_down),
+    CloseSurface("close_surface", ActionGroup.Surface, R.string.surface_close),
+    ToggleLeftBay("toggle_left_sidebar", ActionGroup.Bays, R.string.bay_toggle_left, edge = Edge.Left),
+    ToggleRightBay("toggle_right_sidebar", ActionGroup.Bays, R.string.bay_toggle_right, edge = Edge.Right),
+    ToggleTopBay("toggle_top_bar", ActionGroup.Bays, R.string.bay_toggle_top, edge = Edge.Top),
+    ToggleBottomBay("toggle_bottom_bar", ActionGroup.Bays, R.string.bay_toggle_bottom, edge = Edge.Bottom),
+    ToggleFloatingKeys("toggle_key_remote", ActionGroup.FloatingKeys, R.string.pad_toggle, bindable = false),
+    CloseMenu("close_menu", ActionGroup.Menu, R.string.qa_action_close_menu, bindable = false),
     ;
 
     /** Whether it changes what shows at the screen size in use only. */

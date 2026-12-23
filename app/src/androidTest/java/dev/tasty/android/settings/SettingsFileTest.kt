@@ -35,7 +35,7 @@ class SettingsFileTest {
 
     @Test
     fun anActionTheJsonLeavesOutKeepsItsDefaultKeys() {
-        val json = JSONObject().put("tab.new", JSONArray().put("ctrl+t"))
+        val json = JSONObject().put("new_tab", JSONArray().put("ctrl+t"))
         val keys = SettingsJson.keys(json)
         assertEquals(listOf(KeyChord(ctrl = true, key = "t")), keys[AppAction.NewTab])
         assertEquals(Keybindings.DEFAULT[AppAction.CloseTab], keys[AppAction.CloseTab])

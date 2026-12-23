@@ -52,6 +52,6 @@ class KeybindingsTest {
     fun closeMenuTakesNoKeys() {
         assertEquals(false, AppAction.CloseMenu in AppAction.BINDABLE)
         assertEquals(false, AppAction.ToggleFloatingKeys in AppAction.BINDABLE)
-        assertEquals(AppAction.CloseMenu, AppAction.of("menu.close"))
+        assertEquals(AppAction.CloseMenu, AppAction.of("close_menu"))
     }
 }
