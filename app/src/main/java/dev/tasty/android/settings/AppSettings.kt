@@ -207,7 +207,7 @@ class AppSettings internal constructor(
             names: Map<String, String>,
         ): FloatingKeys = pad.copy(keys = pad.keys.map { it?.copy(icon = renamed(it.icon, names)) })
 
-        /** [easy] with each user icon file renamed by [names]; an icon not in [names] is dropped. */
+        /** [easy] with each user icon file renamed by [names], in menus too; an icon not in [names] is dropped. */
         internal fun renameIcons(
             easy: EasyControls,
             names: Map<String, String>,
@@ -216,7 +216,7 @@ class AppSettings internal constructor(
                 val icon = renamed(entry.icon, names)
                 return when (entry) {
                     is QuickEntry.Run -> entry.copy(icon = icon)
-                    is QuickEntry.Menu -> entry.copy(icon = icon)
+                    is QuickEntry.Menu -> entry.copy(icon = icon, items = entry.items.map(::rename))
                 }
             }
             return easy.copy(
