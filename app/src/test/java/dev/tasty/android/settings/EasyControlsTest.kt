@@ -95,6 +95,25 @@ class EasyControlsTest {
     }
 
     @Test
+    fun theSvgsOfMenuItemsAreKeptAtEveryLevel() {
+        val files = (1..EasyControls.MAX_LEVEL).map { "level$it.svg" }
+        // The menu at each level holds an item with an icon of its own, and the menu one level down.
+        val button =
+            files.foldRight(null as QuickEntry.Menu?) { file, inner ->
+                val item = QuickEntry.Run(AppAction.NewTab, icon = IconRef.User(file))
+                QuickEntry.Menu(1, listOfNotNull(item, inner?.copy(icon = IconRef.User("menu-$file"))))
+            }
+        val used = files + files.dropLast(1).map { "menu-$it" }
+        val easy =
+            EasyControls(
+                buttons = listOfNotNull(button),
+                icons = (used + "unused.svg").associateWith { UserIcon(it, colored = false) },
+            )
+        assertEquals(used.toSet(), easy.usedIcons())
+        assertEquals(used.toSet(), easy.swept().icons.keys)
+    }
+
+    @Test
     fun aMenuCountsTheItemsOfItsMenus() {
         val button = first.buttons.single() as QuickEntry.Menu
         // 4 objects; under them 2 + 3 + 2 + 3 items; under each of the 4 closes 2 more.

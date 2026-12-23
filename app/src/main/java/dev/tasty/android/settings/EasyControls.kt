@@ -171,12 +171,23 @@ data class EasyControls(
         return within(buttons)
     }
 
-    /** The user's SVGs some button uses. */
-    fun usedIcons(): Set<String> = buttons.mapNotNull { (it.icon as? IconRef.User)?.file }.toSet()
+    /** The user's SVGs some button, or an item of its menus, uses. */
+    fun usedIcons(): Set<String> =
+        buildSet {
+            fun walk(list: List<QuickEntry>) {
+                for (entry in list) {
+                    (entry.icon as? IconRef.User)?.let { add(it.file) }
+                    if (entry is QuickEntry.Menu) walk(entry.items)
+                }
+            }
+            walk(buttons)
+        }
 
-    /** This setting without the SVGs that neither a button nor [others] use. */
-    fun swept(others: Set<String> = emptySet()): EasyControls =
-        copy(icons = icons.filterKeys { it in usedIcons() || it in others })
+    /** This setting without the SVGs that neither a button, an item of its menus nor [others] use. */
+    fun swept(others: Set<String> = emptySet()): EasyControls {
+        val used = usedIcons() + others
+        return copy(icons = icons.filterKeys { it in used })
+    }
 
     companion object {
         /** The most buttons the bar holds. */
