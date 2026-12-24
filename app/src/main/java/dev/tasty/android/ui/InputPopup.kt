@@ -111,7 +111,7 @@ fun InputPopup(
         gap = T.spaceXs,
     ) {
         Box(
-            run.field(0).onPreviewKeyEvent { event ->
+            Modifier.fieldOf(run, 0).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.Enter, Key.NumPadEnter -> {

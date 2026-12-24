@@ -33,6 +33,7 @@ import dev.tasty.android.ui.PopupAction
 import dev.tasty.android.ui.PopupButtons
 import dev.tasty.android.ui.PopupField
 import dev.tasty.android.ui.PopupFrame
+import dev.tasty.android.ui.fieldOf
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,7 +136,7 @@ internal fun SecretPopup(
     val run = remember { FieldRun() }
     FieldPopup(title, twoActions(onDismiss, confirmLabel, confirm), onDismiss, run = run) {
         lines.forEachIndexed { index, line -> run.Words(line, index) }
-        Box(run.field(0)) {
+        Box(Modifier.fieldOf(run, 0)) {
             PopupField(
                 values[0],
                 "",
@@ -183,7 +184,7 @@ internal fun RoundPopup(
             run.Caption(stringResource(R.string.ssh_server_asks), PROMPTS + index * 2)
             run.Words(prompt.text, PROMPTS + index * 2 + 1)
             val last = index == round.prompts.lastIndex
-            Box(run.field(index)) {
+            Box(Modifier.fieldOf(run, index)) {
                 PopupField(
                     values[index],
                     "",

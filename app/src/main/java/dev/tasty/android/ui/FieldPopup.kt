@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,17 +94,16 @@ internal class FieldRun {
         return FieldView.of(parts.all, length, room, at, foot, pad)
     }
 
-    /** Makes what it is on the field number [index], from 0. */
-    fun field(index: Int): Modifier =
-        Modifier.part(parts, index).onFocusChanged {
-            if (it.hasFocus) {
-                field = index
-                focused = index
-            }
-        }
+    /** The field number [index], from 0, has the focus. */
+    fun useField(index: Int) {
+        field = index
+        focused = index
+    }
 
-    fun button(label: String): Modifier =
-        Modifier.part(parts, label).onFocusChanged { if (it.hasFocus) focused = label }
+    /** The button called [label] has the focus. */
+    fun useButton(label: String) {
+        focused = label
+    }
 
     /** A text over a field. [index] tells it from the others. */
     @Composable
@@ -130,6 +130,17 @@ internal class FieldRun {
         val index: Int,
     )
 }
+
+/** Makes what it is on the field number [index] of [run], from 0. */
+internal fun Modifier.fieldOf(
+    run: FieldRun,
+    index: Int,
+): Modifier = part(run.parts, index).onFocusChanged { if (it.hasFocus) run.useField(index) }
+
+private fun Modifier.buttonOf(
+    run: FieldRun,
+    label: String,
+): Modifier = part(run.parts, label).onFocusChanged { if (it.hasFocus) run.useButton(label) }
 
 /**
  * A popup with one or more fields: [words] holds them with the text over and under them, [gap]
@@ -261,7 +272,7 @@ private fun RunOfParts(
             content = {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides usual) {
                     Column(verticalArrangement = Arrangement.spacedBy(gap)) { words() }
-                    ButtonRun(actions, Modifier.fillMaxWidth(), run::button)
+                    ButtonRun(actions, Modifier.fillMaxWidth()) { Modifier.buttonOf(run, it) }
                 }
             },
             modifier = Modifier.verticalScroll(run.scroll, flingBehavior = fling).onPlaced(run.parts::placed),
@@ -285,14 +296,14 @@ private fun Lane(
     run: FieldRun,
     view: FieldView,
 ) {
-    val at = run.scroll.value
-    val last = view.rests(run.parts.all).lastOrNull() ?: view.most
-    ScrollLane(
-        above = at > 0,
-        below = at < last,
-        share = view.height.toFloat() / maxOf(1, view.length + view.tail),
-        at = (at.toFloat() / maxOf(1, last)).coerceIn(0f, 1f),
-    )
+    val scroll = run.scroll
+    val last by remember(run, view) { derivedStateOf { view.rests(run.parts.all).lastOrNull() ?: view.most } }
+    val above by remember(run) { derivedStateOf { scroll.value > 0 } }
+    val below by remember(run, view) { derivedStateOf { scroll.value < last } }
+    val at by remember(run, view) {
+        derivedStateOf { (scroll.value.toFloat() / maxOf(1, last)).coerceIn(0f, 1f) }
+    }
+    ScrollLane(above, below, share = view.height.toFloat() / maxOf(1, view.length + view.tail), at = at)
 }
 
 /** What decides where a [FieldRun] stands. */
