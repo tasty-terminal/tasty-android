@@ -78,7 +78,7 @@ internal fun FloatingKeysPages(
             PadIconPage(page, nav, pad, settings)
         }
 
-        SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+        SettingsPage.Root, SettingsPage.Layouts, is SettingsPage.Layout, is SettingsPage.LayoutBay,
         SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Buttons,
         is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,

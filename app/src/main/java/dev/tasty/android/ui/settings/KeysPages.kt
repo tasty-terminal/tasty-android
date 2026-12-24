@@ -53,6 +53,7 @@ import dev.tasty.android.ui.parts.Replace
 import dev.tasty.android.ui.parts.RowButton
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
+import dev.tasty.android.ui.parts.lineStyle
 import dev.tasty.android.ui.remote.PopupActions
 import dev.tasty.android.ui.remote.PopupBody
 import dev.tasty.android.workspace.LocalAppKeys
@@ -114,7 +115,7 @@ internal fun KeysPages(
                 PresetPage(page.preset, nav, keys)
             }
 
-            SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+            SettingsPage.Root, SettingsPage.Layouts, is SettingsPage.Layout, is SettingsPage.LayoutBay,
             SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Buttons,
             is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
             SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
@@ -523,8 +524,7 @@ internal fun SummaryText(text: String) {
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = T.androidPopupPaddingX, vertical = T.spaceMd),
-        color = T.textSecondary,
-        fontSize = T.fontSizeBody,
+        style = lineStyle(T.fontSizeBody, T.textSecondary),
     )
 }
 

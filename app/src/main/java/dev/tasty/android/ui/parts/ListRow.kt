@@ -84,6 +84,10 @@ fun PathText(
  * [end] holds marks or a [RowValue]: a value takes at most half the row. [chevron] says the row
  * opens another page; [button] is one [RowButton] that reaches the row's end edge.
  *
+ * With [endWide] the two lines keep their own width and a value takes the rest of the row, for a row
+ * whose name is a short word of the app and whose value can be long. A long note about such a row
+ * goes under it ([RowNote]).
+ *
  * The row's width goes first to the lead, the glyph, the chevron and the button, each whole, then
  * to [end], then to the name: the name gives way first, and a mark is narrowed (cut at its end)
  * only when the name has no width left, so a button is never narrowed below one row unit.
@@ -106,6 +110,7 @@ fun ListRow(
     detailKind: LineKind = LineKind.Plain,
     detailTone: Color? = null,
     end: (@Composable RowScope.() -> Unit)? = null,
+    endWide: Boolean = false,
     chevron: Boolean = false,
     button: (@Composable () -> Unit)? = null,
     checked: Boolean? = null,
@@ -163,6 +168,7 @@ fun ListRow(
             // button, which keeps its whole unit: the name keeps the other half. Marks without a button keep their whole
             // words.
             val valueMost = (maxWidth - T.androidPopupPaddingX * 2) / 2
+            val endLimit = if (endWide) Dp.Unspecified else valueMost
             val leading = lead ?: checked?.let { on -> { RowCheck(on, enabled = enabled) } }
             Layout(
                 modifier =
@@ -206,7 +212,7 @@ fun ListRow(
                         }
                     }
                     if (end != null) {
-                        CompositionLocalProvider(LocalRowValueMost provides valueMost) {
+                        CompositionLocalProvider(LocalRowValueMost provides endLimit) {
                             Row(
                                 Modifier.layoutId(RowSlot.End),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -243,9 +249,12 @@ fun ListRow(
                     } else {
                         left
                     }
-                val endPlaced = bySlot[RowSlot.End]?.measure(loose.copy(maxWidth = endMost))
+                val textSlot = bySlot.getValue(RowSlot.Text)
+                val textOwn = if (endWide) textSlot.maxIntrinsicWidth(constraints.maxHeight).coerceAtMost(left) else 0
+                val endPlaced =
+                    bySlot[RowSlot.End]?.measure(loose.copy(maxWidth = (left - textOwn).coerceAtMost(endMost)))
                 val textWidth = (left - (endPlaced?.width ?: 0)).coerceAtLeast(0)
-                val text = bySlot.getValue(RowSlot.Text).measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
+                val text = textSlot.measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
                 val placed =
                     RowSlot.entries.mapNotNull { slot ->
                         when (slot) {

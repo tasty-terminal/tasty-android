@@ -6,10 +6,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
+import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.FloatingKeys
-import dev.tasty.android.settings.ScreenSizes
+import dev.tasty.android.settings.Layouts
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
 import org.junit.After
@@ -31,8 +32,9 @@ class QuickBarTest {
     @Before
     @After
     fun firstSetup() {
+        instrumentation.uiAutomation.seeWindows()
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
-        settings.updateSizes { ScreenSizes() }
+        settings.updateLayouts { Layouts() }
     }
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =

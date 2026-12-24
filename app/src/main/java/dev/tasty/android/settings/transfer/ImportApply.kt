@@ -151,7 +151,7 @@ class SettingsImport internal constructor(
             if (next.keys != now.keys) put(SettingsKey.Keybindings, SettingsJson.keys(next.keys).toString())
             if (next.easy != now.easy) put(SettingsKey.EasyControls, SettingsJson.easy(next.easy).toString())
             if (next.pad != now.pad) put(SettingsKey.KeyRemote, SettingsJson.pad(next.pad).toString())
-            if (next.layouts != now.layouts) put(SettingsKey.Layouts, SettingsJson.layouts(next.layouts).toString())
+            if (next.layouts != now.layouts) put(SettingsKey.Layouts, SettingsJson.text(next.layouts))
         }
 
     /** Writes the SVGs through to the disk; false when one cannot be. */

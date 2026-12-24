@@ -40,8 +40,6 @@ enum class SettingsKey(
     EasyControls("easy_controls"),
     KeyRemote("floating_keys"),
     Layouts("layouts"),
-    ScreenSizes("screen_sizes"),
-    OldPadPlace("floating_keys_place"),
 
     /** What an import that has not ended needs to end or to be undone. */
     ImportPending("import_pending"),
@@ -54,8 +52,6 @@ enum class SettingsKey(
                 EasyControls -> KeyUse.Exported(ExportedSection.EasyControls)
                 KeyRemote -> KeyUse.Exported(ExportedSection.KeyRemote)
                 Layouts -> KeyUse.Exported(ExportedSection.Layouts)
-                ScreenSizes -> KeyUse.Kept("it is tied to the sizes of this screen, and the layouts take its place")
-                OldPadPlace -> KeyUse.Kept("only an app from before screen sizes wrote it")
                 ImportPending -> KeyUse.Kept("it is about an import on this device")
             }
 }

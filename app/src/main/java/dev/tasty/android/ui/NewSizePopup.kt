@@ -1,9 +1,6 @@
 package dev.tasty.android.ui
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -12,17 +9,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tasty.android.settings.AppSettings
+import dev.tasty.android.settings.LayoutSetup
+import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.ScreenSize
-import dev.tasty.android.settings.ScreenSizes
+import dev.tasty.android.ui.settings.smallPicture
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
-import dev.tasty.android.ui.TastyTokens as T
 
 /** The size of the app's window now. An open on-screen keyboard takes nothing from it. */
 @Composable
@@ -76,24 +75,38 @@ internal class NewSize(
     }
 }
 
+/** The first name of a layout made from the defaults of [size]. */
+@Composable
+internal fun defaultLayoutName(size: ScreenSize): String =
+    stringResource(if (size.landscape) R.string.layout_name_landscape else R.string.layout_name_portrait)
+
+/** Writes a number after a name, for [Layouts.freeName]. */
+@Composable
+internal fun numberedName(): (name: String, number: Int) -> String {
+    val resources = LocalResources.current
+    return { name, number -> resources.getString(R.string.layout_name_number, name, number) }
+}
+
 /**
- * Follows [window] and tells [settings] each size it comes to rest at, so the first one is set up
- * and the app knows which known one came last. A window being resized or turned does not rest.
+ * Follows [window] and tells [settings] each size it comes to rest at, so the first one gets its
+ * layout and the app knows which known one came last. A window being resized or turned does not rest.
  */
 @Composable
 internal fun rememberNewSize(
     window: ScreenSize,
-    sizes: ScreenSizes,
+    layouts: Layouts,
     settings: AppSettings,
 ): NewSize {
     val declined = rememberSaveable { mutableStateOf<String?>(null) }
     var rested by remember { mutableStateOf<ScreenSize?>(null) }
-    val known = sizes.known(window)
+    val known = layouts.match(window) != null
+    val firstName = defaultLayoutName(window)
     LaunchedEffect(window) {
         if (window.width <= 0 || window.height <= 0) return@LaunchedEffect
         if (declined.value != window.numbers) declined.value = null
+        settings.updateLayouts { it.cameTo(window) }
         delay(REST_MILLIS)
-        settings.updateSizes { it.rested(window) }
+        settings.updateLayouts { it.rested(window, firstName) }
         rested = window
     }
     LaunchedEffect(known) { if (known) declined.value = null }
@@ -101,56 +114,56 @@ internal fun rememberNewSize(
 }
 
 /**
- * The question a size that is new opens: the settings of the size used before, or settings of its
- * own, a copy of what is on screen or the default layout. Closing it answers nothing. In an area too
- * short for it the words and the buttons scroll as one under the title ([ScrollingWhole]).
+ * The question a size that is new opens: which layout it shows. First the defaults of its
+ * orientation, which become a new active layout, then the active ones, each with its picture at the
+ * new size. The defaults are left out when an active layout holds the same, and are not available
+ * while no more layouts can be active. Closing it answers nothing.
  */
 @Composable
 internal fun NewSizePopup(
     window: ScreenSize,
-    sizes: ScreenSizes,
+    layouts: Layouts,
     settings: AppSettings,
     onDismiss: () -> Unit,
 ) {
-    val before = sizes.before(window) ?: return
-    PopupFrame(stringResource(R.string.size_new_title), onDismiss, width = T.androidPopupWideWidth) {
-        ScrollingWhole { parts ->
-            Column(
-                Modifier.padding(
-                    start = T.androidPopupPaddingX,
-                    end = T.androidPopupPaddingX,
-                    top = T.androidPopupPaddingX,
-                ),
-                verticalArrangement = Arrangement.spacedBy(T.spaceSm),
-            ) {
-                parts.Words(
-                    stringResource(R.string.size_new_body, window.named(), before.named()),
-                    color = T.textPrimary,
-                    fontSize = T.androidPopupFontSize,
-                )
-                parts.Words(
-                    stringResource(R.string.size_new_later),
-                    color = T.textSecondary,
-                    fontSize = T.fontSizeCaption,
-                    lineHeight = T.lineHeightUi,
-                )
-            }
-            PopupButtons(
-                listOf(
-                    PopupAction(stringResource(R.string.size_new_same), primary = false) {
-                        settings.updateSizes { it.shared(window, before).rested(window) }
-                    },
-                    PopupAction(stringResource(R.string.size_new_own), primary = false) {
-                        settings.updateSizes { it.setUp(window).rested(window) }
-                    },
-                    PopupAction(stringResource(R.string.size_new_default), primary = true) {
-                        settings.updateSizes { it.defaulted(window).rested(window) }
-                    },
-                ),
-                part = { Modifier.part(parts, it) },
-            )
+    val easy by settings.easy.collectAsStateWithLifecycle()
+    val pad by settings.pad.collectAsStateWithLifecycle()
+    val defaults = LayoutSetup.defaultFor(window)
+    val listed = layouts.active.any { it.setup == defaults }
+    val full = layouts.active.size >= Layouts.MAX_ACTIVE
+    val onScreen = layouts.layout(window)
+    val name = defaultLayoutName(window)
+    val numbered = numberedName()
+    val picture = { setup: LayoutSetup -> smallPicture(window, setup, easy.buttons.size, pad) }
+    val first =
+        PopupItem.Action(
+            stringResource(
+                if (window.landscape) R.string.size_defaults_landscape else R.string.size_defaults_portrait,
+            ),
+            enabled = !full,
+            lead = picture(defaults),
+        ) { settings.updateLayouts { it.chooseDefault(window, it.freeName(name, numbered)) } }
+    val active =
+        layouts.active.mapIndexed { index, layout ->
+            PopupItem.Action(
+                layout.name,
+                rule = index == 0 && !listed,
+                lead = picture(layout.setup),
+                value = if (layout == onScreen) stringResource(R.string.size_now) else null,
+            ) { settings.updateLayouts { it.choose(window, layout.id) } }
         }
-    }
+    ListPopup(
+        title = stringResource(R.string.size_new_title),
+        sub = window.named(),
+        note =
+            if (full && !listed) {
+                stringResource(R.string.size_new_note_full, Layouts.MAX_ACTIVE)
+            } else {
+                stringResource(R.string.size_new_note)
+            },
+        items = if (listed) active else listOf(first) + active,
+        onDismiss = onDismiss,
+    )
 }
 
 /** How long the window keeps a size before it counts as resting there. */

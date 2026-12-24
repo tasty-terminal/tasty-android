@@ -133,39 +133,6 @@ class SettingsFileTest {
     }
 
     @Test
-    fun screenSizesReadBack() {
-        val split = ScreenSize(360, 420, split = true)
-        val setup =
-            SizeSetup(easy = false, list = true, place = PadPlace(PadAxis.Start, PadAxis.Free(0.25f)))
-                .turned(Edge.Left, on = true, screen = 360)
-                .added(Edge.Left, BayWidget.Workspaces)
-                .added(Edge.Left, BayWidget.Logo)
-                .toggled(Edge.Left)
-        val sizes =
-            ScreenSizes()
-                .rested(ScreenSize(360, 800))
-                .setUp(ScreenSize(800, 360))
-                .shared(split, ScreenSize(800, 360))
-                .changed(split) { setup }
-                .rested(split)
-        assertEquals(setup, sizes.setup(ScreenSize(800, 360)))
-        assertEquals(sizes, SettingsJson.sizes(SettingsJson.sizes(sizes)))
-        assertEquals(ScreenSizes(), SettingsJson.sizes(JSONObject()))
-    }
-
-    @Test
-    fun aWidgetStandsInOnePlaceAndWhereItFits() {
-        val bars =
-            JSONObject()
-                .put("left", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces")))
-                .put("top", JSONObject().put("widgets", JSONArray().put("logo").put("workspaces").put("buttons")))
-        val sizes = SettingsJson.sizes(JSONObject().put("first", JSONObject().put("bars", bars)))
-        val read = checkNotNull(sizes.first)
-        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), read.bay(Edge.Left).widgets)
-        assertEquals(listOf(BayWidget.Buttons), read.bay(Edge.Top).widgets)
-    }
-
-    @Test
     fun theSwitchesOfAnOlderFileAreNoChange() {
         val now = settings()
         val json = now.toJson()
@@ -173,8 +140,6 @@ class SettingsFileTest {
         json.getJSONObject("floatingKeys").put("on", false)
         val read = (SettingsFile.parse(json.toString()) as SettingsFile.Parsed.Read).file
         assertEquals(0, read.changesFrom(now).count)
-        assertEquals(false, SettingsJson.wasOn(json.getJSONObject("easyControls")))
-        assertEquals(true, SettingsJson.wasOn(JSONObject()))
     }
 
     @Test

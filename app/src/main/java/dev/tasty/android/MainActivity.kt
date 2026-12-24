@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requested = savedInstanceState?.getLong(REQUESTED, NO_REQUEST) ?: NO_REQUEST
         waiting = savedInstanceState?.getLong(WAITING, NO_REQUEST) ?: NO_REQUEST
+        // Bars put away at a size without an answer are of the window that was there then.
+        if (savedInstanceState == null) AppSettings.of(this).updateLayouts { it.copy(passing = null) }
         // The app is always dark, so the system bars draw light icons whatever the system theme.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),

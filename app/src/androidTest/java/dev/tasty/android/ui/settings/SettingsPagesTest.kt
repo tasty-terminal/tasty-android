@@ -1,13 +1,17 @@
 package dev.tasty.android.ui.settings
 
+import android.view.WindowManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,10 +27,11 @@ import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.IconRef
 import dev.tasty.android.settings.KeyChord
+import dev.tasty.android.settings.Layout
+import dev.tasty.android.settings.LayoutSetup
+import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.QuickEntry
 import dev.tasty.android.settings.ScreenSize
-import dev.tasty.android.settings.ScreenSizes
-import dev.tasty.android.settings.SizeSetup
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.theme.TastyTheme
@@ -40,10 +45,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.roundToInt
 
 /**
  * Walks the Settings pages on a device: every page goes back by its own back button, the
- * settings of a screen size are kept, and each page is saved as a screenshot
+ * layouts are kept, and each page is saved as a screenshot
  * ([dev.tasty.android.ui.ScreenShots]) for the review of the screens.
  */
 @RunWith(AndroidJUnit4::class)
@@ -54,6 +60,13 @@ class SettingsPagesTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val settings = AppSettings.of(context)
     private var closed = false
+
+    /** The size of the window the pages are in, as they see it. */
+    private val window: ScreenSize by lazy {
+        val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val density = context.resources.displayMetrics.density
+        ScreenSize((bounds.width() / density).roundToInt(), (bounds.height() / density).roundToInt())
+    }
 
     private fun text(id: Int) = context.getString(id)
 
@@ -82,14 +95,14 @@ class SettingsPagesTest {
     @Before
     fun firstSetup() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
-        settings.updateSizes { ScreenSizes() }
+        settings.updateLayouts { Layouts() }
         settings.keyDraft.value = null
     }
 
     @After
     fun putBack() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
-        settings.updateSizes { ScreenSizes() }
+        settings.updateLayouts { Layouts() }
         settings.keyDraft.value = null
     }
 
@@ -119,88 +132,167 @@ class SettingsPagesTest {
         assertTrue(closed)
     }
 
-    @Test
-    fun aScreenSizeAndItsBaysAreSetAndKept() {
-        // One size this window cannot have, so every step works on a size that is not on screen.
-        val size = ScreenSize(360, 5000)
-        settings.updateSizes { it.rested(size).setUp(ScreenSize(5000, 360)).shared(ScreenSize(400, 420), size) }
-        val setup = { settings.sizes.value.setup(size) }
-        open()
-        tap(R.string.size_title)
-        shot("sizes")
-        rule.onNodeWithText(context.resources.getQuantityString(R.plurals.size_also, 1, 1, size.numbers)).performClick()
+    /** Two sizes this window cannot have, each with a layout of its own, and [TALL] used last. */
+    private fun twoSizes() =
+        settings.updateLayouts {
+            it.rested(TALL, "Tall").chooseDefault(WIDE, "Wide").rested(TALL, "unused")
+        }
+
+    private fun setup(name: String): LayoutSetup =
+        settings.layouts.value.active
+            .single { it.name == name }
+            .setup
+
+    private fun scrollTo(id: Int) {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(text(id)))
         rule.waitForIdle()
-        shot("size")
+    }
+
+    /** Opens the page of the active layout [name] from Settings. */
+    private fun openLayout(name: String) {
+        tap(R.string.size_title)
+        // The name stands on the row of the layout, then on the rows of the sizes that show it.
+        rule.onAllNodesWithText(name)[0].performClick()
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun aLayoutAndItsBaysAreSetAndKept() {
+        twoSizes()
+        open()
+        openLayout("Tall")
+        shot("layout")
         tap(R.string.bay_left)
         rule.onNodeWithText(text(R.string.bay_add)).assertIsNotEnabled()
         tap(R.string.bay_use)
-        assertEquals(BayWidth.Narrow, setup().bay(Edge.Left).width)
+        assertEquals(BayWidth.firstFor(window.width), setup("Tall").bay(Edge.Left).width)
         for (widget in listOf(R.string.bay_logo, R.string.bay_workspaces)) {
             tap(R.string.bay_add)
             tap(widget)
         }
-        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), setup().bay(Edge.Left).widgets)
-        shot("size-bay")
+        assertEquals(listOf(BayWidget.Logo, BayWidget.Workspaces), setup("Tall").bay(Edge.Left).widgets)
+        shot("layout-bay")
         tap(R.string.bay_width)
-        rule.onNodeWithText(text(R.string.bay_wide)).assertIsNotEnabled()
-        shot("size-bay-width")
-        tap(R.string.bay_medium)
-        assertEquals(BayWidth.Medium, setup().bay(Edge.Left).width)
+        shot("layout-bay-width")
+        // Every width can be picked, whatever the window leaves room for.
+        tap(R.string.bay_wide)
+        assertEquals(BayWidth.Wide, setup("Tall").bay(Edge.Left).width)
         back()
         tap(R.string.bay_top)
         tap(R.string.bay_use)
         tap(R.string.bay_add)
         rule.onNodeWithText(text(R.string.bay_workspaces)).assertIsNotEnabled()
-        shot("size-bay-add")
+        shot("layout-bay-add")
         // Picked here, the logo leaves the sidebar.
         tap(R.string.bay_logo)
-        assertEquals(listOf(BayWidget.Workspaces), setup().bay(Edge.Left).widgets)
-        assertEquals(Edge.Top, setup().bayOf(BayWidget.Logo))
+        assertEquals(listOf(BayWidget.Workspaces), setup("Tall").bay(Edge.Left).widgets)
+        assertEquals(Edge.Top, setup("Tall").bayOf(BayWidget.Logo))
         back()
-        shot("size-edited")
+        shot("layout-edited")
+        scrollTo(R.string.a11y_easy)
         tap(R.string.a11y_easy)
-        assertFalse(setup().easy)
-        val other = ScreenSize(5000, 360)
-        assertTrue(
-            settings.sizes.value
-                .setup(other)
-                .easy,
+        assertFalse(setup("Tall").easy)
+        assertTrue(setup("Wide").easy)
+    }
+
+    @Test
+    fun aLayoutGoesBackToTheDefaultsTheUserPicks() {
+        twoSizes()
+        open()
+        openLayout("Wide")
+        val wide = context.getString(R.string.size_named, text(R.string.size_landscape), WIDE.numbers)
+        rule.onNodeWithText(context.getString(R.string.layout_shown_for, wide)).assertExists()
+        scrollTo(R.string.size_reset)
+        tap(R.string.size_reset)
+        shot("layout-reset")
+        rule.onNodeWithText(text(R.string.size_defaults_landscape)).assertIsSelected()
+        tap(R.string.size_defaults_portrait)
+        assertEquals(LayoutSetup.defaultFor(TALL), setup("Wide"))
+        scrollTo(R.string.size_reset)
+        tap(R.string.size_reset)
+        tap(R.string.size_defaults_landscape)
+        assertEquals(LayoutSetup.defaultFor(WIDE), setup("Wide"))
+    }
+
+    @Test
+    fun theCheckOfTheDefaultsIsOnTheRowThatWouldChangeNothing() {
+        val sidebar = LayoutSetup.defaultFor(WIDE)
+        settings.updateLayouts {
+            it.rested(TALL, "Tall").withSpares(listOf(Layout("spare", "Spare", sidebar)))
+        }
+        // Drawn for an upright size, which the row of the landscape defaults turns.
+        settings.updateLayouts { all -> all.copy(active = all.active + all.spare, spare = emptyList()) }
+        settings.updateLayouts { it.choose(TALL, "spare").toggled(TALL, Edge.Left) }
+        val before = settings.layouts.value
+        open()
+        openLayout("Spare")
+        scrollTo(R.string.size_reset)
+        tap(R.string.size_reset)
+        rule.onNodeWithText(text(R.string.size_defaults_landscape)).assertIsSelected()
+        tap(R.string.size_defaults_landscape)
+        // Also what is put away stays.
+        assertEquals(before, settings.layouts.value)
+        scrollTo(R.string.size_reset)
+        tap(R.string.size_reset)
+        tap(R.string.size_defaults_portrait)
+        assertEquals(LayoutSetup.defaultFor(TALL), setup("Spare"))
+        assertEquals(
+            emptySet<Edge>(),
+            settings.layouts.value
+                .match(TALL)
+                ?.collapsed,
         )
     }
 
     @Test
-    fun aScreenSizeGoesBackToTheDefaultLayout() {
-        val size = ScreenSize(360, 5000)
-        settings.updateSizes { it.rested(size).shared(ScreenSize(400, 420), size) }
-        val setup = { settings.sizes.value.setup(size) }
-        val scrollTo = { id: Int -> rule.onNode(hasScrollAction()).performScrollToNode(hasText(text(id))) }
+    fun aSizePicksAmongTheActiveLayoutsAndIsForgotten() {
+        twoSizes()
         open()
         tap(R.string.size_title)
-        rule.onNodeWithText(context.resources.getQuantityString(R.plurals.size_also, 1, 1, size.numbers)).performClick()
+        shot("layouts")
+        rule.onNodeWithText(WIDE.numbers).performClick()
         rule.waitForIdle()
-        scrollTo(R.string.size_reset)
-        rule.onNodeWithText(text(R.string.size_reset)).assertIsNotEnabled()
-        scrollTo(R.string.size_list)
-        tap(R.string.size_list)
-        assertFalse(setup().list)
-        scrollTo(R.string.size_reset)
-        shot("size-reset-row")
-        tap(R.string.size_reset)
-        shot("size-reset")
-        tap(R.string.pad_reset_ok)
-        assertEquals(SizeSetup.defaultFor(size), setup())
-        assertTrue(setup().list)
+        shot("layouts-size")
+        rule.onAllNodesWithText("Tall").onLast().performClick()
+        rule.waitForIdle()
+        val layouts = settings.layouts.value
+        assertEquals(layouts.match(TALL)?.layoutId, layouts.match(WIDE)?.layoutId)
+        rule.onNodeWithText(text(R.string.layout_unused)).assertExists()
+        rule.onNodeWithText(WIDE.numbers).performClick()
+        rule.waitForIdle()
+        tap(R.string.size_forget)
+        assertNull(settings.layouts.value.match(WIDE))
+        assertEquals(2, settings.layouts.value.active.size)
+        rule.onNodeWithText(WIDE.numbers).assertDoesNotExist()
+    }
+
+    @Test
+    fun theSizeOfTheWindowIsNotForgotten() {
+        settings.updateLayouts { it.rested(window, "Now") }
+        open()
+        tap(R.string.size_title)
+        rule.onNodeWithText(window.numbers).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(text(R.string.size_forget)).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.size_remove_now)).assertExists()
+        shot("layouts-size-now")
     }
 
     @Test
     fun theActionsOfTheBaysAreListed() {
-        settings.updateEasy { it.copy(buttons = listOf(QuickEntry.Run(AppAction.ToggleLeftBay))) }
+        val buttons = listOf(AppAction.ToggleLeftBay, AppAction.ToggleFloatingKeys).map { QuickEntry.Run(it) }
+        settings.updateEasy { it.copy(buttons = buttons) }
         open()
         tap(R.string.settings_accessibility)
         tap(R.string.a11y_buttons)
         tap(R.string.bay_toggle_left)
-        rule.onNodeWithText(text(R.string.size_action_detail)).assertExists()
+        // Only the floating keys belong to the layout: a bay is put away at one size.
+        rule.onNodeWithText(text(R.string.size_action_detail)).assertDoesNotExist()
         shot("button-bay-action")
+        back()
+        tap(R.string.pad_toggle)
+        rule.onNodeWithText(text(R.string.size_action_detail)).assertExists()
+        shot("button-pad-action")
         back()
         back()
         tap(R.string.size_where)
@@ -287,5 +379,10 @@ class SettingsPagesTest {
         rule.onNodeWithText(text(R.string.settings_transfer)).performClick()
         rule.waitForIdle()
         shot("settings-transfer")
+    }
+
+    private companion object {
+        val TALL = ScreenSize(360, 5000)
+        val WIDE = ScreenSize(5000, 360)
     }
 }

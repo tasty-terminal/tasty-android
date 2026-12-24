@@ -86,17 +86,86 @@ class LayoutsTest {
     }
 
     @Test
-    fun theDefaultsAreTheOnesOfTheOldScreenSizes() {
-        for (size in listOf(portrait, landscape, ScreenSize(500, 400), ScreenSize(400, 400))) {
-            val setup = LayoutSetup.defaultFor(size)
-            val old = SizeSetup.defaultFor(size)
-            for (edge in Edge.entries) {
-                val bay = old.bay(edge)
-                assertEquals(LayoutBay(bay.on, bay.width, bay.widgets), setup.bay(edge))
-            }
-            assertEquals(listOf(old.easy, old.list, old.pad), listOf(setup.easy, setup.list, setup.pad))
-            assertEquals(old.place, setup.place)
-        }
+    fun theDefaultsFollowTheOrientationAndTheWidth() {
+        val wide = LayoutSetup.defaultFor(landscape)
+        assertEquals(listOf(Edge.Left), Edge.entries.filter { wide.bay(it).on })
+        val widgets = listOf(BayWidget.Logo, BayWidget.Workspaces)
+        assertEquals(LayoutBay(on = true, BayWidth.Medium, widgets), wide.bay(Edge.Left))
+        assertEquals(LayoutSetup.of(wide.bays), wide)
+        assertEquals(BayWidth.Narrow, LayoutSetup.defaultFor(ScreenSize(599, 400)).bay(Edge.Left).width)
+        assertEquals(BayWidth.Medium, LayoutSetup.defaultFor(ScreenSize(600, 400)).bay(Edge.Left).width)
+        assertEquals(LayoutSetup.of(list = true), LayoutSetup.defaultFor(portrait))
+        assertEquals(LayoutSetup.defaultFor(portrait), LayoutSetup.defaultFor(ScreenSize(400, 400)))
+    }
+
+    @Test
+    fun aWidgetMovesToTheBarItIsAddedTo() {
+        val setup =
+            LayoutSetup
+                .of()
+                .turned(Edge.Left, on = true, screen = 360)
+                .turned(Edge.Top, on = true, screen = 360)
+                .added(Edge.Left, BayWidget.Logo)
+                .added(Edge.Left, BayWidget.Workspaces)
+        assertEquals(Edge.Left, setup.bayOf(BayWidget.Logo))
+        val moved = setup.added(Edge.Top, BayWidget.Logo).added(Edge.Top, BayWidget.Workspaces)
+        assertEquals(listOf(BayWidget.Workspaces), moved.bay(Edge.Left).widgets)
+        assertEquals(listOf(BayWidget.Logo), moved.bay(Edge.Top).widgets)
+        assertEquals(
+            listOf(BayWidget.Workspaces, BayWidget.Logo),
+            setup.moved(Edge.Left, BayWidget.Logo, 1).bay(Edge.Left).widgets,
+        )
+        assertEquals(setup, setup.moved(Edge.Left, BayWidget.Logo, -1))
+        assertEquals(listOf(BayWidget.Workspaces), setup.removed(Edge.Left, BayWidget.Logo).bay(Edge.Left).widgets)
+    }
+
+    @Test
+    fun aSidebarGetsItsWidthTheFirstTimeItIsOnAndKeepsWhatItHoldsWhileOff() {
+        val on = LayoutSetup.of().turned(Edge.Left, on = true, screen = 360).added(Edge.Left, BayWidget.Logo)
+        assertEquals(BayWidth.Narrow, on.bay(Edge.Left).width)
+        val medium = LayoutSetup.of().turned(Edge.Left, on = true, screen = 600)
+        assertEquals(BayWidth.Medium, medium.bay(Edge.Left).width)
+        assertEquals(LayoutSetup.of(), LayoutSetup.of().turned(Edge.Left, on = false, screen = 360))
+        val off = on.widened(Edge.Left, BayWidth.Wide).turned(Edge.Left, on = false, screen = 360)
+        assertNull(off.bayOf(BayWidget.Logo))
+        assertEquals(LayoutBay(false, BayWidth.Wide, listOf(BayWidget.Logo)), off.bay(Edge.Left))
+        assertEquals(BayWidth.Wide, off.turned(Edge.Left, on = true, screen = 360).bay(Edge.Left).width)
+    }
+
+    @Test
+    fun sidebarsAreDrawnNarrowWhileTheyLeaveTooLittle() {
+        fun two(
+            left: BayWidth,
+            right: BayWidth,
+        ) = ShownLayout(
+            LayoutSetup.of(
+                mapOf(
+                    Edge.Left to LayoutBay(on = true, width = left),
+                    Edge.Right to LayoutBay(on = true, width = right),
+                ),
+            ),
+        )
+
+        val both = two(BayWidth.Medium, BayWidth.Medium)
+        assertEquals(mapOf(Edge.Left to BayWidth.Medium, Edge.Right to BayWidth.Narrow), both.drawnWidths(371f))
+        assertEquals(mapOf(Edge.Left to BayWidth.Narrow, Edge.Right to BayWidth.Narrow), both.drawnWidths(360f))
+        assertEquals(mapOf(Edge.Left to BayWidth.Medium, Edge.Right to BayWidth.Medium), both.drawnWidths(482f))
+        assertEquals(BayWidth.Narrow, two(BayWidth.Wide, BayWidth.Medium).drawnWidths(400f)[Edge.Left])
+        assertEquals(2, two(BayWidth.Wide, BayWidth.Wide).drawnWidths(100f).size)
+        val away = both.copy(away = setOf(Edge.Left, Edge.Right))
+        assertEquals(emptyMap<Edge, BayWidth>(), away.drawnWidths(360f))
+        // A window can be measured with no width at first.
+        assertEquals(emptyMap<Edge, BayWidth>(), ShownLayout(LayoutSetup.of()).drawnWidths(0f))
+    }
+
+    @Test
+    fun aBarPutAwayStillHoldsItsWidgets() {
+        val shown = two.toggled(landscape, Edge.Left).shown(landscape)
+        assertEquals(listOf(Edge.Left), shown.collapsed)
+        assertEquals(false, shown.standing(Edge.Left))
+        assertEquals(Edge.Left, shown.setup.bayOf(BayWidget.Logo))
+        assertEquals(ShownLayout(tall.setup), two.shown(portrait))
+        assertEquals(ShownLayout(LayoutSetup.defaultFor(landscape)), Layouts().shown(landscape))
     }
 
     @Test
@@ -158,10 +227,17 @@ class LayoutsTest {
     }
 
     @Test
-    fun aChosenLayoutStartsWithEveryBarOpen() {
-        val away = two.toggled(landscape, Edge.Left).choose(landscape, "wide")
-        assertEquals(two, away)
-        val shared = two.choose(landscape, "tall")
+    fun choosingTheLayoutASizeHasChangesNothing() {
+        val away = two.toggled(landscape, Edge.Left)
+        assertEquals(setOf(Edge.Left), away.match(landscape)?.collapsed)
+        assertEquals(away, away.choose(landscape, "wide"))
+    }
+
+    @Test
+    fun anotherLayoutStartsWithEveryBarOpen() {
+        val shared = two.toggled(landscape, Edge.Left).choose(landscape, "tall")
+        assertEquals(emptySet<Edge>(), shared.match(landscape)?.collapsed)
+        assertEquals(two, shared.choose(landscape, "wide"))
         assertEquals(tall, shared.layout(landscape))
         assertEquals(two.sizes.map { it.size }, shared.sizes.map { it.size })
     }
@@ -169,7 +245,7 @@ class LayoutsTest {
     @Test
     fun aNewSizeThatIsAnsweredIsKeptAndOnlyAnActiveLayoutCanBeChosen() {
         val three = two.choose(half, "wide")
-        assertEquals(SizeChoice(half, "wide"), three.sizes.first())
+        assertEquals(SizeChoice(half, "wide", met = 1), three.sizes.first())
         assertEquals(two.sizes, three.sizes.drop(1))
         assertEquals(two, two.choose(half, "kept"))
         assertEquals(two, two.choose(half, "nothing"))
@@ -182,7 +258,11 @@ class LayoutsTest {
         assertEquals(false, shared.layout(landscape)?.setup?.pad)
         assertEquals(tall, shared.layout(portrait))
         assertEquals("Wide", shared.layout(half)?.name)
-        assertEquals(two, two.changed("kept") { it.with(pad = false) })
+        assertEquals(two, two.changed("nothing") { it.with(pad = false) })
+        val spare = two.changed("kept") { it.with(pad = false) }
+        assertEquals(listOf(kept.copy(setup = kept.setup.with(pad = false))), spare.spare)
+        assertEquals(two, spare.copy(spare = two.spare))
+        assertEquals(two.changed("wide") { it.with(pad = false) }, two.changedAt(landscape) { it.with(pad = false) })
     }
 
     @Test
@@ -195,6 +275,70 @@ class LayoutsTest {
         // A bar that is off, and no size to keep it for.
         assertEquals(two, two.toggled(landscape, Edge.Right))
         assertEquals(Layouts(), Layouts().toggled(landscape, Edge.Left))
+    }
+
+    @Test
+    fun aBarPutAwayBeforeTheSizeIsAnsweredChangesNoSize() {
+        val near = ScreenSize(700, 360)
+        val away = two.toggled(near, Edge.Left)
+        assertEquals(setOf(Edge.Left), away.shown(near).away)
+        assertEquals(two.sizes, away.sizes)
+        assertEquals(emptySet<Edge>(), away.shown(landscape).away)
+        assertEquals(emptySet<Edge>(), away.toggled(near, Edge.Left).shown(near).away)
+        // It starts from what the nearest size has away, and opens it here only.
+        val before = two.toggled(landscape, Edge.Left)
+        val open = before.toggled(near, Edge.Left)
+        assertEquals(emptySet<Edge>(), open.shown(near).away)
+        assertEquals(before.sizes, open.sizes)
+        // The same after the choice of every size was forgotten.
+        val none = two.forgotten(landscape, near).forgotten(portrait, near).toggled(near, Edge.Left)
+        assertEquals(emptyList<SizeChoice>(), none.sizes)
+        assertEquals(setOf(Edge.Left), none.shown(near).away)
+    }
+
+    @Test
+    fun theAnswerKeepsWhatWasPutAwayWhenItIsTheLayoutOnScreen() {
+        val near = ScreenSize(700, 360)
+        val away = two.toggled(near, Edge.Left)
+        val same = away.choose(near, "wide")
+        assertEquals(setOf(Edge.Left), same.match(near)?.collapsed)
+        assertEquals(two.sizes, same.sizes.drop(1))
+        assertEquals(emptySet<Edge>(), away.choose(near, "tall").match(near)?.collapsed)
+        assertEquals(emptySet<Edge>(), away.chooseDefault(near, "New").match(near)?.collapsed)
+        val none = two.forgotten(landscape, near).forgotten(portrait, near).toggled(near, Edge.Left)
+        assertEquals(setOf(Edge.Left), none.choose(near, "wide").match(near)?.collapsed)
+    }
+
+    @Test
+    fun whatWasPutAwayBeforeTheAnswerIsGoneAtAnotherSize() {
+        val near = ScreenSize(700, 360)
+        val away = two.toggled(near, Edge.Left)
+        assertEquals(setOf(Edge.Left), away.rested(near, "unused").shown(near).away)
+        assertEquals(setOf(Edge.Left), away.shown(ScreenSize(690, 360)).away)
+        assertEquals(two, away.rested(landscape, "unused").rested(portrait, "unused"))
+        assertEquals(two, away.rested(ScreenSize(600, 360), "unused"))
+    }
+
+    @Test
+    fun whatWasPutAwayBeforeTheAnswerFollowsTheLayoutOnScreen() {
+        val near = ScreenSize(700, 360)
+        val away = two.toggled(near, Edge.Left)
+        assertEquals(setOf(Edge.Left), away.changed("wide") { it.with(pad = false) }.shown(near).away)
+        assertEquals(emptySet<Edge>(), away.reset("wide", LayoutSetup.defaultFor(landscape)).shown(near).away)
+
+        fun Layouts.left(on: Boolean) = changed("wide") { it.with(it.bays + (Edge.Left to left.copy(on = on))) }
+        assertEquals(
+            emptySet<Edge>(),
+            away
+                .left(on = false)
+                .left(on = true)
+                .shown(near)
+                .away,
+        )
+        // The nearest size gets another layout, and then this one again.
+        val other = away.choose(landscape, "tall")
+        assertEquals(ShownLayout(tall.setup), other.shown(near))
+        assertEquals(two, other.choose(landscape, "wide"))
     }
 
     @Test
@@ -228,12 +372,145 @@ class LayoutsTest {
     @Test
     fun aLayoutThatIsResetKeepsItsNameAndOpensItsBars() {
         val away = two.toggled(landscape, Edge.Left)
-        val reset = away.reset("wide", landscape)
+        val reset = away.reset("wide", LayoutSetup.defaultFor(landscape))
         assertEquals(wide.copy(setup = LayoutSetup.defaultFor(landscape)), reset.layout(landscape))
         assertEquals(two.sizes, reset.sizes)
         assertEquals(tall, reset.layout(portrait))
-        assertEquals(LayoutSetup.defaultFor(portrait), two.reset("wide", portrait).layout(landscape)?.setup)
-        assertEquals(two, two.reset("kept", portrait))
+        val upright = LayoutSetup.defaultFor(portrait)
+        assertEquals(upright, two.reset("wide", upright).layout(landscape)?.setup)
+        val spare = two.reset("kept", LayoutSetup.defaultFor(portrait))
+        assertEquals(listOf(kept.copy(setup = LayoutSetup.defaultFor(portrait))), spare.spare)
+        assertEquals(two, spare.copy(spare = two.spare))
         assertEquals(two.spare, reset.spare)
+    }
+
+    @Test
+    fun resettingToWhatALayoutHoldsChangesNothing() {
+        val away = two.toggled(landscape, Edge.Left).toggled(ScreenSize(700, 360), Edge.Left)
+        assertEquals(away, away.reset("wide", wide.setup))
+        assertEquals(two, two.reset("nothing", wide.setup))
+    }
+
+    @Test
+    fun aNumberAtTheEndOfANameGoesOn() {
+        val numbered = { name: String, number: Int -> "$name $number" }
+
+        fun copyOf(
+            name: String,
+            vararg taken: String,
+        ) = Layouts(spare = (listOf(name) + taken).map { Layout(it, it, kept.setup) }).freeName(name, numbered)
+        assertEquals("Desk 3", copyOf("Desk 2"))
+        assertEquals("Desk 4", copyOf("Desk 2", "Desk 3"))
+        assertEquals("Desk 100", copyOf("Desk 99"))
+        // Another number is part of the name.
+        assertEquals("Desk 1 2", copyOf("Desk 1"))
+        assertEquals("Desk 02 2", copyOf("Desk 02"))
+        assertEquals("Desk 100 2", copyOf("Desk 100"))
+        assertEquals("Phone 2026 2", copyOf("Phone 2026"))
+        assertEquals("Desk2 2", copyOf("Desk2"))
+        assertEquals("2 2", copyOf("2"))
+        // An active layout takes its name too.
+        assertEquals(
+            "Wide 4",
+            two
+                .copy(
+                    spare = listOf(kept.copy(name = "Wide 3"), kept.copy(id = "b", name = "Wide 2")),
+                ).freeName("Wide 2", numbered),
+        )
+    }
+
+    @Test
+    fun aLongNameIsCutBeforeItsNumberAndBetweenCharacters() {
+        val numbered = { name: String, number: Int -> "$name $number" }
+
+        fun copyOf(name: String) = Layouts(spare = listOf(kept.copy(name = name))).freeName(name, numbered)
+        assertEquals("Tablets on a stand by the wind 2", copyOf("Tablets on a stand by the window"))
+        assertEquals("a".repeat(30) + " 3", copyOf("a".repeat(30) + " 2"))
+        assertEquals("a".repeat(29) + " 10", copyOf("a".repeat(30) + " 9"))
+        // The space at the cut goes, and no sign says that it was cut.
+        assertEquals("a".repeat(29) + " 2", copyOf("a".repeat(29) + " bcd"))
+        // An e with its accent, two code points, is not parted.
+        val accent = "e\u0301"
+        assertEquals("a".repeat(29) + " 2", copyOf("a".repeat(29) + accent + "a"))
+        assertEquals("a".repeat(28) + accent + " 2", copyOf("a".repeat(28) + accent + "aa"))
+        // Nor is a family joined from five code points, or a hand from two with the color of its skin.
+        for (seen in listOf("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67", "\uD83D\uDC4D\uD83C\uDFFD")) {
+            val before = "a".repeat(30 - Layouts.lengthOf(seen))
+            assertEquals("$before$seen 2", copyOf(before + seen + "aa"))
+            assertEquals("${before}a 2", copyOf(before + "a" + seen + "a"))
+        }
+        // An imported name can be longer.
+        assertEquals("가".repeat(30) + " 2", copyOf("가".repeat(200)))
+    }
+
+    @Test
+    fun aNewSizeGivenTheLayoutOnScreenKeepsItsBarsAndAnotherOneOpensThem() {
+        val near = ScreenSize(700, 360)
+        val away = two.toggled(landscape, Edge.Left)
+        assertEquals(setOf(Edge.Left), away.choose(near, "wide").match(near)?.collapsed)
+        assertEquals(emptySet<Edge>(), away.choose(near, "tall").match(near)?.collapsed)
+        assertEquals(emptySet<Edge>(), away.choose(landscape, "tall").match(landscape)?.collapsed)
+    }
+
+    @Test
+    fun theDefaultsOfANewSizeAreANewActiveLayout() {
+        val square = ScreenSize(400, 420)
+        val three = two.copy(active = listOf(wide), sizes = emptyList()).chooseDefault(square, "Portrait layout")
+        assertEquals("Portrait layout", three.layout(square)?.name)
+        assertEquals(LayoutSetup.defaultFor(square), three.layout(square)?.setup)
+        assertEquals(listOf("wide"), three.active.dropLast(1).map { it.id })
+    }
+
+    @Test
+    fun defaultsThatAnActiveLayoutHoldsAreNotMadeAgain() {
+        // [tall] has the portrait defaults under another name.
+        val same = two.chooseDefault(half, "Portrait layout")
+        assertEquals(two.active, same.active)
+        assertEquals(tall, same.layout(half))
+    }
+
+    @Test
+    fun withFiveActiveLayoutsOnlyOneOfThemCanBeChosen() {
+        val five = Layouts(List(Layouts.MAX_ACTIVE) { Layout("$it", "$it", wide.setup.with(list = it % 2 == 0)) })
+        assertEquals(five, five.chooseDefault(portrait, "Portrait layout"))
+        assertEquals("3", five.choose(portrait, "3").layout(portrait)?.id)
+        val same = five.changed("4") { LayoutSetup.defaultFor(portrait) }
+        assertEquals("4", same.chooseDefault(portrait, "Portrait layout").layout(portrait)?.id)
+    }
+
+    @Test
+    fun theSizesKeepTheOrderTheyWereMet() {
+        val three = two.choose(half, "wide").rested(landscape, "unused").rested(portrait, "unused")
+        assertEquals(listOf(portrait, landscape, half), three.sizes.map { it.size })
+        assertEquals(half, three.sizesAsMet.last().size)
+        val again = three.choose(half, "tall").forgotten(landscape, portrait).choose(landscape, "wide")
+        assertEquals(listOf(portrait, half, landscape), again.sizesAsMet.map { it.size })
+        assertEquals(listOf(portrait, half), again.sizesOf("tall"))
+    }
+
+    @Test
+    fun aPictureIsDrawnAtTheWindowOrAtTheSizeThatShowedTheLayoutLast() {
+        val three = two.choose(half, "wide").rested(landscape, "unused").rested(portrait, "unused")
+        assertEquals(portrait, three.pictureSize(tall, window = portrait))
+        assertEquals(landscape, three.pictureSize(wide, window = portrait))
+        assertEquals(half, three.pictureSize(wide, window = half))
+        assertEquals(portrait, three.pictureSize(kept, window = portrait))
+    }
+
+    @Test
+    fun aNameThatIsTakenGetsANumberAndStaysInItsLength() {
+        val numbered = { name: String, number: Int -> "$name $number" }
+        assertEquals("Desk", two.freeName("Desk", numbered))
+        assertEquals("Wide 2", two.freeName("Wide", numbered))
+        // A spare layout takes its name too.
+        val more = two.copy(spare = listOf(kept.copy(name = "Wide 2")))
+        assertEquals("Wide 3", more.freeName("Wide", numbered))
+        val long = "가".repeat(Layouts.MAX_NAME)
+        val full = two.copy(spare = listOf(kept.copy(name = long)))
+        assertEquals("가".repeat(Layouts.MAX_NAME - 2) + " 2", full.freeName(long, numbered))
+        val faces = "\uD83D\uDE00".repeat(Layouts.MAX_NAME + 5)
+        val cut = two.copy(spare = listOf(kept.copy(name = faces))).freeName(faces, numbered)
+        assertEquals("\uD83D\uDE00".repeat(Layouts.MAX_NAME - 2) + " 2", cut)
+        assertEquals(Layouts.MAX_NAME, Layouts.lengthOf(cut))
     }
 }

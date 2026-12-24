@@ -158,9 +158,11 @@ object TastyTokens {
     // Bays. The widths of a sidebar are `BayWidth`'s, from `android-bay-narrow`, `-medium` and `-wide`.
     val androidBayHeight = 40.dp
 
-    /** The most width and height of the picture of a screen size. */
+    /** The most width and height of the picture of a screen, and the box of the small one in a row. */
     val androidScreenPictureWidth = 240.dp
     val androidScreenPictureHeight = 160.dp
+    val androidScreenPictureSmallWidth = 40.dp
+    val androidScreenPictureSmallHeight = 32.dp
 
     // List popup.
     val androidPopupMaxWidth = 320.dp

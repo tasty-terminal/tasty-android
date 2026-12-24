@@ -19,8 +19,6 @@ class SettingsKeyTest {
                 "easy_controls",
                 "floating_keys",
                 "layouts",
-                "screen_sizes",
-                "floating_keys_place",
                 "import_pending",
             ),
             SettingsKey.entries.map { it.id },
@@ -30,9 +28,6 @@ class SettingsKeyTest {
     @Test
     fun whatStaysOnTheDeviceSaysWhy() {
         val kept = SettingsKey.entries.filter { it.use is KeyUse.Kept }
-        assertEquals(
-            listOf(SettingsKey.ScreenSizes, SettingsKey.OldPadPlace, SettingsKey.ImportPending),
-            kept,
-        )
+        assertEquals(listOf(SettingsKey.ImportPending), kept)
     }
 }

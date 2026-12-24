@@ -55,6 +55,7 @@ import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.ScrollLane
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.label
+import dev.tasty.android.ui.parts.lineStyle
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -203,7 +204,7 @@ private fun WidgetLine(across: Boolean) {
     }
 }
 
-/** One cell of a bay: [glyph], and in a named row [label] beside it and [end] after it. */
+/** One cell of a bay, read aloud as [label]: [glyph], and in a named row [text] beside it and [end] after it. */
 @Composable
 private fun BayCell(
     kind: CellKind,
@@ -212,6 +213,7 @@ private fun BayCell(
     enabled: Boolean = true,
     held: Boolean = false,
     ink: Color = T.textPrimary,
+    text: String = label,
     end: (@Composable (ink: Color) -> Unit)? = null,
     glyph: @Composable (ink: Color) -> Unit,
 ) {
@@ -246,7 +248,7 @@ private fun BayCell(
             end?.invoke(glyphInk)
         } else {
             Box(Modifier.widthIn(min = T.androidTabLogoSize), contentAlignment = Alignment.Center) { glyph(glyphInk) }
-            CellText(label, textInk, Modifier.weight(1f))
+            CellText(text, textInk, Modifier.weight(1f))
             end?.invoke(textInk)
         }
     }
@@ -262,9 +264,7 @@ private fun CellText(
     Text(
         text,
         modifier = modifier,
-        color = ink,
-        fontSize = T.androidPopupFontSize,
-        fontWeight = weight,
+        style = lineStyle(T.androidPopupFontSize, ink, weight),
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
@@ -355,9 +355,13 @@ private fun NewWorkspaceCell(
     kind: CellKind,
     context: WorkspaceContext,
 ) {
-    BayCell(kind, context.labels.newWorkspace, context.model::newWorkspace, ink = T.textSecondary) {
-        CellIcon(TastyIcons.plus, it)
-    }
+    BayCell(
+        kind,
+        context.labels.newWorkspace,
+        context.model::newWorkspace,
+        ink = T.textSecondary,
+        text = stringResource(R.string.bay_new),
+    ) { CellIcon(TastyIcons.plus, it) }
 }
 
 /** A workspace: its name, or its letters in a narrow sidebar. A long press opens its menu and does not switch to it. */

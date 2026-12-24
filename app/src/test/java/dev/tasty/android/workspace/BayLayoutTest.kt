@@ -1,14 +1,15 @@
 package dev.tasty.android.workspace
 
 import androidx.compose.ui.unit.dp
-import dev.tasty.android.settings.Bay
 import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.BayWidget.Buttons
 import dev.tasty.android.settings.BayWidget.Logo
 import dev.tasty.android.settings.BayWidget.Workspaces
 import dev.tasty.android.settings.BayWidth
 import dev.tasty.android.settings.Edge
-import dev.tasty.android.settings.SizeSetup
+import dev.tasty.android.settings.LayoutBay
+import dev.tasty.android.settings.LayoutSetup
+import dev.tasty.android.settings.ShownLayout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -69,11 +70,12 @@ class BayLayoutTest {
 
     @Test
     fun theButtonsAreCountedWhereTheyStand() {
-        val plain = SizeSetup()
+        fun shown(vararg bays: Pair<Edge, LayoutBay>) = ShownLayout(LayoutSetup.of(bays.toMap()))
+        val plain = shown()
         assertEquals(quickSlots(360.dp), plain.buttonSlots(360.dp, 800.dp, 10))
-        val bottom = SizeSetup(mapOf(Edge.Bottom to Bay(on = true, widgets = listOf(Buttons))))
+        val bottom = shown(Edge.Bottom to LayoutBay(on = true, widgets = listOf(Buttons)))
         assertEquals(7, bottom.buttonSlots(360.dp, 800.dp, 10))
-        val left = SizeSetup(mapOf(Edge.Left to Bay(on = true, width = BayWidth.Narrow, widgets = listOf(Buttons))))
+        val left = shown(Edge.Left to LayoutBay(on = true, width = BayWidth.Narrow, widgets = listOf(Buttons)))
         assertEquals(9, left.buttonSlots(360.dp, 500.dp, 10))
     }
 }

@@ -74,6 +74,7 @@ sealed interface PopupItem {
      * An action. A disabled row stays in place and is not tappable, so rows do not move between
      * openings. [current] marks the one row already in effect, such as the workspace on screen.
      *
+     * [lead] stands before the label at its own width, such as the small picture of a layout.
      * [icon] leads the label, drawn with whether the row is enabled; [indent] keeps its room empty
      * so the label lines up with rows that have one. [chevron] says the row opens another menu in
      * the popup's place: such a row [stays], so choosing it does not close the popup. [thin] draws
@@ -87,6 +88,7 @@ sealed interface PopupItem {
         val enabled: Boolean = true,
         val current: Boolean = false,
         override val rule: Boolean = false,
+        val lead: (@Composable () -> Unit)? = null,
         val icon: (@Composable (enabled: Boolean) -> Unit)? = null,
         val indent: Boolean = false,
         val chevron: Boolean = false,
@@ -363,6 +365,7 @@ private fun PopupRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val wide = item.lead != null || item.icon != null || item.indent
     Row(
         Modifier
             .fillMaxWidth()
@@ -385,8 +388,9 @@ private fun PopupRow(
                 item.onClick()
             }.padding(horizontal = T.androidPopupPaddingX),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (item.icon != null || item.indent) T.spaceMd else T.spaceSm),
+        horizontalArrangement = Arrangement.spacedBy(if (wide) T.spaceMd else T.spaceSm),
     ) {
+        item.lead?.invoke()
         val icon = item.icon
         if (icon != null) {
             Box(Modifier.size(T.iconSizeMd), contentAlignment = Alignment.Center) { icon(item.enabled) }

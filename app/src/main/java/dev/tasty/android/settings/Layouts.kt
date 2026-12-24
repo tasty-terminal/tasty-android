@@ -32,6 +32,66 @@ data class LayoutSetup private constructor(
 ) {
     fun bay(edge: Edge): LayoutBay = bays.getValue(edge)
 
+    /** The bar that is on and holds [widget], or null when the widget stands where it does without bars. */
+    fun bayOf(widget: BayWidget): Edge? = Edge.entries.firstOrNull { bay(it).on && widget in bay(it).widgets }
+
+    /** The width set for the sidebar of [edge], or the one a new one has in a window [screen] wide. */
+    fun width(
+        edge: Edge,
+        screen: Int,
+    ): BayWidth = bay(edge).width ?: BayWidth.firstFor(screen)
+
+    /** This setup with the bar of [edge] turned on or off. The first time a sidebar is on, its width is set. */
+    fun turned(
+        edge: Edge,
+        on: Boolean,
+        screen: Int,
+    ): LayoutSetup = at(edge) { it.copy(on = on, width = if (on) width(edge, screen) else it.width) }
+
+    /** This setup with the sidebar of [edge] set to [width]. */
+    fun widened(
+        edge: Edge,
+        width: BayWidth,
+    ): LayoutSetup = at(edge) { it.copy(width = width) }
+
+    /** This setup with [widget] last on the bar of [edge] and on no other, when it can stand there. */
+    fun added(
+        edge: Edge,
+        widget: BayWidget,
+    ): LayoutSetup {
+        if (!widget.fits(edge) || widget in bay(edge).widgets) return this
+        val freed = with(bays.mapValues { (_, bay) -> bay.copy(widgets = bay.widgets - widget) })
+        return freed.at(edge) { it.copy(widgets = it.widgets + widget) }
+    }
+
+    /** This setup with [widget] taken off the bar of [edge]. */
+    fun removed(
+        edge: Edge,
+        widget: BayWidget,
+    ): LayoutSetup = at(edge) { it.copy(widgets = it.widgets - widget) }
+
+    /** This setup with [widget] moved [by] places on the bar of [edge], when it can go there. */
+    fun moved(
+        edge: Edge,
+        widget: BayWidget,
+        by: Int,
+    ): LayoutSetup =
+        at(edge) { bay ->
+            val from = bay.widgets.indexOf(widget)
+            val to = from + by
+            if (from < 0 || to !in bay.widgets.indices) {
+                bay
+            } else {
+                bay.copy(widgets = bay.widgets.toMutableList().apply { add(to, removeAt(from)) })
+            }
+        }
+
+    /** This setup with the bar of [edge] changed by [change]. */
+    private fun at(
+        edge: Edge,
+        change: (LayoutBay) -> LayoutBay,
+    ): LayoutSetup = with(bays + (edge to change(bay(edge))))
+
     /** This setup with the given parts in place of its own. */
     fun with(
         bays: Map<Edge, LayoutBay> = this.bays,
@@ -74,10 +134,16 @@ data class LayoutSetup private constructor(
          * The default layout of a window of [size]: in landscape a left sidebar with the logo and
          * the workspaces, in portrait no bar and the button that lists the workspaces.
          */
-        fun defaultFor(size: ScreenSize): LayoutSetup =
-            if (size.landscape) {
+        fun defaultFor(size: ScreenSize): LayoutSetup = defaultFor(size.landscape, size.width)
+
+        /** The default layout in [landscape] or in portrait, with a sidebar as in a window [screen] wide. */
+        fun defaultFor(
+            landscape: Boolean,
+            screen: Int,
+        ): LayoutSetup =
+            if (landscape) {
                 val widgets = listOf(BayWidget.Logo, BayWidget.Workspaces)
-                of(mapOf(Edge.Left to LayoutBay(on = true, BayWidth.firstFor(size.width), widgets)))
+                of(mapOf(Edge.Left to LayoutBay(on = true, BayWidth.firstFor(screen), widgets)))
             } else {
                 of(list = true)
             }
@@ -90,12 +156,56 @@ data class LayoutSetup private constructor(
     }
 }
 
+/** What a window shows: the [setup] of its layout, with the bars of the edges in [away] put away. */
+data class ShownLayout(
+    val setup: LayoutSetup,
+    val away: Set<Edge> = emptySet(),
+) {
+    /** Whether the bar of [edge] takes room on screen. */
+    fun standing(edge: Edge): Boolean = setup.bay(edge).on && edge !in away
+
+    /** The bars that are on and put away. */
+    val collapsed: List<Edge> get() = Edge.entries.filter { setup.bay(it).on && it in away }
+
+    /**
+     * The width each standing sidebar is drawn at in a window [screen] dp wide. While the two
+     * leave the workspace less than [WORKSPACE_MIN], the wider one is drawn narrow, the right one
+     * first when they are equal.
+     */
+    fun drawnWidths(screen: Float): Map<Edge, BayWidth> {
+        val widths =
+            listOf(Edge.Left, Edge.Right)
+                .filter(::standing)
+                .associateWith { setup.width(it, screen.toInt()) }
+                .toMutableMap()
+        while (screen - widths.values.sumOf { it.dp + LINE } < WORKSPACE_MIN) {
+            val wider = widths.filterValues { it != BayWidth.Narrow }.maxWithOrNull(WIDER) ?: break
+            widths[wider.key] = BayWidth.Narrow
+        }
+        return widths
+    }
+
+    companion object {
+        /** The line between a bar and the workspace, outside the bar's size, in dp. */
+        const val LINE = 1
+
+        /** The least width the sidebars leave the workspace while one can be drawn narrower, in dp. */
+        const val WORKSPACE_MIN = 160
+
+        /** Orders sidebars by width, and the right one after the left one of the same width. */
+        private val WIDER = compareBy<Map.Entry<Edge, BayWidth>>({ it.value.dp }, { it.key })
+    }
+}
+
 /** A layout: its [setup] under a [name]. The [id] stays when either changes. */
 data class Layout(
     val id: String,
     val name: String,
     val setup: LayoutSetup,
 ) {
+    /** The text this layout is stored as. It is made once, when it is first asked for. */
+    val json: String by lazy { SettingsJson.layout(this).toString() }
+
     companion object {
         /** A layout with an id no other has. */
         fun new(
@@ -105,30 +215,44 @@ data class Layout(
     }
 }
 
-/** The active layout that windows of [size] show, and the edges whose bars are put away there. */
+/**
+ * The active layout that windows of [size] show, and the edges whose bars are put away there. A
+ * size the window came to later has a higher [met].
+ */
 data class SizeChoice(
     val size: ScreenSize,
     val layoutId: String,
     val collapsed: Set<Edge> = emptySet(),
+    val met: Int = 0,
 )
 
 /**
  * The layouts, and which one each screen size shows. A size picks among the [active] ones, at most
  * [MAX_ACTIVE]; the [spare] ones are only kept, the newest first. [sizes] has the size used last
  * first. Before the window has rested at its first size there is no active layout.
+ *
+ * A window at a size without a choice shows the nearest one's layout for now. The bars put away there
+ * are [passing]: no size has them, and they are not kept ([sameKept]). They are gone when the window
+ * gets another size or another layout, and the size takes them over when it is given the layout.
  */
 data class Layouts(
     val active: List<Layout> = emptyList(),
     val spare: List<Layout> = emptyList(),
     val sizes: List<SizeChoice> = emptyList(),
+    val passing: SizeChoice? = null,
 ) {
     init {
         require(active.size <= MAX_ACTIVE) { "${active.size} active layouts" }
         val ids = (active + spare).map { it.id }
         require(ids.distinct().size == ids.size) { "two layouts have one id" }
         val choices = active.map { it.id }
-        require(sizes.all { it.layoutId in choices }) { "a size shows a layout that is not active" }
+        require((sizes + listOfNotNull(passing)).all { it.layoutId in choices }) {
+            "a size shows a layout that is not active"
+        }
     }
+
+    /** Whether [other] is the same but for the [passing] part, which is not kept. */
+    fun sameKept(other: Layouts): Boolean = active == other.active && spare == other.spare && sizes == other.sizes
 
     /** The choice made for [size], or for the nearest size within the slack; null for a size that is new. */
     fun match(size: ScreenSize): SizeChoice? =
@@ -143,6 +267,44 @@ data class Layouts(
         return active.first { it.id == choice.layoutId }
     }
 
+    /** What a window of [size] shows. Before there is an active layout, that is the default one for it. */
+    fun shown(size: ScreenSize): ShownLayout =
+        ShownLayout(layout(size)?.setup ?: LayoutSetup.defaultFor(size), away(size))
+
+    /** The edges whose bars are put away in a window of [size]. */
+    private fun away(size: ScreenSize): Set<Edge> {
+        val here = passing?.takeIf { it.size.near(size) && it.layoutId == layout(size)?.id }
+        return (match(size) ?: here ?: inUse(size))?.collapsed.orEmpty()
+    }
+
+    /** These layouts with [passing] as far as it still holds: its size has no choice and shows its layout. */
+    fun withPassing(passing: SizeChoice?): Layouts {
+        val holds = passing != null && match(passing.size) == null && layout(passing.size)?.id == passing.layoutId
+        return copy(passing = passing.takeIf { holds })
+    }
+
+    /** These layouts in a window that has [size] now, whether or not it stays there. */
+    fun cameTo(size: ScreenSize): Layouts =
+        if (passing == null || passing.size.near(size)) this else copy(passing = null)
+
+    /** The active or spare layout with [id], or null when there is none. */
+    fun find(id: String): Layout? = (active + spare).firstOrNull { it.id == id }
+
+    /** The sizes that show the layout [layoutId], the one used last first. */
+    fun sizesOf(layoutId: String): List<ScreenSize> = sizes.filter { it.layoutId == layoutId }.map { it.size }
+
+    /**
+     * The size the picture of [layout] is drawn at: that of the [window] while it is on screen
+     * there or no size shows it, and otherwise the size that showed it last.
+     */
+    fun pictureSize(
+        layout: Layout,
+        window: ScreenSize,
+    ): ScreenSize = if (layout == layout(window)) window else sizesOf(layout.id).firstOrNull() ?: window
+
+    /** The choices in the order the window first came to their sizes. */
+    val sizesAsMet: List<SizeChoice> get() = sizes.sortedBy { it.met }
+
     /**
      * These layouts once the window has come to rest at [size]. With no active layout yet, the
      * default one is made for it and called [name]. A size that has a choice becomes the one used
@@ -156,44 +318,100 @@ data class Layouts(
             val layout = Layout.new(name, LayoutSetup.defaultFor(size))
             return copy(active = listOf(layout), sizes = listOf(SizeChoice(size, layout.id)))
         }
-        val known = match(size) ?: return this
-        return copy(sizes = listOf(known) + (sizes - known))
+        val here = cameTo(size)
+        val known = match(size) ?: return here
+        return here.copy(sizes = listOf(known) + (sizes - known))
     }
 
-    /** These layouts with the active layout [layoutId] shown at [size], with no bar put away. */
+    /**
+     * These layouts with the active layout [layoutId] shown at [size]. A size that shows it already,
+     * by choice or while it has none, keeps the bars as they are; another layout has every bar open.
+     */
     fun choose(
         size: ScreenSize,
         layoutId: String,
     ): Layouts {
         if (active.none { it.id == layoutId }) return this
-        val known = match(size) ?: return copy(sizes = listOf(SizeChoice(size, layoutId)) + sizes)
-        return copy(sizes = sizes.map { if (it == known) SizeChoice(known.size, layoutId) else it })
+        val known = match(size)
+        if (known?.layoutId == layoutId) return this
+        val next =
+            if (known == null) {
+                val collapsed = if (layout(size)?.id == layoutId) away(size) else emptySet()
+                listOf(SizeChoice(size, layoutId, collapsed, nextMet())) + sizes
+            } else {
+                sizes.map { if (it == known) SizeChoice(known.size, layoutId, met = known.met) else it }
+            }
+        return copy(sizes = next).withPassing(passing)
     }
 
     /**
-     * These layouts with what the active layout [layoutId] holds changed by [change], at every size
-     * that shows it. A bar that is off is not put away: turned on again, it is open.
+     * The name for a new layout that would be called [name]: when a layout has the name already, with
+     * a number after it, as [numbered] writes one. The numbers go from 2 on, or on from the one the
+     * name ends with ([NUMBERED]). A long [name] is cut so that the number fits in [MAX_NAME].
+     */
+    fun freeName(
+        name: String,
+        numbered: (name: String, number: Int) -> String,
+    ): String {
+        val taken = (active + spare).mapTo(mutableSetOf()) { it.name }
+        if (name !in taken) return name
+        val ended = NUMBERED.matchEntire(name)?.groupValues
+        val base = ended?.get(1) ?: name
+        return generateSequence((ended?.get(2)?.toInt() ?: 1) + 1) { it + 1 }
+            .map { number ->
+                val over = lengthOf(numbered(base, number)) - MAX_NAME
+                numbered(if (over > 0) base.cutTo(lengthOf(base) - over) else base, number)
+            }.first { it !in taken }
+    }
+
+    /**
+     * These layouts with the default one of [size] shown there: an active layout that holds the
+     * same, or else a new active one called [name]. With no place for a new one nothing changes.
+     */
+    fun chooseDefault(
+        size: ScreenSize,
+        name: String,
+    ): Layouts {
+        val setup = LayoutSetup.defaultFor(size)
+        active.firstOrNull { it.setup == setup }?.let { return choose(size, it.id) }
+        if (active.size >= MAX_ACTIVE) return this
+        val layout = Layout.new(name, setup)
+        return copy(active = active + layout).choose(size, layout.id)
+    }
+
+    /**
+     * These layouts with what the layout [layoutId] holds changed by [change], at every size that
+     * shows it. A bar that is off is not put away: turned on again, it is open.
      */
     fun changed(
         layoutId: String,
         change: (LayoutSetup) -> LayoutSetup,
     ): Layouts {
-        val layout = active.firstOrNull { it.id == layoutId } ?: return this
+        val layout = find(layoutId) ?: return this
         val setup = change(layout.setup)
-        return copy(
-            active = active.map { if (it.id == layoutId) it.copy(setup = setup) else it },
-            sizes = put(layoutId) { edges -> edges.filterTo(mutableSetOf()) { setup.bay(it).on } },
-        )
+        return edited(layoutId) { it.copy(setup = setup) }.put(layoutId) { edges ->
+            edges.filterTo(mutableSetOf()) { setup.bay(it).on }
+        }
     }
 
-    /** These layouts with the bar of [edge] put away or opened where a window of [size] shows it, when it is on. */
+    /** These layouts with what the layout on screen in a window of [size] holds changed by [change]. */
+    fun changedAt(
+        size: ScreenSize,
+        change: (LayoutSetup) -> LayoutSetup,
+    ): Layouts = layout(size)?.let { changed(it.id, change) } ?: this
+
+    /**
+     * These layouts with the bar of [edge] put away or opened where a window of [size] shows it, when
+     * it is on. While the size has no choice that is only [passing].
+     */
     fun toggled(
         size: ScreenSize,
         edge: Edge,
     ): Layouts {
-        val choice = inUse(size) ?: return this
-        if (layout(size)?.setup?.bay(edge)?.on != true) return this
-        val collapsed = if (edge in choice.collapsed) choice.collapsed - edge else choice.collapsed + edge
+        val layout = layout(size)?.takeIf { it.setup.bay(edge).on } ?: return this
+        val away = away(size)
+        val collapsed = if (edge in away) away - edge else away + edge
+        val choice = match(size) ?: return copy(passing = SizeChoice(size, layout.id, collapsed))
         return copy(sizes = sizes.map { if (it == choice) it.copy(collapsed = collapsed) else it })
     }
 
@@ -206,29 +424,68 @@ data class Layouts(
         window: ScreenSize,
     ): Layouts {
         val known = match(size) ?: return this
-        return if (known == match(window)) this else copy(sizes = sizes - known)
+        return if (known == match(window)) this else copy(sizes = sizes - known).withPassing(passing)
     }
 
     /**
-     * These layouts with the active layout [layoutId] holding the default of a window of [size],
-     * under the name it has. No bar of it is put away.
+     * These layouts with the layout [layoutId] holding [setup], under the name it has. No bar of it is
+     * put away. When it holds that already nothing changes.
      */
     fun reset(
         layoutId: String,
-        size: ScreenSize,
+        setup: LayoutSetup,
+    ): Layouts = if (find(layoutId)?.setup == setup) this else changed(layoutId) { setup }.put(layoutId) { emptySet() }
+
+    /** These layouts with the active or spare layout [layoutId] changed by [change]. */
+    private fun edited(
+        layoutId: String,
+        change: (Layout) -> Layout,
     ): Layouts {
-        val next = changed(layoutId) { LayoutSetup.defaultFor(size) }
-        return next.copy(sizes = next.put(layoutId) { emptySet() })
+        val edit = { layout: Layout -> if (layout.id == layoutId) change(layout) else layout }
+        return copy(active = active.map(edit), spare = spare.map(edit))
     }
 
-    /** The choices, with the bars put away where [layoutId] is shown changed by [change]. */
+    /** The [SizeChoice.met] of a size that is new now. */
+    private fun nextMet(): Int = (sizes.maxOfOrNull { it.met } ?: -1) + 1
+
+    /** These layouts with the bars put away where [layoutId] is shown changed by [change]. */
     private fun put(
         layoutId: String,
         change: (Set<Edge>) -> Set<Edge>,
-    ): List<SizeChoice> = sizes.map { if (it.layoutId == layoutId) it.copy(collapsed = change(it.collapsed)) else it }
+    ): Layouts {
+        val put = { at: SizeChoice ->
+            if (at.layoutId == layoutId) at.copy(collapsed = change(at.collapsed)) else at
+        }
+        return copy(sizes = sizes.map(put), passing = passing?.let(put))
+    }
 
     companion object {
         /** The most layouts that can be active. */
         const val MAX_ACTIVE = 5
+
+        /** The most characters a name given to a layout has. An imported one can be longer. */
+        const val MAX_NAME = 32
+
+        /** The length of [name] in characters, one outside the basic plane counted as one. */
+        fun lengthOf(name: String): Int = name.codePointCount(0, name.length)
+
+        /** A name and the number after it, from 2 to 99. Any other number is part of the name. */
+        private val NUMBERED = Regex("(.*\\S)\\s+([2-9]|[1-9][0-9])", RegexOption.DOT_MATCHES_ALL)
+
+        /** What reads as one character, however many it is made of, such as a letter with its accents. */
+        private val SEEN = Regex("\\X")
+
+        /** As much of this name as [length] characters hold, cut between what reads as characters, without a space at its end. */
+        private fun String.cutTo(length: Int): String {
+            var held = 0
+            return SEEN
+                .findAll(this)
+                .map { it.value }
+                .takeWhile { seen ->
+                    held += lengthOf(seen)
+                    held <= length
+                }.joinToString("")
+                .trimEnd()
+        }
     }
 }

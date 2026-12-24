@@ -35,7 +35,7 @@ class LayoutsKeptTest {
             sizes =
                 listOf(
                     SizeChoice(ScreenSize(800, 360), "a", setOf(Edge.Left, Edge.Bottom)),
-                    SizeChoice(ScreenSize(360, 400, split = true), "b"),
+                    SizeChoice(ScreenSize(360, 400, split = true), "b", met = 3),
                 ),
         )
 
@@ -48,12 +48,12 @@ class LayoutsKeptTest {
         assertEquals(Layouts(), stored.read().layouts.value)
         stored.read().updateLayouts { full }
         assertEquals(full, stored.read().layouts.value)
-        assertEquals(full, SettingsJson.layouts(JSONObject(SettingsJson.layouts(full).toString())))
+        assertEquals(full, SettingsJson.layouts(JSONObject(SettingsJson.text(full))))
     }
 
     @Test
     fun aBrokenValueStartsWithNoLayoutAndLeavesTheOtherSettings() {
-        val sound = SettingsJson.layouts(full).toString()
+        val sound = SettingsJson.text(full)
 
         fun broken(change: JSONObject.() -> Unit) = JSONObject(sound).apply(change).toString()
 
@@ -67,6 +67,7 @@ class LayoutsKeptTest {
                 broken { first("active").remove("id") },
                 broken { first("active").getJSONObject("bars").remove("top") },
                 broken { first("sizes").put("width", 0) },
+                broken { first("sizes").remove("met") },
                 broken { first("sizes").put("layout", "c") },
                 broken { first("spare").put("id", "a") },
                 broken {
@@ -89,8 +90,30 @@ class LayoutsKeptTest {
     }
 
     @Test
+    fun aChangeThatChangesNothingKeptIsNotWritten() {
+        val settings = stored.read()
+        settings.updateLayouts { full }
+        // A mark in place of the text: a write would take it away.
+        stored.prefs.edit(commit = true) { putString(SettingsKey.Layouts.id, MARK) }
+        settings.updateLayouts { it }
+        settings.updateLayouts { it.rested(ScreenSize(800, 360), "unused") }
+        settings.updateLayouts { it.changed("a") { setup -> setup } }
+        // A size that has no choice yet keeps what is put away there to itself.
+        settings.updateLayouts { it.toggled(ScreenSize(700, 360), Edge.Left) }
+        assertEquals(
+            emptySet<Edge>(),
+            settings.layouts.value
+                .shown(ScreenSize(700, 360))
+                .away - Edge.Bottom,
+        )
+        assertEquals(MARK, settings.text(SettingsKey.Layouts))
+        settings.updateLayouts { it.changed("a") { setup -> setup.with(list = false) } }
+        assertEquals(full.changed("a") { it.with(list = false) }, stored.read().layouts.value)
+    }
+
+    @Test
     fun aNameThisAppDoesNotKnowIsLeftOut() {
-        val json = SettingsJson.layouts(full)
+        val json = JSONObject(SettingsJson.text(full))
         val left =
             json
                 .getJSONArray("active")
@@ -109,11 +132,16 @@ class LayoutsKeptTest {
     }
 
     @Test
-    fun theOldScreenSizesAreNotRead() {
-        val sizes = ScreenSizes().rested(ScreenSize(360, 800))
-        stored.read().updateSizes { sizes }
-        val read = stored.read()
-        assertEquals(sizes, read.sizes.value)
-        assertEquals(Layouts(), read.layouts.value)
+    fun whatAnAppFromBeforeTheLayoutsKeptIsNotRead() {
+        stored.prefs.edit(commit = true) {
+            putString("screen_sizes", "{\"sizes\":[{\"width\":360,\"height\":800,\"setup\":{\"easy\":false}}]}")
+            putString("floating_keys_place", "{\"x\":\"start\",\"y\":0.25}")
+            putString(SettingsKey.EasyControls.id, "{\"on\":false,\"buttons\":[]}")
+        }
+        assertEquals(Layouts(), stored.read().layouts.value)
+    }
+
+    private companion object {
+        const val MARK = "a mark"
     }
 }

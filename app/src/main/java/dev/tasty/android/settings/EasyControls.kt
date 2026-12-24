@@ -90,7 +90,7 @@ sealed interface QuickEntry {
 /**
  * The Easy controls setting: its [buttons] from left to right, and the SVGs the user added that the
  * buttons and the floating keys use, by file. Whether the buttons show, and where, belongs to a
- * screen size ([SizeSetup]).
+ * layout ([LayoutSetup]).
  *
  * A place in it is a path: the button's index, then an item's index in each menu down to it.
  */

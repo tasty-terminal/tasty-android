@@ -10,11 +10,12 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import kotlin.concurrent.thread
 
 /**
  * The settings of the app process that the user changes on the Settings pages, other than the
  * language ([LanguageSetting]): the keys ([keys]), Easy controls ([easy]), the floating keys
- * ([pad]), what each screen size shows ([sizes]) and the layouts ([layouts]). Each is kept in the
+ * ([pad]) and the layouts with the one each screen size shows ([layouts]). Each is kept in the
  * app's preferences as JSON ([SettingsJson]) and read once, when the process makes this object.
  * The SVGs the user added are files in the app's own storage, one per icon.
  *
@@ -31,15 +32,7 @@ class AppSettings internal constructor(
     private val savedKeys = MutableStateFlow(readKeys())
     private val easyControls = MutableStateFlow(readEasy())
     private val floatingKeys = MutableStateFlow(readPad())
-    private val screenSizes =
-        MutableStateFlow(read(SettingsKey.ScreenSizes) { SettingsJson.sizes(it) } ?: ScreenSizes(first = setupBefore()))
-
     private val allLayouts = MutableStateFlow(readLayouts())
-
-    init {
-        // Kept at once: the next change of the buttons or the keys writes them without the switch it is read from.
-        if (!has(SettingsKey.ScreenSizes)) updateSizes { it }
-    }
 
     /** The keys in effect. */
     val keys: StateFlow<Keybindings> = savedKeys.asStateFlow()
@@ -56,57 +49,38 @@ class AppSettings internal constructor(
     /** The floating keys as they are now. */
     val pad: StateFlow<FloatingKeys> = floatingKeys.asStateFlow()
 
-    /** The screen sizes and what each shows. */
-    val sizes: StateFlow<ScreenSizes> = screenSizes.asStateFlow()
-
-    /**
-     * The active and the spare layouts, and the one each screen size shows. No screen reads them
-     * yet: they show [sizes].
-     */
+    /** The active and the spare layouts, and the one each screen size shows. */
     val layouts: StateFlow<Layouts> = allLayouts.asStateFlow()
 
     /** Makes [keys] the keys in effect and keeps them. */
-    fun saveKeys(keys: Keybindings) = savedKeys.change(SettingsKey.Keybindings, SettingsJson::keys) { keys }
+    fun saveKeys(keys: Keybindings) =
+        savedKeys.change(SettingsKey.Keybindings, { SettingsJson.keys(it).toString() }, { keys })
 
     /** Changes Easy controls by [change] and keeps the result. Icons are not swept here: see [sweepIcons]. */
     fun updateEasy(change: (EasyControls) -> EasyControls) =
-        easyControls.change(SettingsKey.EasyControls, SettingsJson::easy, change)
+        easyControls.change(SettingsKey.EasyControls, { SettingsJson.easy(it).toString() }, change)
 
     /** Changes the floating keys by [change] and keeps the result. */
     fun updatePad(change: (FloatingKeys) -> FloatingKeys) =
-        floatingKeys.change(SettingsKey.KeyRemote, SettingsJson::pad, change)
-
-    /** Changes the screen sizes by [change] and keeps the result. */
-    fun updateSizes(change: (ScreenSizes) -> ScreenSizes) =
-        screenSizes.change(SettingsKey.ScreenSizes, SettingsJson::sizes, change)
+        floatingKeys.change(SettingsKey.KeyRemote, { SettingsJson.pad(it).toString() }, change)
 
     /** Changes the layouts by [change] and keeps the result. */
     fun updateLayouts(change: (Layouts) -> Layouts) =
-        allLayouts.change(SettingsKey.Layouts, SettingsJson::layouts, change)
-
-    /** Changes this value by [change] and keeps it under [key] as [json] writes it. */
-    private fun <T> MutableStateFlow<T>.change(
-        key: SettingsKey,
-        json: (T) -> JSONObject,
-        change: (T) -> T,
-    ) = synchronized(lock) {
-        val next = change(value)
-        prefs.edit { putString(key.id, json(next).toString()) }
-        value = next
-    }
+        allLayouts.change(SettingsKey.Layouts, SettingsJson::text, change, Layouts::sameKept)
 
     /**
-     * What the first screen size starts with: the switches and the pad's place kept by an app from
-     * before there were sizes, or null when it kept none: then it is the default layout.
+     * Changes this value by [change] and keeps it under [key] as [text] writes it. Nothing is written
+     * when the new value is the same as before in what is kept ([sameKept]).
      */
-    private fun setupBefore(): SizeSetup? {
-        val before = listOf(SettingsKey.EasyControls, SettingsKey.KeyRemote, SettingsKey.OldPadPlace)
-        if (before.none(::has)) return null
-        return SizeSetup(
-            easy = read(SettingsKey.EasyControls, SettingsJson::wasOn) ?: true,
-            pad = read(SettingsKey.KeyRemote, SettingsJson::wasOn) ?: true,
-            place = read(SettingsKey.OldPadPlace) { SettingsJson.place(it) } ?: PadPlace.FIRST,
-        )
+    private fun <T> MutableStateFlow<T>.change(
+        key: SettingsKey,
+        text: (T) -> String,
+        change: (T) -> T,
+        sameKept: (T, T) -> Boolean = { now, next -> now == next },
+    ) = synchronized(lock) {
+        val next = change(value)
+        if (!sameKept(value, next)) prefs.edit { putString(key.id, text(next)) }
+        value = next
     }
 
     /**
@@ -142,7 +116,7 @@ class AppSettings internal constructor(
     /**
      * Puts [easy] and [pad] in place of Easy controls and the floating keys, with the SVGs of
      * [svgs] by file as their icons: both are replaced as a whole. Files of the SVGs are written
-     * new, and the ones nothing uses any more are deleted. What each screen size shows stays.
+     * new, and the ones nothing uses any more are deleted. The layouts stay.
      */
     fun replaceControls(
         easy: EasyControls,
@@ -181,7 +155,7 @@ class AppSettings internal constructor(
             savedKeys.value = readKeys()
             easyControls.value = readEasy()
             floatingKeys.value = readPad()
-            allLayouts.value = readLayouts()
+            allLayouts.value = readLayouts().withPassing(allLayouts.value.passing)
         }
 
     private fun readKeys() = read(SettingsKey.Keybindings) { SettingsJson.keys(it) } ?: Keybindings.DEFAULT
@@ -190,7 +164,11 @@ class AppSettings internal constructor(
 
     private fun readPad() = read(SettingsKey.KeyRemote) { SettingsJson.pad(it) } ?: FloatingKeys.FIRST
 
-    private fun readLayouts() = read(SettingsKey.Layouts) { SettingsJson.layouts(it) } ?: Layouts()
+    private fun readLayouts() =
+        (read(SettingsKey.Layouts) { SettingsJson.layouts(it) } ?: Layouts()).also { read ->
+            // Their texts are made here and not by the first change, which is on the main thread.
+            thread(name = "layout-texts") { for (layout in read.active + read.spare) layout.json }
+        }
 
     private fun has(key: SettingsKey): Boolean = prefs.contains(key.id)
 

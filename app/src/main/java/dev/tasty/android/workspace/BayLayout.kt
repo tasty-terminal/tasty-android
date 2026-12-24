@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.BayWidth
 import dev.tasty.android.settings.Edge
-import dev.tasty.android.settings.SizeSetup
+import dev.tasty.android.settings.ShownLayout
 import kotlin.math.floor
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -82,19 +82,19 @@ internal fun acrossSlots(
  * How many slots the Easy controls buttons have in a window whose area inside the system bars is
  * [width] by [height]: in the bay that holds them, or in the tab bar of a single pane.
  */
-internal fun SizeSetup.buttonSlots(
+internal fun ShownLayout.buttonSlots(
     width: Dp,
     height: Dp,
     buttons: Int,
 ): Int {
     val widths = drawnWidths(width.value)
-    val edge = bayOf(BayWidget.Buttons)
+    val edge = setup.bayOf(BayWidget.Buttons)
     if (edge == null) {
-        return quickSlots(width - widths.values.sumOf { it.dp + SizeSetup.LINE }.dp)
+        return quickSlots(width - widths.values.sumOf { it.dp + ShownLayout.LINE }.dp)
     }
-    val widgets = bay(edge).widgets
+    val widgets = setup.bay(edge).widgets
     if (!edge.side) return acrossSlots(width, widgets)
-    val bars = listOf(Edge.Top, Edge.Bottom).count { bay(it).standing }
+    val bars = listOf(Edge.Top, Edge.Bottom).count(::standing)
     val tall = height - (T.androidBayHeight + T.borderWidth) * bars
     return BayShare.of(tall, widgets, 1, buttons, widths[edge] == BayWidth.Narrow).slots
 }

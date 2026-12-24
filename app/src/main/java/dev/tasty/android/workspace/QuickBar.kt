@@ -33,7 +33,7 @@ import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.IconRef
 import dev.tasty.android.settings.QuickEntry
-import dev.tasty.android.settings.SizeSetup
+import dev.tasty.android.settings.ShownLayout
 import dev.tasty.android.ui.ListPopup
 import dev.tasty.android.ui.PopupBack
 import dev.tasty.android.ui.PopupDrop
@@ -380,9 +380,9 @@ private fun WorkspacesDrop(
     onDismiss: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val setup = context.setup
-        val over = if (setup.bay(Edge.Top).standing) T.androidBayHeight + T.borderWidth else 0.dp
-        val side = setup.drawnWidths(maxWidth.value)[Edge.Right]?.let { (it.dp + SizeSetup.LINE).dp } ?: 0.dp
+        val shown = context.shown
+        val over = if (shown.standing(Edge.Top)) T.androidBayHeight + T.borderWidth else 0.dp
+        val side = shown.drawnWidths(maxWidth.value)[Edge.Right]?.let { (it.dp + ShownLayout.LINE).dp } ?: 0.dp
         val drop =
             PopupDrop(
                 top = over + T.androidTabHeight + T.borderWidth + T.spaceXs,

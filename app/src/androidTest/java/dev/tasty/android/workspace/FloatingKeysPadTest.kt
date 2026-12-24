@@ -11,15 +11,16 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
+import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.KeyChord
+import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.PadAxis
 import dev.tasty.android.settings.PadKey
 import dev.tasty.android.settings.PadPlace
-import dev.tasty.android.settings.ScreenSizes
 import dev.tasty.android.ui.ScreenShots.shot
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,16 +44,17 @@ class FloatingKeysPadTest {
     @Before
     @After
     fun firstSetup() {
+        instrumentation.uiAutomation.seeWindows()
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
-        settings.updateSizes { ScreenSizes() }
+        settings.updateLayouts { Layouts() }
     }
 
-    /** Where the pad is at the one size there is. */
+    /** Where the pad is in the one layout there is. */
     private fun place(): PadPlace =
-        settings.sizes.value
-            .let { it.entries.singleOrNull()?.setup ?: it.first }
-            ?.place
-            ?: PadPlace.FIRST
+        settings.layouts.value.active
+            .singleOrNull()
+            ?.setup
+            ?.place ?: PadPlace.FIRST
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
@@ -255,12 +257,11 @@ class FloatingKeysPadTest {
             tap(chord.label)
             waitUntil("a tab opens") { scenario.onModel { it.snapshot.value.surfaces.size } == before + 1 }
             assertNotEquals(null, bounds("Left"))
-            settings.updateSizes { all ->
-                all.copy(
-                    entries = all.entries.map { it.copy(setup = it.setup.copy(pad = false)) },
-                    first = all.first?.copy(pad = false),
-                )
+            waitUntil("there is a layout") {
+                settings.layouts.value.active
+                    .isNotEmpty()
             }
+            settings.updateLayouts { all -> all.changed(all.active.single().id) { it.with(pad = false) } }
             waitUntil("the pad is gone") { bounds("Left") == null }
         }
     }

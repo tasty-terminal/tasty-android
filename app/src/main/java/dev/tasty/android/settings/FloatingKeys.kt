@@ -13,8 +13,8 @@ data class PadKey(
 
 /**
  * The floating keys: a grid of [rows] by [cols] cells. [keys] has one entry per cell in reading
- * order, null for an empty cell. Whether the pad shows, and where, belongs to a screen size
- * ([SizeSetup]).
+ * order, null for an empty cell. Whether the pad shows, and where, belongs to a layout
+ * ([LayoutSetup]).
  */
 data class FloatingKeys(
     val rows: Int,

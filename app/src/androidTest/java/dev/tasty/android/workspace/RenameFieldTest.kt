@@ -11,8 +11,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
+import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.AppSettings
-import dev.tasty.android.settings.ScreenSizes
+import dev.tasty.android.settings.Layouts
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertTrue
@@ -79,10 +80,11 @@ class RenameFieldTest {
 
     @Test
     fun theNameIsTypedWhileTheKeyboardComesIn() {
+        instrumentation.uiAutomation.seeWindows()
         val shell = instrumentation.uiAutomation.executeShellCommand(SHOW_KEYBOARD)
         ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
         // A size kept from another test would have the app ask about this one.
-        AppSettings.of(instrumentation.targetContext).updateSizes { ScreenSizes() }
+        AppSettings.of(instrumentation.targetContext).updateLayouts { Layouts() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val rename = instrumentation.targetContext.getString(R.string.tab_rename)
             act(scenario.tabName(), AccessibilityNodeInfo.ACTION_LONG_CLICK)

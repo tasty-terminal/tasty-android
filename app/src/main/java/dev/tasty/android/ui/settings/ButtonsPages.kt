@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,8 +70,10 @@ import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.Mark
 import dev.tasty.android.ui.parts.PageFrame
+import dev.tasty.android.ui.parts.Reason
 import dev.tasty.android.ui.parts.RowButton
 import dev.tasty.android.ui.parts.RowList
+import dev.tasty.android.ui.parts.RowNote
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.parts.TitleAction
 import dev.tasty.android.ui.quickIconLabel
@@ -117,7 +120,7 @@ internal fun ButtonsPages(
             ButtonIconPage(page, nav, easy, settings)
         }
 
-        SettingsPage.Root, SettingsPage.Sizes, is SettingsPage.Size, is SettingsPage.SizeBay,
+        SettingsPage.Root, SettingsPage.Layouts, is SettingsPage.Layout, is SettingsPage.LayoutBay,
         SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Transfer,
         SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
@@ -332,13 +335,13 @@ private fun ButtonsPage(
     val full = count >= EasyControls.MAX_BUTTONS
     var adding by remember { mutableStateOf(false) }
     val rows = remember { RowsState() }
-    val sizes by settings.sizes.collectAsStateWithLifecycle()
-    val setup = sizes.setup(windowSize())
+    val layouts by settings.layouts.collectAsStateWithLifecycle()
+    val shown = layouts.shown(windowSize())
     val add = TitleAction(TastyIcons.plus, stringResource(R.string.qa_add_button), enabled = !full) { adding = true }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The buttons' arrangement in the window now, as the tab bar or the bay that holds them has it.
-        val slots = setup.buttonSlots(maxWidth, maxHeight, count)
-        val list = setup.list && setup.bayOf(BayWidget.Buttons) == null
+        val slots = shown.buttonSlots(maxWidth, maxHeight, count)
+        val list = shown.setup.list && shown.setup.bayOf(BayWidget.Buttons) == null
         val under = QuickArrangement.of(count, slots, list).more.toSet()
         PageFrame(
             stringResource(R.string.a11y_buttons),
@@ -434,6 +437,7 @@ private fun EntryPage(
                         stringResource(R.string.qa_name),
                         detail = if (entry.name == Words.Default) stringResource(R.string.qa_name_default) else null,
                         end = { RowValue(name) },
+                        endWide = true,
                         held = popup == EntryPopup.Name,
                     ) { popup = EntryPopup.Name }
                 }
@@ -473,17 +477,17 @@ private fun EntryPage(
                         }
 
                         is QuickEntry.Run -> {
-                            ListRow(
-                                stringResource(R.string.qa_action),
-                                detail =
-                                    if (entry.action.forSizeInUse) {
-                                        stringResource(R.string.size_action_detail)
-                                    } else {
-                                        null
-                                    },
-                                end = { RowValue(stringResource(entry.action.label)) },
-                                held = popup == EntryPopup.Action,
-                            ) { popup = EntryPopup.Action }
+                            Column {
+                                ListRow(
+                                    stringResource(R.string.qa_action),
+                                    end = { RowValue(stringResource(entry.action.label)) },
+                                    endWide = true,
+                                    held = popup == EntryPopup.Action,
+                                ) { popup = EntryPopup.Action }
+                                if (entry.action.changesLayout) {
+                                    RowNote { Reason(stringResource(R.string.size_action_detail)) }
+                                }
+                            }
                         }
                     }
                 }

@@ -349,6 +349,24 @@ fun Reason(
     }
 }
 
+/**
+ * Words that belong to the list row above them, when its detail line has no room: they wrap, and
+ * start where the row's name does. [content] is one [Reason] or more.
+ */
+@Composable
+fun RowNote(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, bottom = T.spaceMd),
+        verticalArrangement = Arrangement.spacedBy(T.spaceXs),
+        content = content,
+    )
+}
+
 /** The height of one line of UI text at [size]. */
 @Composable
 internal fun lineHeight(size: TextUnit) = with(LocalDensity.current) { (size * T.lineHeightUi.value).toDp() }

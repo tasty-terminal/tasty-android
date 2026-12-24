@@ -5,10 +5,9 @@ import org.json.JSONObject
 
 /**
  * A settings file: the settings of the Settings pages, so another device, or this one later, can
- * take them all at once. What is kept for a screen size ([ScreenSizes]) belongs to one device's
- * screen and is not in it. It holds the [language] (its stored value; null follows the
- * device), the [keys], [easy] Easy controls, the floating keys ([pad]; null in a file from before
- * there were any) and the SVGs the buttons and the keys use, by file ([svgs]).
+ * take them all at once. The layouts ([Layouts]) are not in it. It holds the [language] (its stored
+ * value; null follows the device), the [keys], [easy] Easy controls, the floating keys ([pad]; null
+ * in a file from before there were any) and the SVGs the buttons and the keys use, by file ([svgs]).
  *
  * As JSON it is an object with `format` `tasty-settings`, `version`, `language`, `keybindings`,
  * `easyControls`, `floatingKeys` ([SettingsJson]) and `svgs`, the text of each SVG by its file.

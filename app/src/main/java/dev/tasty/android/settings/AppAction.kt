@@ -54,8 +54,8 @@ enum class AppAction(
     CloseMenu("close_menu", ActionGroup.Menu, R.string.qa_action_close_menu, bindable = false),
     ;
 
-    /** Whether it changes what shows at the screen size in use only. */
-    val forSizeInUse: Boolean get() = edge != null || this == ToggleFloatingKeys
+    /** Whether it changes the layout on screen, and so every screen size with that layout. */
+    val changesLayout: Boolean get() = this == ToggleFloatingKeys
 
     companion object {
         /** The actions that take keys, in the order the pages list them. */

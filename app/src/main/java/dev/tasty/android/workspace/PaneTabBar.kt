@@ -226,7 +226,7 @@ internal fun PaneBarButtons(
  */
 @Composable
 private fun OpenBayButton(context: WorkspaceContext) {
-    val away = context.setup.collapsed
+    val away = context.shown.collapsed
     val names = away.map { stringResource(it.label) }
     val many = stringResource(R.string.bay_open_many)
     val one = away.singleOrNull()
