@@ -6,11 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -46,7 +42,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -55,17 +51,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import dev.tasty.android.ui.parts.Reason
-import dev.tasty.android.ui.parts.ReasonTone
+import androidx.compose.ui.unit.Constraints
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
  * The Android input popup, for a short text entry such as a new tab name. It shares the list
  * popup's frame. The field takes focus with [initial] fully selected, so typing replaces it.
  * Rename, Enter or the keyboard's action key confirm; Cancel, Esc, back or the scrim cancel.
- * A blank entry leaves Rename disabled. The confirmed text is trimmed unless [trim] is false, for
+ * While Rename is disabled these keys change nothing and leave the keyboard open. A blank entry
+ * leaves it disabled. The confirmed text is trimmed unless [trim] is false, for
  * an entry whose spaces at either end count, such as a command.
  *
  * [refusal] gives why an entry is not taken, shown under the field while Rename stays disabled;
@@ -98,46 +93,56 @@ fun InputPopup(
             onConfirm(if (trim) value.text.trim() else value.text)
         }
     }
+    val takes = !blank && reason == null
+    val run = remember { FieldRun() }
+    val done = { if (takes) confirm() else run.ask() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    PopupFrame(title, onDismiss, modifier) {
+    FieldPopup(
+        title,
+        listOf(
+            PopupAction(cancelLabel, primary = false, onClick = onDismiss),
+            PopupAction(confirmLabel, primary = true, enabled = takes, onClick = confirm),
+        ),
+        onDismiss,
+        modifier,
+        run,
+        reason,
+        gap = T.spaceXs,
+    ) {
         Box(
-            Modifier
-                .padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, top = T.androidPopupPaddingX)
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.Enter, Key.NumPadEnter -> {
-                            confirm()
-                            true
-                        }
-
-                        Key.Escape -> {
-                            onDismiss()
-                            true
-                        }
-
-                        else -> {
-                            false
-                        }
+            run.field(0).onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.Enter, Key.NumPadEnter -> {
+                        done()
+                        true
                     }
-                },
+
+                    Key.Escape -> {
+                        onDismiss()
+                        true
+                    }
+
+                    else -> {
+                        false
+                    }
+                }
+            },
         ) {
-            PopupField(value, placeholder, focus, onChange = { value = it }, onDone = confirm, literal = literal)
-        }
-        if (reason != null) {
-            Reason(
-                reason,
-                Modifier.padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, top = T.spaceXs),
-                ReasonTone.Error,
+            PopupField(
+                value,
+                placeholder,
+                focus,
+                onChange = {
+                    if (it.text != value.text) run.typed()
+                    value = it
+                },
+                onDone = done,
+                literal = literal,
             )
         }
-        PopupButtons(
-            listOf(
-                PopupAction(cancelLabel, primary = false, onClick = onDismiss),
-                PopupAction(confirmLabel, primary = true, enabled = !blank && reason == null, onClick = confirm),
-            ),
-        )
+        if (reason != null) run.ReasonUnder(reason)
     }
 }
 
@@ -215,33 +220,47 @@ internal class PopupAction(
     val onClick: () -> Unit,
 )
 
+/** The buttons of a popup, as [ButtonRun] has them, with the room around them. */
+@Composable
+internal fun PopupButtons(
+    actions: List<PopupAction>,
+    part: (String) -> Modifier = { Modifier },
+) = ButtonRun(actions, Modifier.fillMaxWidth().padding(T.androidPopupPaddingX), part)
+
 /**
  * The buttons of a popup, the confirming one last: in a row at the right while every label fits on one line. Otherwise
  * all of them are stacked over the whole width in the reverse order, so the confirming one is on top, and the focus goes
  * down them as they show. [part] gives each button, by its label, what a run that scrolls needs on it.
  */
 @Composable
-internal fun PopupButtons(
+internal fun ButtonRun(
     actions: List<PopupAction>,
+    modifier: Modifier = Modifier,
     part: (String) -> Modifier = { Modifier },
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(T.androidPopupPaddingX)) {
-        val measurer = rememberTextMeasurer()
-        val style = LocalTextStyle.current.merge(buttonStyle)
-        val fits =
-            with(LocalDensity.current) {
-                val gaps = T.spaceSm.roundToPx() * (actions.size - 1)
-                val padding = T.androidPopupPaddingX.roundToPx() * 2
-                val labels = actions.sumOf { measurer.measure(it.label, style, maxLines = 1).size.width + padding }
-                labels + gaps <= constraints.maxWidth
+) = Layout(
+    content = { actions.forEach { PopupButton(it, part(it.label)) } },
+    modifier = modifier,
+) { buttons, constraints ->
+    val gap = T.spaceSm.roundToPx()
+    val gaps = gap * (buttons.size - 1)
+    val width = constraints.maxWidth
+    if (buttons.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gaps <= width) {
+        val row = buttons.map { it.measure(Constraints(maxWidth = width)) }
+        layout(width, row.maxOfOrNull { it.height } ?: 0) {
+            var x = width - row.sumOf { it.width } - gaps
+            for (button in row) {
+                button.placeRelative(x, 0)
+                x += button.width + gap
             }
-        if (fits) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(T.spaceSm, Alignment.End)) {
-                actions.forEach { PopupButton(it, part(it.label)) }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(T.spaceSm)) {
-                actions.asReversed().forEach { PopupButton(it, part(it.label).fillMaxWidth()) }
+        }
+    } else {
+        // The focus goes by the order in which they are placed.
+        val stack = buttons.map { it.measure(Constraints.fixedWidth(width)) }.asReversed()
+        layout(width, stack.sumOf { it.height } + gaps) {
+            var y = 0
+            for (button in stack) {
+                button.placeRelative(0, y)
+                y += button.height + gap
             }
         }
     }

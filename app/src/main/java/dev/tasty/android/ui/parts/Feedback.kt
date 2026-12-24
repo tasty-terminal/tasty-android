@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import dev.tasty.android.ui.TastyIcons
@@ -333,6 +334,7 @@ fun Reason(
     text: String,
     modifier: Modifier = Modifier,
     tone: ReasonTone = ReasonTone.Muted,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(T.spaceXs)) {
         if (tone.glyph != null) {
@@ -345,7 +347,7 @@ fun Reason(
                 )
             }
         }
-        Text(text = text, style = lineStyle(T.fontSizeCaption, tone.ink))
+        Text(text = text, style = lineStyle(T.fontSizeCaption, tone.ink), onTextLayout = onTextLayout)
     }
 }
 

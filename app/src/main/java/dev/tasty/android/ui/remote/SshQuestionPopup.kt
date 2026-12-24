@@ -1,6 +1,7 @@
 package dev.tasty.android.ui.remote
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import dev.tasty.android.net.SshQuestion
 import dev.tasty.android.net.SshQuestionHandle
 import dev.tasty.android.net.SshQuestionScreen
+import dev.tasty.android.ui.FieldPopup
+import dev.tasty.android.ui.FieldRun
 import dev.tasty.android.ui.PopupAction
 import dev.tasty.android.ui.PopupButtons
 import dev.tasty.android.ui.PopupField
@@ -100,7 +103,7 @@ private fun QuestionPopup(handle: SshQuestionHandle) {
         }
 
         is SshQuestion.KeyboardInteractive -> {
-            RoundPopup(question, handle)
+            RoundPopup(question, handle::answer, handle::dismiss)
         }
 
         is SshQuestion.HostKey -> {
@@ -129,30 +132,32 @@ internal fun SecretPopup(
         values[0] = TextFieldValue("")
         onAnswer(typed)
     }
-    PopupFrame(title, onDismiss) {
-        PopupBody {
-            for (line in lines) BodyText(line)
+    val run = remember { FieldRun() }
+    FieldPopup(title, twoActions(onDismiss, confirmLabel, confirm), onDismiss, run = run) {
+        lines.forEachIndexed { index, line -> run.Words(line, index) }
+        Box(run.field(0)) {
             PopupField(
                 values[0],
                 "",
                 focus,
-                onChange = { values[0] = it },
+                onChange = {
+                    if (it.text != values[0].text) run.typed()
+                    values[0] = it
+                },
                 onDone = confirm,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardType = KeyboardType.Password,
             )
         }
-        PopupActions(
-            stringResource(R.string.cancel) to onDismiss,
-            confirmLabel to confirm,
-        )
     }
 }
 
+/** The prompts of a sign-in round, each over a field. [onAnswer] gets what was typed, as in [SecretPopup]. */
 @Composable
-private fun RoundPopup(
+internal fun RoundPopup(
     round: SshQuestion.KeyboardInteractive,
-    handle: SshQuestionHandle,
+    onAnswer: (List<CharArray>) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val values = remember { mutableStateListOf(*Array(round.prompts.size) { TextFieldValue("") }) }
     val focus = remember { List(round.prompts.size) { FocusRequester() } }
@@ -160,24 +165,33 @@ private fun RoundPopup(
     val confirm = {
         val typed = values.map { it.text.toCharArray() }
         for (i in values.indices) values[i] = TextFieldValue("")
-        handle.answer(typed)
+        onAnswer(typed)
     }
-    PopupFrame(stringResource(R.string.ssh_round_title), handle::dismiss) {
-        PopupBody {
-            if (round.name.isNotBlank() || round.instructions.isNotBlank()) {
-                CaptionText(stringResource(R.string.ssh_server_says))
-                if (round.name.isNotBlank()) BodyText(round.name)
-                if (round.instructions.isNotBlank()) BodyText(round.instructions)
-            }
-            round.prompts.forEachIndexed { index, prompt ->
-                CaptionText(stringResource(R.string.ssh_server_asks))
-                BodyText(prompt.text)
-                val last = index == round.prompts.lastIndex
+    val run = remember { FieldRun() }
+    FieldPopup(
+        stringResource(R.string.ssh_round_title),
+        twoActions(onDismiss, stringResource(R.string.ssh_send), confirm),
+        onDismiss,
+        run = run,
+    ) {
+        if (round.name.isNotBlank() || round.instructions.isNotBlank()) {
+            run.Caption(stringResource(R.string.ssh_server_says), SAYS)
+            if (round.name.isNotBlank()) run.Words(round.name, NAME)
+            if (round.instructions.isNotBlank()) run.Words(round.instructions, INSTRUCTIONS)
+        }
+        round.prompts.forEachIndexed { index, prompt ->
+            run.Caption(stringResource(R.string.ssh_server_asks), PROMPTS + index * 2)
+            run.Words(prompt.text, PROMPTS + index * 2 + 1)
+            val last = index == round.prompts.lastIndex
+            Box(run.field(index)) {
                 PopupField(
                     values[index],
                     "",
                     focus[index],
-                    onChange = { values[index] = it },
+                    onChange = {
+                        if (it.text != values[index].text) run.typed()
+                        values[index] = it
+                    },
                     onDone = confirm,
                     visualTransformation =
                         if (prompt.echo) VisualTransformation.None else PasswordVisualTransformation(),
@@ -186,12 +200,30 @@ private fun RoundPopup(
                 )
             }
         }
-        PopupActions(
-            stringResource(R.string.cancel) to handle::dismiss,
-            stringResource(R.string.ssh_send) to confirm,
-        )
     }
 }
+
+/** Where the texts of a round stand in its popup; two for each prompt come after [PROMPTS]. */
+private const val SAYS = 0
+private const val NAME = 1
+private const val INSTRUCTIONS = 2
+private const val PROMPTS = 3
+
+@Composable
+private fun FieldRun.Caption(
+    text: String,
+    index: Int,
+) = Words(text, index, T.textMuted, T.fontSizeCaption)
+
+@Composable
+private fun twoActions(
+    onCancel: () -> Unit,
+    label: String,
+    onConfirm: () -> Unit,
+) = listOf(
+    PopupAction(stringResource(R.string.cancel), primary = false, onClick = onCancel),
+    PopupAction(label, primary = true, onClick = onConfirm),
+)
 
 @Composable
 private fun HostKeyPopup(

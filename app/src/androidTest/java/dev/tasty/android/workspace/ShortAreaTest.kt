@@ -357,14 +357,27 @@ class ShortAreaTest : OnDevice("short-late") {
     @Test
     fun theNamePopupOnItsSide() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val name = scenario.askTurned(2).first()
-            press(name)
+            press(scenario.askTurned(2).first())
             waitUntil("the question closes") { bounds(text(R.string.size_new_title)) == null }
             scenario.openRename("Extra 1")
             shot("name-across")
+            val bottom = checkNotNull(scenario.keyboardTop())
+            val least = (ROW * density).roundToInt() - 1
+
+            fun isWhole(at: Rect?) = at != null && at.height() >= least && at.bottom <= bottom
+
+            fun field() = onScreen().firstOrNull { it.isEditable }?.let { Rect().also(it::getBoundsInScreen) }
+            assertTrue("the field", isWhole(field()))
+            for (name in listOf(R.string.btn_save, R.string.btn_cancel)) {
+                assertTrue("the button ${text(name)}", wholeRow(text(name), bottom) != null)
+            }
             fill("a".repeat(Layouts.MAX_NAME + 1))
             SystemClock.sleep(REST_MS)
             shot("name-across-long")
+            assertTrue("the field over its reason", isWhole(field()))
+            val most = Layouts.MAX_NAME
+            val tooLong = context.resources.getQuantityString(R.plurals.name_too_long, most, most)
+            assertTrue("the reason", checkNotNull(bounds(tooLong)).bottom <= bottom)
         }
     }
 

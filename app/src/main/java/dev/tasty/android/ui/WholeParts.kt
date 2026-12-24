@@ -1,5 +1,7 @@
 package dev.tasty.android.ui
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,12 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -106,6 +110,36 @@ internal class WholeParts {
         if (spans[key] != parts) spans[key] = parts
     }
 
+    /** The parts kept as [key]: the lines of a text, or one for anything else. */
+    operator fun get(key: Any): List<Part> = spans[key].orEmpty()
+
+    /** Keeps the lines of the text it is given to as parts, for as long as the text is there. */
+    inner class Lines(
+        private val key: Any,
+    ) {
+        private var layout: TextLayoutResult? = null
+
+        val modifier: Modifier =
+            Modifier.onGloballyPositioned { at ->
+                layout?.let { l -> keep(key, at, List(l.lineCount) { l.getLineTop(it) to l.getLineBottom(it) }) }
+            }
+
+        fun laid(result: TextLayoutResult) {
+            layout = result
+        }
+
+        fun drop() {
+            spans.remove(key)
+        }
+    }
+
+    @Composable
+    fun lines(key: Any): Lines {
+        val lines = remember(key) { Lines(key) }
+        DisposableEffect(lines) { onDispose(lines::drop) }
+        return lines
+    }
+
     /** A text each line of which is a part. [key] tells it from others with the same [text]. */
     @Composable
     fun Words(
@@ -115,17 +149,14 @@ internal class WholeParts {
         lineHeight: TextUnit = TextUnit.Unspecified,
         key: Any = text,
     ) {
-        val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
+        val lines = lines(key)
         Text(
             text,
             color = color,
             fontSize = fontSize,
             lineHeight = lineHeight,
-            onTextLayout = { laid[0] = it },
-            modifier =
-                Modifier.onGloballyPositioned { at ->
-                    laid[0]?.let { l -> keep(key, at, List(l.lineCount) { l.getLineTop(it) to l.getLineBottom(it) }) }
-                },
+            onTextLayout = lines::laid,
+            modifier = lines.modifier,
         )
     }
 }
@@ -136,6 +167,26 @@ internal fun Modifier.part(
     key: Any,
 ): Modifier = onGloballyPositioned { parts.keep(key, it, listOf(0f to it.size.height.toFloat())) }
 
+/** Has a scroll of [state] come to rest at one of [rests], or anywhere when there are none. */
+@Composable
+internal fun rememberRestingFling(
+    state: ScrollState,
+    rests: () -> List<Int>?,
+): FlingBehavior {
+    val stops by rememberUpdatedState(rests)
+    val snap =
+        remember(state) {
+            object : SnapLayoutInfoProvider {
+                override fun calculateSnapOffset(velocity: Float): Float {
+                    val ahead =
+                        stops().orEmpty().map { it - state.value }.filter { velocity == 0f || it * velocity >= 0f }
+                    return (ahead.minByOrNull(::abs) ?: 0).toFloat()
+                }
+            }
+        }
+    return rememberSnapFlingBehavior(snap)
+}
+
 /**
  * [content] in what is left of a popup's height. When it is taller it scrolls as one, beside a
  * scroll lane, and where it rests no line of text and no button is cut.
@@ -145,16 +196,9 @@ internal fun ColumnScope.ScrollingWhole(content: @Composable (WholeParts) -> Uni
     val parts = remember { WholeParts() }
     val state = rememberScrollState()
     val at by remember { derivedStateOf { state.value.toFloat() / maxOf(1, state.maxValue) } }
-    val rests =
-        remember {
-            object : SnapLayoutInfoProvider {
-                override fun calculateSnapOffset(velocity: Float): Float {
-                    val cut = Cut.of(parts.all, parts.length, parts.room) ?: return 0f
-                    val stops = cut.rests(parts.all, parts.length)
-                    val ahead = stops.map { it - state.value }.filter { velocity == 0f || it * velocity >= 0f }
-                    return (ahead.minByOrNull(::abs) ?: 0).toFloat()
-                }
-            }
+    val fling =
+        rememberRestingFling(state) {
+            Cut.of(parts.all, parts.length, parts.room)?.rests(parts.all, parts.length)
         }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
         val room = constraints.maxHeight
@@ -165,7 +209,7 @@ internal fun ColumnScope.ScrollingWhole(content: @Composable (WholeParts) -> Uni
             Column(
                 Modifier
                     .weight(1f)
-                    .verticalScroll(state, flingBehavior = rememberSnapFlingBehavior(rests))
+                    .verticalScroll(state, flingBehavior = fling)
                     .padding(bottom = with(density) { (cut?.tail ?: 0).toDp() })
                     .onPlaced(parts::placed),
             ) { content(parts) }

@@ -325,7 +325,7 @@ internal fun PopupFrame(
  * height, that width and the fit. A popup with [drop] keeps the margin under it.
  */
 @Composable
-private fun PopupShell(
+internal fun PopupShell(
     onDismiss: () -> Unit,
     modifier: Modifier,
     onBack: () -> Unit,
@@ -375,7 +375,7 @@ private fun PopupShell(
 }
 
 @Composable
-private fun PopupTitle(
+internal fun PopupTitle(
     title: String,
     sub: String?,
 ) {
