@@ -3,24 +3,16 @@ package dev.tasty.android.workspace
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Rect
-import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.seeWindows
-import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.Edge
@@ -30,6 +22,7 @@ import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.settings.SizeChoice
+import dev.tasty.android.ui.KeyboardSetting
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
 import org.junit.After
@@ -45,118 +38,24 @@ import org.junit.runner.RunWith
  * as a finger makes them, and with the screen turned.
  */
 @RunWith(AndroidJUnit4::class)
-class BaysTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context = instrumentation.targetContext
-    private val settings = AppSettings.of(context)
-
-    /** What [KEYBOARD] was before the test, "null" when it was not set. */
-    private var keyboardBefore = "null"
+class BaysTest : OnDevice("bays-late") {
+    private val keyboard = KeyboardSetting()
 
     @Before
     fun firstSetup() {
         settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
         settings.updateLayouts { Layouts() }
-        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
         instrumentation.uiAutomation.seeWindows()
+        standUpright()
         // An on-screen keyboard an earlier test asked for would leave a turned window no room for a list.
-        keyboardBefore = shell("settings get secure $KEYBOARD").trim()
-        shell("settings put secure $KEYBOARD 0")
+        keyboard.hide()
     }
 
     @After
     fun putBack() {
-        val unset = keyboardBefore == "null"
-        shell(if (unset) "settings delete secure $KEYBOARD" else "settings put secure $KEYBOARD $keyboardBefore")
+        keyboard.putBack()
         settings.updateLayouts { Layouts() }
-        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
-        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
-    }
-
-    private fun text(id: Int) = context.getString(id)
-
-    private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
-        sequence {
-            yield(root)
-            for (i in 0 until root.childCount) root.getChild(i)?.let { yieldAll(nodes(it)) }
-        }
-
-    private fun clickLabel(node: AccessibilityNodeInfo): String? =
-        node.actionList
-            .firstOrNull { it.id == AccessibilityNodeInfo.ACTION_CLICK }
-            ?.label
-            ?.toString()
-
-    /**
-     * Everything in the app's window: the active one, or beside another app one of those on screen.
-     * It is read anew, as a node kept from before a popup opened does not hold the popup.
-     */
-    private fun onScreen(): Sequence<AccessibilityNodeInfo> {
-        instrumentation.waitForIdleSync()
-        val device = instrumentation.uiAutomation
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) device.clearCache()
-        val own = { root: AccessibilityNodeInfo? -> root?.packageName == context.packageName }
-        val root = device.rootInActiveWindow?.takeIf(own) ?: device.windows.map { it.root }.firstOrNull(own)
-        return root?.let { nodes(it) }.orEmpty()
-    }
-
-    /** Where what is called [name] is: by its text, its description or the label of its click. */
-    private fun bounds(name: String): Rect? {
-        val node =
-            onScreen().firstOrNull {
-                it.text?.toString() == name || it.contentDescription?.toString() == name || clickLabel(it) == name
-            }
-        return node?.takeIf { it.refresh() }?.let { Rect().also(it::getBoundsInScreen) }
-    }
-
-    private fun waitUntil(
-        what: String,
-        holds: () -> Boolean,
-    ) {
-        val end = SystemClock.uptimeMillis() + WAIT_MS
-        while (!holds()) {
-            if (SystemClock.uptimeMillis() >= end) {
-                shot("bays-late")
-                error("not so in time: $what")
-            }
-            SystemClock.sleep(STEP_MS)
-        }
-    }
-
-    private fun press(
-        name: String,
-        millis: Long = 0,
-    ) {
-        // A popup moves while the keyboard comes in: it is pressed where it rests.
-        var at: Rect? = null
-        waitUntil("$name is there and rests") {
-            val before = at
-            at = bounds(name)
-            at != null && at == before
-        }
-        tap(checkNotNull(at), millis)
-    }
-
-    private fun tap(
-        at: Rect,
-        millis: Long = 0,
-    ) {
-        val down = SystemClock.uptimeMillis()
-        for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event =
-                MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.exactCenterX(), at.exactCenterY(), 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
-            event.recycle()
-            if (action == MotionEvent.ACTION_DOWN && millis > 0) SystemClock.sleep(millis)
-        }
-        instrumentation.waitForIdleSync()
-    }
-
-    private fun <T> ActivityScenario<MainActivity>.onModel(read: (WorkspaceViewModel) -> T): T {
-        var value: T? = null
-        onActivity { value = read(ViewModelProvider(it)[WorkspaceViewModel::class.java]) }
-        return checkNotNull(value)
+        letTurn()
     }
 
     private fun ActivityScenario<MainActivity>.names(): List<String> =
@@ -174,10 +73,6 @@ class BaysTest {
         val active = settings.layouts.value.active
         return active.single()
     }
-
-    private fun turn(rotation: Int) = assertTrue(instrumentation.uiAutomation.setRotation(rotation))
-
-    private fun waitForFirstSize() = waitUntil("the first size is kept") { settings.layouts.value.sizes.size == 1 }
 
     /** Waits for the layout of the first size and has it hold [setup]. */
     private fun setUpFirst(setup: LayoutSetup) {
@@ -214,7 +109,7 @@ class BaysTest {
             assertTrue(scenario.onModel { m -> m.snapshot.value.let { it.activeWorkspace == it.workspaces[0].id } })
             press(text(R.string.bay_rename_workspace))
             waitUntil("the field has the keys") { onScreen().any { it.isEditable && it.isFocused } }
-            instrumentation.sendStringSync("build")
+            fill("build")
             waitUntil("the name is typed") { onScreen().any { it.isEditable && it.text?.toString() == "build" } }
             shot("bay-rename")
             press(text(R.string.btn_save))
@@ -427,7 +322,7 @@ class BaysTest {
 
     @Test
     fun theKeyboardIsNoNewSize() {
-        shell("settings put secure $KEYBOARD 1")
+        keyboard.show()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             setUpFirst(
                 LayoutSetup
@@ -499,20 +394,9 @@ class BaysTest {
         }
     }
 
-    private fun shell(command: String): String {
-        val out = instrumentation.uiAutomation.executeShellCommand(command)
-        return ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes().decodeToString() }
-    }
-
     private companion object {
-        /** Whether the on-screen keyboard shows beside the emulator's hardware one. */
-        const val KEYBOARD = "show_ime_with_hard_keyboard"
-
         /** A window narrower than this has one slot for the buttons in a quarter of its width, in dp. */
         const val NARROW_WINDOW = 500
-
-        const val WAIT_MS = 15_000L
-        const val STEP_MS = 100L
 
         /** Longer than the app waits for a window to rest. */
         const val REST_MS = 2_000L

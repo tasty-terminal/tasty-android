@@ -1,6 +1,5 @@
 package dev.tasty.android.workspace
 
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -14,8 +13,10 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.Layouts
+import dev.tasty.android.ui.KeyboardSetting
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RenameFieldTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val keyboard = KeyboardSetting()
+
+    @After
+    fun putBack() = keyboard.putBack()
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
@@ -81,8 +86,7 @@ class RenameFieldTest {
     @Test
     fun theNameIsTypedWhileTheKeyboardComesIn() {
         instrumentation.uiAutomation.seeWindows()
-        val shell = instrumentation.uiAutomation.executeShellCommand(SHOW_KEYBOARD)
-        ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
+        keyboard.show()
         // A size kept from another test would have the app ask about this one.
         AppSettings.of(instrumentation.targetContext).updateLayouts { Layouts() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -100,7 +104,6 @@ class RenameFieldTest {
     }
 
     private companion object {
-        const val SHOW_KEYBOARD = "settings put secure show_ime_with_hard_keyboard 1"
         const val WAIT_MS = 10_000L
         const val STEP_MS = 100L
 

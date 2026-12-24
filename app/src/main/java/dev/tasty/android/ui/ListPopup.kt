@@ -1,6 +1,7 @@
 package dev.tasty.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,11 +15,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,35 +33,46 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.tasty.android.ui.parts.LineText
 import io.github.tasty_terminal.tasty.R
+import kotlinx.coroutines.flow.first
 import dev.tasty.android.ui.TastyTokens as T
 
 /** One item of a [ListPopup]. Every item is one row unit tall. */
@@ -132,8 +148,11 @@ class PopupBack(
  * Both stay in view while the rows scroll, as a title does.
  *
  * [foot] is one row under the list that stays in view too. The list opens with the row [shown] in
- * view. With [drop] it hangs from a button instead of standing in the middle; [label] names a list
- * without a title to accessibility.
+ * view, or without it with the first row that can be picked. With [drop] it hangs from a button
+ * instead of standing in the middle; [label] names a list without a title to accessibility.
+ *
+ * In a short area the description, the margin and the title give way so that one row fits
+ * ([fitRows]). Where not even the border, one row and [foot] fit, the on-screen keyboard closes.
  */
 @Composable
 fun ListPopup(
@@ -146,28 +165,74 @@ fun ListPopup(
     back: PopupBack? = null,
     note: String? = null,
     foot: PopupItem.Action? = null,
-    shown: Int = 0,
+    shown: Int? = null,
     drop: PopupDrop? = null,
     label: String? = null,
 ) {
-    PopupFrame(title, onDismiss, modifier, onBack, sub, drop = drop, label = label) { room ->
-        val density = LocalDensity.current
-        var noteHeight by remember { mutableStateOf(0.dp) }
-        if (back != null) PopupBackRow(back)
-        if (note != null) {
-            MenuNote(note, Modifier.onSizeChanged { noteHeight = with(density) { it.height.toDp() } })
+    val noteStyle = LocalTextStyle.current.merge(menuNoteStyle)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val lengths = { width: Int ->
+        with(density) {
+            val inner = width - (T.borderWidth.roundToPx() + T.androidPopupPaddingX.roundToPx()) * 2
+            PopupLengths(
+                row = T.androidPopupRowHeight.roundToPx(),
+                border = T.borderWidth.roundToPx(),
+                margin = T.androidPopupMargin.roundToPx(),
+                title = if (title != null || back != null) T.androidPopupTitleHeight.roundToPx() else 0,
+                note = if (note != null) measurer.noteHeight(note, noteStyle, inner) + T.spaceMd.roundToPx() * 2 else 0,
+                foot = if (foot != null) T.androidPopupRowHeight.roundToPx() else 0,
+            )
         }
-        val head =
-            (if (title != null) T.androidPopupTitleHeight else 0.dp) +
-                (if (back != null) T.androidPopupTitleHeight else 0.dp) +
-                (if (note != null) noteHeight else 0.dp) +
-                (if (foot != null) T.androidPopupRowHeight else 0.dp)
-        val listRoom = room - head - T.borderWidth * 2
-        val fitting = (listRoom / T.androidPopupRowHeight).toInt()
-        val rows = fitting.coerceIn(1, items.size.coerceAtLeast(1))
+    }
+    PopupShell(
+        onDismiss,
+        modifier,
+        onBack,
+        drop = drop,
+        label = label,
+        fit = { width, free -> fitRows(free, items.size, lengths(width)) },
+    ) { free, width, fit ->
+        if (drop == null) KeyboardGivesWay(free < lengths(width).least)
+        if (title != null && fit.title) PopupTitle(title, sub)
+        if (back != null && fit.title) PopupBackRow(back)
+        if (note != null && fit.note) MenuNote(note, noteStyle)
         // A list that changes in place, as a menu opened from a row does, starts again at its top.
-        key(items.size, back?.label) { PopupList(items, rows, shown, onDismiss) }
+        key(items.size, back?.label) { PopupList(items, fit.rows, free, shown ?: firstPick(items), onDismiss) }
         if (foot != null) PopupRow(foot, onDismiss)
+    }
+}
+
+/** The height of the words of a description in [width] pixels. */
+private fun TextMeasurer.noteHeight(
+    note: String,
+    style: TextStyle,
+    width: Int,
+): Int =
+    measure(
+        note,
+        style,
+        TextOverflow.Ellipsis,
+        maxLines = NOTE_LINES,
+        constraints = Constraints(maxWidth = maxOf(0, width)),
+    ).size.height
+
+/**
+ * Closes the on-screen keyboard while the popup over it is [tight], too short for one row. It is
+ * asked once the keyboard has come to rest, as the area changes while it moves. It is not opened again.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeyboardGivesWay(tight: Boolean) {
+    val density = LocalDensity.current
+    val height = WindowInsets.ime.getBottom(density)
+    val rests = height > 0 && height == WindowInsets.imeAnimationTarget.getBottom(density)
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    LaunchedEffect(tight && rests) {
+        if (tight && rests && window != null) {
+            WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
+        }
     }
 }
 
@@ -203,24 +268,19 @@ private fun PopupBackRow(back: PopupBack) {
 @Composable
 private fun MenuNote(
     text: String,
-    modifier: Modifier = Modifier,
+    style: TextStyle,
 ) {
     Box(
-        modifier
+        Modifier
             .fillMaxWidth()
             .bottomRule(T.menuSeparator)
             .padding(horizontal = T.androidPopupPaddingX, vertical = T.spaceMd),
     ) {
-        Text(
-            text = text,
-            color = T.textPrimary,
-            fontSize = T.fontSizeBody,
-            lineHeight = T.lineHeightUi,
-            maxLines = NOTE_LINES,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(text, style = style, maxLines = NOTE_LINES, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private val menuNoteStyle = TextStyle(T.textPrimary, T.fontSizeBody, lineHeight = T.lineHeightUi)
 
 /** The most lines a menu's description shows in the popup. */
 private const val NOTE_LINES = 3
@@ -243,6 +303,38 @@ internal fun PopupFrame(
     label: String? = null,
     content: @Composable ColumnScope.(room: Dp) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val margin = with(density) { T.androidPopupMargin.roundToPx() }
+    PopupShell(
+        onDismiss,
+        modifier,
+        onBack,
+        width,
+        drop,
+        label,
+        fit = { _, _ -> PopupFit(margin, 1) },
+    ) { free, _, _ ->
+        if (title != null) PopupTitle(title, sub)
+        content(with(density) { (free - margin * 2).toDp() })
+    }
+}
+
+/**
+ * The scrim and the panel of [PopupFrame], without a title row. [fit] gives how the popup stands in
+ * its area from the width of the panel and the free height, in pixels, and [content] gets the free
+ * height, that width and the fit. A popup with [drop] keeps the margin under it.
+ */
+@Composable
+private fun PopupShell(
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    onBack: () -> Unit,
+    width: Dp = T.androidPopupMaxWidth,
+    drop: PopupDrop? = null,
+    label: String? = null,
+    fit: (width: Int, free: Int) -> PopupFit,
+    content: @Composable ColumnScope.(free: Int, width: Int, fit: PopupFit) -> Unit,
+) {
     BackHandler(onBack = onBack)
     BoxWithConstraints(
         modifier
@@ -251,16 +343,24 @@ internal fun PopupFrame(
             .clickable(interactionSource = null, indication = null, onClick = onDismiss)
             .padding(
                 start = T.androidPopupMargin,
-                top = drop?.top ?: T.androidPopupMargin,
+                top = drop?.top ?: 0.dp,
                 end = drop?.end ?: T.androidPopupMargin,
-                bottom = T.androidPopupMargin,
             ),
         contentAlignment = if (drop == null) Alignment.Center else Alignment.TopEnd,
     ) {
-        val room = maxHeight
+        val panel = min(maxWidth, width)
+        val margin = T.androidPopupMargin
+        // Under a button the place is given, and only the margin at the bottom is the popup's own.
+        val (inner, free) =
+            with(LocalDensity.current) {
+                panel.roundToPx() to constraints.maxHeight + if (drop == null) 0 else margin.roundToPx()
+            }
+        val stands = fit(inner, free)
+        val over = with(LocalDensity.current) { stands.margin.toDp() }
         Column(
             Modifier
-                .width(min(maxWidth, width))
+                .padding(top = if (drop == null) over else 0.dp, bottom = if (drop == null) over else margin)
+                .width(panel)
                 .then(if (label != null) Modifier.semantics { paneTitle = label } else Modifier)
                 .shadow(if (drop == null) 16.dp else 6.dp, RoundedCornerShape(T.radius))
                 .background(T.bgPanel, RoundedCornerShape(T.radius))
@@ -269,8 +369,7 @@ internal fun PopupFrame(
                 // Taps inside the popup must not reach the scrim.
                 .clickable(interactionSource = null, indication = null, onClick = {}),
         ) {
-            if (title != null) PopupTitle(title, sub)
-            content(room)
+            content(free, inner, stands)
         }
     }
 }
@@ -300,14 +399,26 @@ private fun PopupTitle(
     }
 }
 
+/** The rows of a popup, [rows] of them in view, in an area [free] pixels high. */
 @Composable
 private fun PopupList(
     items: List<PopupItem>,
     rows: Int,
+    free: Int,
     shown: Int,
     onDismiss: () -> Unit,
 ) {
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, shown - rows + 1))
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = openAt(shown, rows))
+    // Another height of the area leaves the list where it is, unless nothing that can be picked is in
+    // view then. The area counts, not the rows: as many can fit while the title gives way.
+    var fitted by rememberSaveable { mutableIntStateOf(free) }
+    LaunchedEffect(free, rows) {
+        if (free == fitted) return@LaunchedEffect
+        // A list under the finger comes to rest on a row first.
+        snapshotFlow { state.isScrollInProgress }.first { !it }
+        fitted = free
+        if (!picksInView(items, state.firstVisibleItemIndex, rows)) state.scrollToItem(openAt(shown, rows))
+    }
     val fling = rememberSnapFlingBehavior(state, SnapPosition.Start)
     val scrolls = items.size > rows
     Row(Modifier.fillMaxWidth().height(T.androidPopupRowHeight * rows)) {
