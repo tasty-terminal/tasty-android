@@ -120,7 +120,8 @@ internal fun ButtonsPages(
             ButtonIconPage(page, nav, easy, settings)
         }
 
-        SettingsPage.Root, SettingsPage.Layouts, is SettingsPage.Layout, is SettingsPage.LayoutBay,
+        SettingsPage.Root, SettingsPage.Layouts, SettingsPage.SpareLayouts,
+        is SettingsPage.Layout, is SettingsPage.LayoutBay,
         SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Transfer,
         SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,

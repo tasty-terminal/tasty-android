@@ -339,6 +339,8 @@ class LayoutsTest {
         val other = away.choose(landscape, "tall")
         assertEquals(ShownLayout(tall.setup), other.shown(near))
         assertEquals(two, other.choose(landscape, "wide"))
+        // The layout on screen is spare from here on, for a window of another size.
+        assertEquals(listOf("wide", "kept"), away.toSpare("wide", window = portrait).spare.map { it.id })
     }
 
     @Test
@@ -512,5 +514,87 @@ class LayoutsTest {
         val cut = two.copy(spare = listOf(kept.copy(name = faces))).freeName(faces, numbered)
         assertEquals("\uD83D\uDE00".repeat(Layouts.MAX_NAME - 2) + " 2", cut)
         assertEquals(Layouts.MAX_NAME, Layouts.lengthOf(cut))
+    }
+
+    /** Five active layouts: portrait shows "0" and was used last, landscape and half show "1", no size the others. */
+    private val five =
+        Layouts(
+            active = List(Layouts.MAX_ACTIVE) { Layout("$it", "Layout $it", wide.setup.with(list = it % 2 == 0)) },
+            spare = listOf(kept),
+            sizes =
+                listOf(
+                    SizeChoice(portrait, "0"),
+                    SizeChoice(landscape, "1", met = 1),
+                    SizeChoice(half, "1", met = 2),
+                ),
+        )
+
+    @Test
+    fun aLayoutMadeSpareGoesOnTopAndItsSizesAreNewAgain() {
+        val next = two.toSpare("wide", window = portrait)
+        assertEquals(listOf(tall), next.active)
+        assertEquals(listOf(wide, kept), next.spare)
+        assertNull(next.match(landscape))
+        assertEquals(portrait, next.sizes.single().size)
+    }
+
+    @Test
+    fun theLayoutOnScreenStaysActive() {
+        assertEquals(two, two.toSpare("tall", window = portrait))
+        // A new size shows the nearest one's layout, so that one is on screen too.
+        assertEquals(two, two.toSpare("wide", window = ScreenSize(700, 360)))
+        assertEquals(two, two.toSpare("kept", window = portrait))
+        val one = two.toSpare("wide", window = portrait)
+        assertEquals(one, one.toSpare("tall", window = landscape))
+    }
+
+    @Test
+    fun aSpareLayoutBecomesActiveWhileThereIsAPlace() {
+        val next = two.toActive("kept", window = portrait)
+        assertEquals(listOf(wide, tall, kept), next.active)
+        assertEquals(emptyList<Layout>(), next.spare)
+        assertEquals(two.sizes, next.sizes)
+        assertEquals(two, two.toActive("wide", window = portrait))
+    }
+
+    @Test
+    fun withFiveActiveASpareOneTakesThePlaceOfAnother() {
+        assertEquals(five, five.toActive("kept", window = portrait))
+        val next = five.toActive("kept", window = portrait, replacing = "1")
+        assertEquals(listOf("0", "kept", "2", "3", "4"), next.active.map { it.id })
+        assertEquals(listOf("1"), next.spare.map { it.id })
+        assertEquals(listOf(portrait), next.sizes.map { it.size })
+        assertEquals(five.sizes, five.toActive("kept", window = portrait, replacing = "3").sizes)
+        // The one on screen keeps its place.
+        assertEquals(five, five.toActive("kept", window = portrait, replacing = "0"))
+        assertEquals(five, five.toActive("kept", window = portrait, replacing = "nothing"))
+    }
+
+    @Test
+    fun aCopyIsSpareAlsoWithFiveActive() {
+        val next = five.duplicated("1", "Layout 1 2")
+        val copy = next.spare.first()
+        assertEquals("Layout 1 2", copy.name)
+        assertEquals(five.find("1")?.setup, copy.setup)
+        assertNotEquals("1", copy.id)
+        assertEquals(five, next.copy(spare = five.spare))
+        val again = five.duplicated("kept", "Kept 2").spare.first()
+        assertEquals(kept.setup, again.setup)
+        assertEquals(five, five.duplicated("nothing", "Copy"))
+    }
+
+    @Test
+    fun onlySpareLayoutsAreDeleted() {
+        val more = two.withSpares(listOf(kept.copy(id = "a"), kept.copy(id = "b")))
+        val next = more.deleted(setOf("a", "kept", "wide"))
+        assertEquals(listOf("b"), next.spare.map { it.id })
+        assertEquals(two.active, next.active)
+    }
+
+    @Test
+    fun aNameIsChangedInBothLists() {
+        assertEquals("Desk", two.renamed("tall", "Desk").layout(portrait)?.name)
+        val spare = two.renamed("kept", "Wide").spare.single()
+        assertEquals(kept.copy(name = "Wide"), spare)
     }
 }

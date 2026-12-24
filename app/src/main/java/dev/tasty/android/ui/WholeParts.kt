@@ -106,13 +106,14 @@ internal class WholeParts {
         if (spans[key] != parts) spans[key] = parts
     }
 
-    /** A text each line of which is a part. */
+    /** A text each line of which is a part. [key] tells it from others with the same [text]. */
     @Composable
     fun Words(
         text: String,
         color: Color,
         fontSize: TextUnit,
         lineHeight: TextUnit = TextUnit.Unspecified,
+        key: Any = text,
     ) {
         val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(
@@ -123,7 +124,7 @@ internal class WholeParts {
             onTextLayout = { laid[0] = it },
             modifier =
                 Modifier.onGloballyPositioned { at ->
-                    laid[0]?.let { l -> keep(text, at, List(l.lineCount) { l.getLineTop(it) to l.getLineBottom(it) }) }
+                    laid[0]?.let { l -> keep(key, at, List(l.lineCount) { l.getLineTop(it) to l.getLineBottom(it) }) }
                 },
         )
     }

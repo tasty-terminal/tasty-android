@@ -26,15 +26,56 @@
   <string name="size_defaults_portrait">竖屏默认设置</string>
   <string name="layout_active_heading">活动布局（%1$d/%2$d）</string>
   <string name="layout_sizes_heading">屏幕尺寸</string>
+  <string name="layout_spare">备用布局</string>
+  <plurals name="layout_count">
+    <item quantity="other">%1$d 个布局</item>
+  </plurals>
   <string name="layout_unused">未用于任何屏幕尺寸</string>
   <string name="layout_name_landscape">横屏布局</string>
   <string name="layout_name_portrait">竖屏布局</string>
   <string name="layout_name_number">%1$s %2$d</string>
+  <string name="layout_name">名称</string>
+  <string name="layout_rename">重命名布局</string>
+  <string name="layout_name_empty">输入名称。</string>
+  <plurals name="name_too_long">
+    <item quantity="other">最多 %1$d 个字符</item>
+  </plurals>
   <string name="layout_shown_for">按 %1$s 显示</string>
   <plurals name="layout_shared">
     <item quantity="other">有 %1$d 种屏幕尺寸使用此布局。更改将应用于这些尺寸。</item>
   </plurals>
   <string name="layout_is_active">活动布局</string>
+  <string name="layout_is_spare">备用布局</string>
+  <string name="layout_to_spare">设为备用</string>
+  <string name="layout_to_spare_now">当前屏幕正在使用</string>
+  <string name="layout_to_spare_title">要将“%1$s”设为备用布局吗？</string>
+  <string name="layout_to_spare_body">下次屏幕变为以下任一尺寸时，Tasty 会再次提示选择布局：</string>
+  <string name="layout_to_active">设为活动布局</string>
+  <string name="layout_swap_title">最多可有 %1$d 个活动布局</string>
+  <string name="layout_swap_sub">选择一个布局设为备用</string>
+  <plurals name="layout_uses">
+    <item quantity="other">%1$d 种尺寸</item>
+  </plurals>
+  <string name="layout_duplicate">复制</string>
+  <string name="layout_duplicate_detail">副本将添加到备用布局</string>
+  <string name="layout_duplicated">已将“%1$s”添加到备用布局</string>
+  <string name="layout_delete">删除</string>
+  <string name="layout_delete_active">先设为备用布局</string>
+  <plurals name="layout_delete_title">
+    <item quantity="other">要删除 %1$d 个布局吗？</item>
+  </plurals>
+  <string name="layout_delete_body">此操作无法撤销。</string>
+  <plurals name="layout_deleted">
+    <item quantity="other">已删除 %1$d 个布局</item>
+  </plurals>
+  <string name="layout_pick">选择布局</string>
+  <plurals name="layout_picked">
+    <item quantity="other">已选 %1$d 个</item>
+  </plurals>
+  <string name="layout_pick_all">全选</string>
+  <string name="layout_none_title">暂无备用布局</string>
+  <string name="layout_none_body">导入、复制或设为备用的布局保存在这里。</string>
+  <string name="layout_no_bars">无栏</string>
   <string name="layout_reset_sub">替换名称以外的所有设置</string>
   <string name="bay_width_drawn">空间不足时缩窄显示</string>
   <string name="bay_left">左侧边栏</string>

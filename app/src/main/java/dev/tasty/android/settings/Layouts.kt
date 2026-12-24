@@ -415,6 +415,61 @@ data class Layouts(
         return copy(sizes = sizes.map { if (it == choice) it.copy(collapsed = collapsed) else it })
     }
 
+    /** These layouts with the layout [layoutId] called [name]. */
+    fun renamed(
+        layoutId: String,
+        name: String,
+    ): Layouts = edited(layoutId) { it.copy(name = name) }
+
+    /**
+     * These layouts with the active layout [layoutId] on top of the spare ones, unless it is on
+     * screen in the [window]. The sizes that showed it are new again.
+     */
+    fun toSpare(
+        layoutId: String,
+        window: ScreenSize,
+    ): Layouts {
+        val layout = active.firstOrNull { it.id == layoutId } ?: return this
+        if (layout == layout(window)) return this
+        return copy(
+            active = active - layout,
+            spare = listOf(layout) + spare,
+            sizes = sizes.filter { it.layoutId != layoutId },
+            passing = null,
+        ).withPassing(passing)
+    }
+
+    /**
+     * These layouts with the spare layout [layoutId] active. While no more can be active it takes
+     * the place of the active one [replacing], which becomes spare as [toSpare] makes it; without
+     * one that can give up its place nothing changes.
+     */
+    fun toActive(
+        layoutId: String,
+        window: ScreenSize,
+        replacing: String? = null,
+    ): Layouts {
+        val layout = spare.firstOrNull { it.id == layoutId } ?: return this
+        if (active.size < MAX_ACTIVE) return copy(active = active + layout, spare = spare - layout)
+        val at = active.indexOfFirst { it.id == replacing }
+        if (at < 0) return this
+        val freed = toSpare(active[at].id, window)
+        if (freed == this) return this
+        return freed.copy(
+            active = freed.active.take(at) + layout + freed.active.drop(at),
+            spare = freed.spare - layout,
+        )
+    }
+
+    /** These layouts with a copy of the layout [layoutId], called [name], on top of the spare ones. */
+    fun duplicated(
+        layoutId: String,
+        name: String,
+    ): Layouts = find(layoutId)?.let { withSpares(listOf(Layout.new(name, it.setup))) } ?: this
+
+    /** These layouts without the spare ones of [ids]. An active one stays. */
+    fun deleted(ids: Set<String>): Layouts = copy(spare = spare.filter { it.id !in ids })
+
     /** These layouts with [layouts] on top of the spare ones. */
     fun withSpares(layouts: List<Layout>): Layouts = copy(spare = layouts + spare)
 

@@ -26,15 +26,56 @@
   <string name="size_defaults_portrait">縦向きの初期設定</string>
   <string name="layout_active_heading">有効なレイアウト（%1$d/%2$d）</string>
   <string name="layout_sizes_heading">画面サイズ</string>
+  <string name="layout_spare">予備のレイアウト</string>
+  <plurals name="layout_count">
+    <item quantity="other">レイアウト%1$d件</item>
+  </plurals>
   <string name="layout_unused">どの画面サイズでも未使用</string>
   <string name="layout_name_landscape">横向きレイアウト</string>
   <string name="layout_name_portrait">縦向きレイアウト</string>
   <string name="layout_name_number">%1$s %2$d</string>
+  <string name="layout_name">名前</string>
+  <string name="layout_rename">レイアウト名を変更</string>
+  <string name="layout_name_empty">名前を入力してください。</string>
+  <plurals name="name_too_long">
+    <item quantity="other">最大%1$d文字</item>
+  </plurals>
   <string name="layout_shown_for">%1$sでの表示</string>
   <plurals name="layout_shared">
     <item quantity="other">%1$d種類の画面サイズでこのレイアウトを使っています。変更はすべてに反映されます。</item>
   </plurals>
   <string name="layout_is_active">有効なレイアウト</string>
+  <string name="layout_is_spare">予備のレイアウト</string>
+  <string name="layout_to_spare">予備にする</string>
+  <string name="layout_to_spare_now">この画面で使用中</string>
+  <string name="layout_to_spare_title">「%1$s」を予備にしますか？</string>
+  <string name="layout_to_spare_body">次に画面が以下のいずれかのサイズになると、Tasty がレイアウトをもう一度尋ねます。</string>
+  <string name="layout_to_active">有効にする</string>
+  <string name="layout_swap_title">有効なレイアウトは最大%1$d件</string>
+  <string name="layout_swap_sub">予備にするレイアウトを1つ選択</string>
+  <plurals name="layout_uses">
+    <item quantity="other">%1$d種類</item>
+  </plurals>
+  <string name="layout_duplicate">複製</string>
+  <string name="layout_duplicate_detail">コピーは予備のレイアウトに追加されます</string>
+  <string name="layout_duplicated">「%1$s」を予備のレイアウトに追加しました</string>
+  <string name="layout_delete">削除</string>
+  <string name="layout_delete_active">先に予備にしてください</string>
+  <plurals name="layout_delete_title">
+    <item quantity="other">レイアウトを%1$d件削除しますか？</item>
+  </plurals>
+  <string name="layout_delete_body">この操作は取り消せません。</string>
+  <plurals name="layout_deleted">
+    <item quantity="other">レイアウトを%1$d件削除しました</item>
+  </plurals>
+  <string name="layout_pick">レイアウトを選択</string>
+  <plurals name="layout_picked">
+    <item quantity="other">%1$d件選択中</item>
+  </plurals>
+  <string name="layout_pick_all">すべて</string>
+  <string name="layout_none_title">予備のレイアウトなし</string>
+  <string name="layout_none_body">インポート、複製、または予備にしたレイアウトがここに保存されます。</string>
+  <string name="layout_no_bars">バーなし</string>
   <string name="layout_reset_sub">名前以外はすべて置き換え</string>
   <string name="bay_width_drawn">スペースが足りない場合は幅を縮めて表示</string>
   <string name="bay_left">左サイドバー</string>

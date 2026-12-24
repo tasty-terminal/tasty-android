@@ -26,15 +26,56 @@
   <string name="size_defaults_portrait">세로 기본값</string>
   <string name="layout_active_heading">활성 레이아웃 (%1$d/%2$d)</string>
   <string name="layout_sizes_heading">화면 크기</string>
+  <string name="layout_spare">예비 레이아웃</string>
+  <plurals name="layout_count">
+    <item quantity="other">%1$d개</item>
+  </plurals>
   <string name="layout_unused">어떤 화면 크기에서도 사용하지 않음</string>
   <string name="layout_name_landscape">가로 레이아웃</string>
   <string name="layout_name_portrait">세로 레이아웃</string>
   <string name="layout_name_number">%1$s %2$d</string>
+  <string name="layout_name">이름</string>
+  <string name="layout_rename">레이아웃 이름 바꾸기</string>
+  <string name="layout_name_empty">이름을 입력하세요.</string>
+  <plurals name="name_too_long">
+    <item quantity="other">최대 %1$d자</item>
+  </plurals>
   <string name="layout_shown_for">%1$s 기준 미리보기</string>
   <plurals name="layout_shared">
     <item quantity="other">화면 크기 %1$d개가 이 레이아웃을 사용합니다. 변경 사항은 모두에 적용됩니다.</item>
   </plurals>
   <string name="layout_is_active">활성 레이아웃</string>
+  <string name="layout_is_spare">예비 레이아웃</string>
+  <string name="layout_to_spare">예비로 전환</string>
+  <string name="layout_to_spare_now">이 화면에서 사용 중</string>
+  <string name="layout_to_spare_title">‘%1$s’을(를) 예비로 전환할까요?</string>
+  <string name="layout_to_spare_body">다음에 화면이 아래 크기 중 하나로 바뀌면 Tasty가 레이아웃을 다시 묻습니다.</string>
+  <string name="layout_to_active">활성화</string>
+  <string name="layout_swap_title">활성 레이아웃은 최대 %1$d개</string>
+  <string name="layout_swap_sub">예비로 전환할 레이아웃 하나 선택</string>
+  <plurals name="layout_uses">
+    <item quantity="other">%1$d개</item>
+  </plurals>
+  <string name="layout_duplicate">복제</string>
+  <string name="layout_duplicate_detail">복사본은 예비 레이아웃에 추가됩니다</string>
+  <string name="layout_duplicated">예비 레이아웃에 ‘%1$s’을(를) 추가했습니다</string>
+  <string name="layout_delete">삭제</string>
+  <string name="layout_delete_active">먼저 예비로 전환하세요</string>
+  <plurals name="layout_delete_title">
+    <item quantity="other">레이아웃 %1$d개를 삭제할까요?</item>
+  </plurals>
+  <string name="layout_delete_body">이 작업은 되돌릴 수 없습니다.</string>
+  <plurals name="layout_deleted">
+    <item quantity="other">레이아웃 %1$d개를 삭제했습니다</item>
+  </plurals>
+  <string name="layout_pick">레이아웃 선택</string>
+  <plurals name="layout_picked">
+    <item quantity="other">%1$d개 선택</item>
+  </plurals>
+  <string name="layout_pick_all">전체</string>
+  <string name="layout_none_title">예비 레이아웃 없음</string>
+  <string name="layout_none_body">가져오거나 복제한 레이아웃과 예비로 전환한 레이아웃이 여기에 저장됩니다.</string>
+  <string name="layout_no_bars">바 없음</string>
   <string name="layout_reset_sub">이름을 제외한 모든 설정 초기화</string>
   <string name="bay_width_drawn">공간이 부족하면 더 좁게 표시</string>
   <string name="bay_left">왼쪽 사이드바</string>

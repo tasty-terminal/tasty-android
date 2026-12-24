@@ -115,7 +115,8 @@ internal fun KeysPages(
                 PresetPage(page.preset, nav, keys)
             }
 
-            SettingsPage.Root, SettingsPage.Layouts, is SettingsPage.Layout, is SettingsPage.LayoutBay,
+            SettingsPage.Root, SettingsPage.Layouts, SettingsPage.SpareLayouts,
+            is SettingsPage.Layout, is SettingsPage.LayoutBay,
             SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Buttons,
             is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
             SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,

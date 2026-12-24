@@ -71,6 +71,14 @@ object TastyIcons {
     val splitH = stroke("splitH", roundRect(3f, 4f, 18f, 16f, 2f), "M3 12h18")
     val layers = stroke("layers", "m12 2 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5")
     val list = stroke("list", "M4 6h16M4 10h16M4 14h10M4 18h7")
+    val layoutGrid =
+        stroke(
+            "layoutGrid",
+            roundRect(3f, 3f, 7f, 7f, 1f),
+            roundRect(14f, 3f, 7f, 7f, 1f),
+            roundRect(14f, 14f, 7f, 7f, 1f),
+            roundRect(3f, 14f, 7f, 7f, 1f),
+        )
     val star =
         stroke(
             "star",

@@ -52,6 +52,13 @@
   <string name="layout_active_heading">Active layouts (%1$d of %2$d)</string>
   <!-- Group heading: each screen size and the layout it uses -->
   <string name="layout_sizes_heading">Screen sizes</string>
+  <!-- Row on the Layout page and title of the page it opens: layouts kept but not used by any screen. Korean: 예비 레이아웃; active is 활성 레이아웃 -->
+  <string name="layout_spare">Spare layouts</string>
+  <!-- How many layouts: value of a row, second title line. %1$ is layouts -->
+  <plurals name="layout_count">
+    <item quantity="one">%1$d layout</item>
+    <item quantity="other">%1$d layouts</item>
+  </plurals>
   <!-- Detail line of an active layout -->
   <string name="layout_unused">No screen size uses it</string>
   <!-- First name of a layout made from the landscape defaults. The user can change it -->
@@ -60,6 +67,17 @@
   <string name="layout_name_portrait">Portrait layout</string>
   <!-- A name with a number after it, when the name is taken. %1$ is name, %2$ is number -->
   <string name="layout_name_number">%1$s %2$d</string>
+  <!-- Row of a layout's page: its name -->
+  <string name="layout_name">Name</string>
+  <!-- Title of the popup that changes the name -->
+  <string name="layout_rename">Rename layout</string>
+  <!-- Reason under the field -->
+  <string name="layout_name_empty">Enter a name.</string>
+  <!-- Reason under a name field. %1$ is most characters -->
+  <plurals name="name_too_long">
+    <item quantity="one">%1$d character at most</item>
+    <item quantity="other">%1$d characters at most</item>
+  </plurals>
   <!-- Under a small picture of the screen: the size the picture is drawn for. %1$ is size name and numbers -->
   <string name="layout_shown_for">Shown at %1$s</string>
   <!-- Text on a layout's page. Shown for 2 or more. %1$ is screen sizes -->
@@ -69,6 +87,64 @@
   </plurals>
   <!-- Second title line of a layout's page -->
   <string name="layout_is_active">Active layout</string>
+  <!-- Second title line of a layout's page -->
+  <string name="layout_is_spare">Spare layout</string>
+  <!-- Row: turns an active layout into a spare one -->
+  <string name="layout_to_spare">Make spare</string>
+  <!-- Reason line while that row is not available -->
+  <string name="layout_to_spare_now">This screen uses it</string>
+  <!-- Title of the confirmation. %1$ is layout name -->
+  <string name="layout_to_spare_title">Make %1$s spare?</string>
+  <!-- Body of the confirmation. A list of screen sizes follows -->
+  <string name="layout_to_spare_body">Tasty asks for a layout again the next time the screen has one of these sizes:</string>
+  <!-- Row: turns a spare layout into an active one -->
+  <string name="layout_to_active">Make active</string>
+  <!-- Title of a list of the active layouts, when there is no room for one more. %1$ is most active layouts, 5 -->
+  <string name="layout_swap_title" tools:ignore="PluralsCandidate">%1$d layouts can be active</string>
+  <!-- Second title line of that list. The chosen one gives up its place -->
+  <string name="layout_swap_sub">Pick one to make spare</string>
+  <!-- Short value at a row's end: how many screen sizes use the layout. %1$ is screen sizes -->
+  <plurals name="layout_uses">
+    <item quantity="one">%1$d size</item>
+    <item quantity="other">%1$d sizes</item>
+  </plurals>
+  <!-- Row: makes a copy of the layout -->
+  <string name="layout_duplicate">Duplicate</string>
+  <!-- Detail line of Duplicate. Use the same words as layout_spare -->
+  <string name="layout_duplicate_detail">The copy goes to Spare layouts</string>
+  <!-- Band after Duplicate. %1$ is name of the copy -->
+  <string name="layout_duplicated">%1$s added to Spare layouts</string>
+  <!-- Row and button -->
+  <string name="layout_delete">Delete</string>
+  <!-- Reason line of Delete on an active layout -->
+  <string name="layout_delete_active">Make it spare first</string>
+  <!-- Title of the confirmation. %1$ is layouts -->
+  <plurals name="layout_delete_title">
+    <item quantity="one">Delete %1$d layout?</item>
+    <item quantity="other">Delete %1$d layouts?</item>
+  </plurals>
+  <!-- Body of the confirmation. Names of layouts follow -->
+  <string name="layout_delete_body">This can\'t be undone.</string>
+  <!-- Band after deleting. %1$ is layouts -->
+  <plurals name="layout_deleted">
+    <item quantity="one">%1$d layout deleted</item>
+    <item quantity="other">%1$d layouts deleted</item>
+  </plurals>
+  <!-- Content description of a title row button that starts selecting layouts to delete, and the page's title until one is selected -->
+  <string name="layout_pick">Select layouts</string>
+  <!-- Page title while layouts are selected. %1$ is selected -->
+  <plurals name="layout_picked">
+    <item quantity="one">%1$d selected</item>
+    <item quantity="other">%1$d selected</item>
+  </plurals>
+  <!-- First check row: selects every layout -->
+  <string name="layout_pick_all">All</string>
+  <!-- In place of an empty list -->
+  <string name="layout_none_title">No spare layouts</string>
+  <!-- Under it -->
+  <string name="layout_none_body">Layouts you import, duplicate or make spare are kept here.</string>
+  <!-- Detail line of a layout that has no bars -->
+  <string name="layout_no_bars">No bars</string>
   <!-- Second title line of the list Reset to defaults, over the rows Landscape defaults and Portrait defaults -->
   <string name="layout_reset_sub">Replaces everything but the name</string>
   <!-- Second title line of a sidebar's Width list: a wide sidebar is drawn narrow on a screen too small for it -->

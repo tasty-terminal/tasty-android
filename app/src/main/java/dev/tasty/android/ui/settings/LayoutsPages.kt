@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -31,10 +32,13 @@ import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.settings.SizeChoice
 import dev.tasty.android.ui.ListPopup
+import dev.tasty.android.ui.PageBandView
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.name
 import dev.tasty.android.ui.named
+import dev.tasty.android.ui.numberedName
+import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.Mark
@@ -50,8 +54,8 @@ import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * The pages of Settings › Layout: the layouts and the screen sizes, one layout, and one of its
- * bays. Every change is kept at once, also of a layout that is not on screen.
+ * The pages of Settings › Layout: the layouts and the screen sizes, the spare layouts, one layout,
+ * and one of its bays. Every change is kept at once, also of a layout that is not on screen.
  */
 @Composable
 internal fun LayoutsPages(
@@ -63,6 +67,10 @@ internal fun LayoutsPages(
     val window = windowSize()
     if (page == SettingsPage.Layouts) {
         LayoutsPage(nav, layouts, window, settings)
+        return
+    }
+    if (page == SettingsPage.SpareLayouts) {
+        SpareLayoutsPage(nav, layouts, window, settings)
         return
     }
     val id = (page as? SettingsPage.Layout)?.id ?: (page as? SettingsPage.LayoutBay)?.id ?: return
@@ -85,7 +93,7 @@ internal fun rememberPictures(settings: AppSettings): (ScreenSize, LayoutSetup) 
     return { size, setup -> smallPicture(size, setup, easy.buttons.size, pad) }
 }
 
-/** The active layouts, then the screen sizes with the layout each shows. */
+/** The active layouts, the screen sizes with the layout each shows, and the way to the spare layouts. */
 @Composable
 private fun LayoutsPage(
     nav: SettingsNav,
@@ -99,6 +107,7 @@ private fun LayoutsPage(
     var picking by remember { mutableStateOf<ScreenSize?>(null) }
     Box(Modifier.fillMaxSize()) {
         PageFrame(stringResource(R.string.size_title), onBack = nav::up) {
+            PageBandView(nav, SettingsPage.Layouts)
             RowList {
                 item { SummaryText(stringResource(R.string.size_note)) }
                 item {
@@ -129,6 +138,17 @@ private fun LayoutsPage(
                             held = picking == choice.size,
                         ) { picking = choice.size }
                     }
+                }
+                item {
+                    ListRow(
+                        stringResource(R.string.layout_spare),
+                        end = {
+                            val count = layouts.spare.size
+                            RowValue(pluralStringResource(R.plurals.layout_count, count, count))
+                        },
+                        chevron = true,
+                        rule = true,
+                    ) { nav.open(SettingsPage.SpareLayouts) }
                 }
             }
         }
@@ -181,9 +201,31 @@ private fun SizeList(
 
 /** What a layout's page has open. */
 private sealed interface LayoutPopup {
+    /** Whether the row that moves the layout to the other list opened it. */
+    val moves: Boolean get() = this is ToSpare || this is Swap || this is SwapWith
+
+    data object Name : LayoutPopup
+
+    /** The question before the layout becomes spare, when sizes show it. */
+    data object ToSpare : LayoutPopup
+
+    /** The active layouts, one of which gives up its place. */
+    data object Swap : LayoutPopup
+
+    /** The same question before the active layout [id] gives up its place. */
+    data class SwapWith(
+        val id: String,
+    ) : LayoutPopup
+
     data object Reset : LayoutPopup
+
+    data object Delete : LayoutPopup
 }
 
+/**
+ * One layout. Both an active and a spare one can be changed, copied and moved to the other list.
+ * The one on screen stays active, and only a spare one can be deleted.
+ */
 @Composable
 private fun LayoutPage(
     layout: Layout,
@@ -195,14 +237,27 @@ private fun LayoutPage(
     val setup = layout.setup
     val size = layouts.pictureSize(layout, window)
     val users = layouts.sizesOf(layout.id).size
+    val active = layout in layouts.active
+    val onScreen = layout == layouts.layout(window)
+    val page = SettingsPage.Layout(layout.id)
+    val duplicate = duplicateOf(layout, settings, nav)
     val easy by settings.easy.collectAsStateWithLifecycle()
     var popup by remember { mutableStateOf<LayoutPopup?>(null) }
     val update = { change: (LayoutSetup) -> LayoutSetup -> settings.updateLayouts { it.changed(layout.id, change) } }
     Box(Modifier.fillMaxSize()) {
-        PageFrame(layout.name, onBack = nav::up, sub = stringResource(R.string.layout_is_active)) {
+        PageFrame(layout.name, onBack = nav::up, sub = stringResource(kind(active))) {
+            PageBandView(nav, page)
             RowList {
                 item { LargePicture(size, setup, settings) }
                 if (users > 1) item { SummaryText(pluralStringResource(R.plurals.layout_shared, users, users)) }
+                item {
+                    ListRow(
+                        stringResource(R.string.layout_name),
+                        end = { RowValue(layout.name) },
+                        rule = true,
+                        held = popup == LayoutPopup.Name,
+                    ) { popup = LayoutPopup.Name }
+                }
                 item { GroupHeading(stringResource(R.string.size_bars_heading), rule = true) }
                 for (edge in Edge.entries) {
                     item {
@@ -240,21 +295,107 @@ private fun LayoutPage(
                 }
                 item {
                     ListRow(
-                        stringResource(R.string.size_reset),
+                        stringResource(if (active) R.string.layout_to_spare else R.string.layout_to_active),
+                        enabled = !onScreen,
+                        reason = stringResource(R.string.layout_to_spare_now),
                         rule = true,
-                        held = popup == LayoutPopup.Reset,
-                    ) { popup = LayoutPopup.Reset }
+                        held = popup?.moves == true,
+                    ) {
+                        when {
+                            active && users > 0 -> popup = LayoutPopup.ToSpare
+                            active -> settings.updateLayouts { it.toSpare(layout.id, window) }
+                            layouts.active.size >= Layouts.MAX_ACTIVE -> popup = LayoutPopup.Swap
+                            else -> settings.updateLayouts { it.toActive(layout.id, window) }
+                        }
+                    }
+                }
+                item {
+                    ListRow(
+                        stringResource(R.string.layout_duplicate),
+                        detail = stringResource(R.string.layout_duplicate_detail),
+                        onClick = duplicate,
+                    )
+                }
+                item {
+                    ListRow(stringResource(R.string.size_reset), held = popup == LayoutPopup.Reset) {
+                        popup = LayoutPopup.Reset
+                    }
+                }
+                item {
+                    ListRow(
+                        stringResource(R.string.layout_delete),
+                        enabled = !active,
+                        reason = stringResource(R.string.layout_delete_active),
+                        held = popup == LayoutPopup.Delete,
+                    ) { popup = LayoutPopup.Delete }
                 }
             }
         }
         val close = { popup = null }
-        when (popup) {
+        when (val open = popup) {
+            LayoutPopup.Name -> {
+                RenamePopup(layout, settings, close)
+            }
+
+            LayoutPopup.ToSpare -> {
+                ToSpareConfirm(layout, layouts, close) { settings.updateLayouts { it.toSpare(layout.id, window) } }
+            }
+
+            LayoutPopup.Swap -> {
+                SwapList(layouts, window, settings, close) { other ->
+                    if (layouts.sizesOf(other.id).isEmpty()) {
+                        settings.updateLayouts { it.toActive(layout.id, window, replacing = other.id) }
+                    } else {
+                        popup = LayoutPopup.SwapWith(other.id)
+                    }
+                }
+            }
+
+            is LayoutPopup.SwapWith -> {
+                layouts.find(open.id)?.let { other ->
+                    ToSpareConfirm(other, layouts, close) {
+                        settings.updateLayouts { it.toActive(layout.id, window, replacing = other.id) }
+                    }
+                }
+            }
+
             LayoutPopup.Reset -> {
                 ResetList(layout, size, settings, close)
             }
 
+            LayoutPopup.Delete -> {
+                val below = nav.below
+                DeleteConfirm(listOf(layout), close) { band ->
+                    nav.up()
+                    settings.updateLayouts { it.deleted(setOf(layout.id)) }
+                    if (below != null) nav.band(below, band)
+                }
+            }
+
             null -> {}
         }
+    }
+}
+
+private fun kind(active: Boolean): Int = if (active) R.string.layout_is_active else R.string.layout_is_spare
+
+/** Puts a copy of [layout] among the spare ones, and says so on its page. */
+@Composable
+private fun duplicateOf(
+    layout: Layout,
+    settings: AppSettings,
+    nav: SettingsNav,
+): () -> Unit {
+    val numbered = numberedName()
+    val resources = LocalResources.current
+    return {
+        var name = ""
+        settings.updateLayouts {
+            name = it.freeName(layout.name, numbered)
+            it.duplicated(layout.id, name)
+        }
+        val text = resources.getString(R.string.layout_duplicated, name)
+        nav.band(SettingsPage.Layout(layout.id), PageBand(FeedbackTone.Success, text))
     }
 }
 

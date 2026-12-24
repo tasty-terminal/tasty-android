@@ -114,6 +114,11 @@ sealed interface SettingsPage {
         override val key = "layouts"
     }
 
+    /** The spare layouts. */
+    data object SpareLayouts : SettingsPage {
+        override val key = "spare-layouts"
+    }
+
     /** The page of the active or spare layout with [id]. */
     data class Layout(
         val id: String,
@@ -161,6 +166,7 @@ sealed interface SettingsPage {
                 "pad-key" -> cell(path(), ::PadKeyPick)
                 "pad-icon" -> cell(path(), ::PadIcon)
                 "layouts" -> Layouts
+                "spare-layouts" -> SpareLayouts
                 "layout" -> Layout(arg)
                 "layout-bay" -> layoutBay(arg)
                 "transfer" -> Transfer
@@ -194,6 +200,9 @@ class SettingsNav(
     val close: () -> Unit,
 ) {
     val page: SettingsPage get() = stack.last()
+
+    /** The page that going up shows; null on the first page. */
+    val below: SettingsPage? get() = stack.getOrNull(stack.size - 2)
 
     fun open(page: SettingsPage) = setStack(stack + page)
 

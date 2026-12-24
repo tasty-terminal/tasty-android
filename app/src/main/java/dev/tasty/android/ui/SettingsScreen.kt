@@ -69,6 +69,7 @@ fun SettingsScreen(
             }
 
             SettingsPage.Layouts,
+            SettingsPage.SpareLayouts,
             is SettingsPage.Layout,
             is SettingsPage.LayoutBay,
             -> {

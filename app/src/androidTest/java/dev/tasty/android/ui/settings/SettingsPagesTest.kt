@@ -5,10 +5,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -16,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.settings.AppAction
@@ -67,6 +73,8 @@ class SettingsPagesTest {
         val density = context.resources.displayMetrics.density
         ScreenSize((bounds.width() / density).roundToInt(), (bounds.height() / density).roundToInt())
     }
+
+    private fun names(layouts: List<Layout>) = layouts.map { it.name }
 
     private fun text(id: Int) = context.getString(id)
 
@@ -276,6 +284,205 @@ class SettingsPagesTest {
         rule.onNodeWithText(text(R.string.size_forget)).assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.size_remove_now)).assertExists()
         shot("layouts-size-now")
+    }
+
+    private fun number(
+        id: Int,
+        count: Int,
+    ) = context.resources.getQuantityString(id, count, count)
+
+    /** Five active layouts of which "Tall" is on screen and landscape shows "Wide", with [spare] spare ones. */
+    private fun fullSetup(spare: List<String>) {
+        twoSizes()
+        settings.updateLayouts { all ->
+            val more = listOf("Third", "Fourth", "Fifth").map { Layout.new(it, LayoutSetup.of(easy = false)) }
+            all.copy(active = all.active + more, spare = spare.map { Layout.new(it, LayoutSetup.of(pad = false)) })
+        }
+    }
+
+    private fun openSpares() {
+        tap(R.string.size_title)
+        scrollTo(R.string.layout_spare)
+        tap(R.string.layout_spare)
+    }
+
+    @Test
+    fun aLayoutIsRenamedAndANameThatDoesNotFitIsRefused() {
+        twoSizes()
+        open()
+        openLayout("Wide")
+        tap(R.string.layout_name)
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement("")
+        rule.onNodeWithText(text(R.string.layout_name_empty)).assertExists()
+        rule.onNodeWithText(text(R.string.btn_save)).assertIsNotEnabled()
+        shot("layout-rename-empty")
+        field.performTextReplacement("x".repeat(Layouts.MAX_NAME + 1))
+        rule.onNodeWithText(number(R.plurals.name_too_long, Layouts.MAX_NAME)).assertExists()
+        rule.onNodeWithText(text(R.string.btn_save)).assertIsNotEnabled()
+        shot("layout-rename-long")
+        // Another layout has this name already.
+        field.performTextReplacement(" Tall ")
+        tap(R.string.btn_save)
+        val names =
+            settings.layouts.value.active
+                .map { it.name }
+        assertEquals(listOf("Tall", "Tall"), names)
+    }
+
+    @Test
+    fun aLayoutThatSizesShowAsksBeforeItIsSpare() {
+        twoSizes()
+        val before = settings.layouts.value
+        open()
+        openLayout("Wide")
+        scrollTo(R.string.layout_to_spare)
+        tap(R.string.layout_to_spare)
+        rule.onNodeWithText(context.getString(R.string.layout_to_spare_title, "Wide")).assertExists()
+        val wide = context.getString(R.string.size_named, text(R.string.size_landscape), WIDE.numbers)
+        rule.onNodeWithText(wide).assertExists()
+        shot("layout-to-spare")
+        tap(R.string.btn_cancel)
+        assertEquals(before, settings.layouts.value)
+        tap(R.string.layout_to_spare)
+        rule.onAllNodesWithText(text(R.string.layout_to_spare)).onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Tall"), names(settings.layouts.value.active))
+        assertNull(settings.layouts.value.match(WIDE))
+        rule.onNodeWithText(text(R.string.layout_is_spare)).assertExists()
+        // No size shows it now, so it is active again at once.
+        tap(R.string.layout_to_active)
+        assertEquals(listOf("Tall", "Wide"), names(settings.layouts.value.active))
+    }
+
+    @Test
+    fun theLayoutOnScreenIsNeitherMadeSpareNorDeleted() {
+        twoSizes()
+        open()
+        openLayout("Tall")
+        scrollTo(R.string.layout_delete)
+        rule.onNodeWithText(text(R.string.layout_to_spare)).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.layout_to_spare_now)).assertExists()
+        rule.onNodeWithText(text(R.string.layout_delete)).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.layout_delete_active)).assertExists()
+        shot("layout-now")
+    }
+
+    @Test
+    fun withFiveActiveOneGivesUpItsPlace() {
+        fullSetup(listOf("Extra"))
+        val before = settings.layouts.value
+        open()
+        openSpares()
+        rule.onNodeWithText("Extra").performClick()
+        rule.waitForIdle()
+        scrollTo(R.string.layout_to_active)
+        tap(R.string.layout_to_active)
+        rule.onNodeWithText("Tall").assertIsNotEnabled()
+        shot("layout-swap")
+        // A size shows this one: it asks, and Cancel leaves both as they were.
+        rule.onNodeWithText("Wide").performClick()
+        rule.waitForIdle()
+        shot("layout-swap-ask")
+        tap(R.string.btn_cancel)
+        assertEquals(before, settings.layouts.value)
+        tap(R.string.layout_to_active)
+        rule.onNodeWithText("Wide").performClick()
+        rule.waitForIdle()
+        tap(R.string.layout_to_spare)
+        val after = settings.layouts.value
+        assertEquals(listOf("Tall", "Extra", "Third", "Fourth", "Fifth"), after.active.map { it.name })
+        assertEquals(listOf("Wide"), after.spare.map { it.name })
+        assertNull(after.match(WIDE))
+        // It is active now, and no size shows it: it moves without a question, and so does the next swap.
+        tap(R.string.layout_to_spare)
+        assertEquals(listOf("Extra", "Wide"), names(settings.layouts.value.spare))
+    }
+
+    @Test
+    fun aCopyGoesToTheSpareLayoutsWithANumber() {
+        fullSetup(emptyList())
+        open()
+        openLayout("Third")
+        scrollTo(R.string.layout_duplicate)
+        tap(R.string.layout_duplicate)
+        rule.onNodeWithText(context.getString(R.string.layout_duplicated, "Third 2")).assertIsDisplayed()
+        shot("layout-duplicated")
+        tap(R.string.layout_duplicate)
+        assertEquals(listOf("Third 3", "Third 2"), names(settings.layouts.value.spare))
+        assertEquals(Layouts.MAX_ACTIVE, settings.layouts.value.active.size)
+    }
+
+    @Test
+    fun aSpareLayoutIsDeletedFromItsPage() {
+        fullSetup(listOf("Extra", "Other"))
+        open()
+        openSpares()
+        rule.onNodeWithText("Extra").performClick()
+        rule.waitForIdle()
+        scrollTo(R.string.layout_delete)
+        tap(R.string.layout_delete)
+        shot("layout-delete")
+        rule.onAllNodesWithText(text(R.string.layout_delete)).onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Other"), names(settings.layouts.value.spare))
+        rule.onNodeWithText(number(R.plurals.layout_deleted, 1)).assertIsDisplayed()
+        rule.onNodeWithText("Other").assertExists()
+    }
+
+    @Test
+    fun severalSpareLayoutsAreDeletedAtOnce() {
+        fullSetup(listOf("A1", "A2", "A3", "A4", "A5"))
+        open()
+        openSpares()
+        shot("spare")
+        val select = { rule.onNodeWithContentDescription(text(R.string.layout_pick)).performClick() }
+        select()
+        rule.waitForIdle()
+        rule.onNodeWithText(text(R.string.layout_delete)).assertIsNotEnabled()
+        shot("spare-none-picked")
+        rule.onNodeWithText("A1").performClick()
+        rule.onNodeWithText(number(R.plurals.layout_picked, 1)).assertExists()
+        // Going back ends the selecting and stays on the page.
+        back()
+        rule.onNodeWithText(text(R.string.layout_spare)).assertExists()
+        select()
+        tap(R.string.layout_pick_all)
+        rule.onNodeWithText("A5").performClick()
+        rule.onNodeWithText(number(R.plurals.layout_picked, 4)).assertExists()
+        shot("spare-picked")
+        tap(R.string.layout_delete)
+        rule.onNodeWithText(number(R.plurals.layout_delete_title, 4)).assertExists()
+        rule.onNodeWithText(number(R.plurals.delete_key_more, 1)).assertExists()
+        shot("spare-delete")
+        rule.onAllNodesWithText(text(R.string.layout_delete)).onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("A5"), names(settings.layouts.value.spare))
+        rule.onNodeWithText(number(R.plurals.layout_deleted, 4)).assertIsDisplayed()
+        shot("spare-deleted")
+        select()
+        tap(R.string.layout_pick_all)
+        tap(R.string.layout_delete)
+        rule.onAllNodesWithText(text(R.string.layout_delete)).onLast().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(text(R.string.layout_none_title)).assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.layout_pick)).assertIsNotEnabled()
+        shot("spare-empty")
+    }
+
+    @Test
+    fun whatIsSelectedStaysWhenTheActivityIsMadeAgain() {
+        fullSetup(listOf("A1", "A2"))
+        val again = StateRestorationTester(rule)
+        again.setContent { TastyTheme(darkTheme = true) { SettingsScreen(onClose = {}) } }
+        openSpares()
+        rule.onNodeWithContentDescription(text(R.string.layout_pick)).performClick()
+        rule.onNodeWithText("A2").performClick()
+        rule.waitForIdle()
+        again.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText(number(R.plurals.layout_picked, 1)).assertExists()
+        rule.onNodeWithText("A2").assertIsOn()
+        rule.onNodeWithText("A1").assertIsOff()
     }
 
     @Test
