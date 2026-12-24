@@ -19,6 +19,7 @@
   <string name="size_where_detail">按布局设置</string>
   <string name="size_in_tab_bar">位于标签栏</string>
   <string name="size_list">工作区列表按钮</string>
+  <string name="workspace_list">工作区列表</string>
   <string name="size_new_title">新屏幕尺寸</string>
   <string name="size_new_note">选择一个布局。之后可在设置 › 布局中更改。</string>
   <string name="size_new_note_full">已有 %1$d 个活动布局，从中选择一个。之后可在设置 › 布局中更改。</string>

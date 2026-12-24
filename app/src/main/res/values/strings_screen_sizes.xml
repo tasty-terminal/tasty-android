@@ -38,6 +38,8 @@
   <string name="size_in_tab_bar">In the tab bar</string>
   <!-- Switch row: a button in the tab bar that drops down the list of workspaces -->
   <string name="size_list">Workspace list button</string>
+  <!-- Name of that button: its content description, its row in the menu of the … button, and the back row over the list. In that menu it can stand beside keybind_group_workspace, so the two must differ. The widget of a sidebar keeps bay_workspaces -->
+  <string name="workspace_list">Workspace list</string>
   <!-- Title of the popup shown when the window gets a size it never had -->
   <string name="size_new_title">New screen size</string>
   <!-- Text in the popup New screen size, over a list of layouts. The size itself is named above it. Keep the › -->

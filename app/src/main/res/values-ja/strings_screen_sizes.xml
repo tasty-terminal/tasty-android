@@ -19,6 +19,7 @@
   <string name="size_where_detail">レイアウトごとに設定</string>
   <string name="size_in_tab_bar">タブバー内</string>
   <string name="size_list">ワークスペース一覧ボタン</string>
+  <string name="workspace_list">ワークスペース一覧</string>
   <string name="size_new_title">新しい画面サイズ</string>
   <string name="size_new_note">レイアウトを選んでください。後から設定 › レイアウトで変更できます。</string>
   <string name="size_new_note_full">有効なレイアウトがすでに%1$d件あります。その中から1つ選んでください。後から設定 › レイアウトで変更できます。</string>

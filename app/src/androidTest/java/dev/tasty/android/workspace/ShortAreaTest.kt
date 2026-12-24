@@ -16,13 +16,11 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.seeWindows
-import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.Layout
 import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
-import dev.tasty.android.settings.QuickEntry
 import dev.tasty.android.ui.KeyboardSetting
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
@@ -257,8 +255,6 @@ class ShortAreaTest : OnDevice("short-late") {
 
     @Test
     fun theWorkspacesUnderMoreKeepTheRowThatMakesOne() {
-        // The first buttons have a menu that some languages call the same as the list.
-        settings.updateEasy { it.copy(buttons = listOf(QuickEntry.Run(AppAction.ToggleFloatingKeys))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             press(scenario.askTurned(2).first())
             waitUntil("the question closes") { bounds(text(R.string.size_new_title)) == null }
@@ -282,11 +278,11 @@ class ShortAreaTest : OnDevice("short-late") {
             press(text(R.string.qa_more))
             var drags = 0
             SystemClock.sleep(REST_MS)
-            while (wholeRow(text(R.string.bay_workspaces), bottom) == null) {
+            while (wholeRow(text(R.string.workspace_list), bottom) == null) {
                 check(drags++ < MENU_ROWS) { "the workspaces are not reached" }
                 drag(checkNotNull(anyRow(bottom)))
             }
-            press(text(R.string.bay_workspaces))
+            press(text(R.string.workspace_list))
             SystemClock.sleep(REST_MS)
             shot("short-workspaces")
             val name =

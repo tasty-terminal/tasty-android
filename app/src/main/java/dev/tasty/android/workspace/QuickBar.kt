@@ -257,7 +257,7 @@ internal fun QuickBar(
         if (index == LIST) {
             QuickButton(
                 x = x,
-                label = stringResource(R.string.bay_workspaces),
+                label = stringResource(R.string.workspace_list),
                 menu = true,
                 enabled = true,
                 held = held == QuickStart.Button(LIST),
@@ -430,7 +430,7 @@ private fun WorkspacesPopup(
             ) { context.model.newWorkspace() },
         shown = workspaces.indexOfFirst { it.id == active },
         drop = drop,
-        label = stringResource(R.string.bay_workspaces),
+        label = stringResource(R.string.workspace_list),
     )
 }
 
@@ -491,7 +491,7 @@ private fun moreRows(
 ): List<PopupItem> {
     val icons = indices.any { it == LIST || easy.buttons.getOrNull(it) is QuickEntry.Run }
     val rows = mutableListOf<PopupItem>()
-    val workspaces = stringResource(R.string.bay_workspaces)
+    val workspaces = stringResource(R.string.workspace_list)
     for ((order, index) in indices.withIndex()) {
         if (index == LIST) {
             rows +=

@@ -233,7 +233,7 @@ class BaysTest : OnDevice("bays-late") {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForFirstSize()
             assertEquals(LayoutSetup.defaultFor(onlySize().size), onlyLayout().setup)
-            val button = text(R.string.bay_workspaces)
+            val button = text(R.string.workspace_list)
             shot("default-portrait")
             press(button)
             press(text(R.string.workspace_new))
@@ -275,9 +275,9 @@ class BaysTest : OnDevice("bays-late") {
             scenario.onModel { it.splitPane(second, SplitOrientation.SIDE_BY_SIDE) }
             waitUntil("there are three panes") { panes().size == 3 }
             press(text(R.string.qa_more))
-            waitUntil("the rows of the buttons are there") { bounds(text(R.string.bay_workspaces)) != null }
+            waitUntil("the rows of the buttons are there") { bounds(text(R.string.workspace_list)) != null }
             shot("workspace-list-more")
-            press(text(R.string.bay_workspaces))
+            press(text(R.string.workspace_list))
             waitUntil("the list is in their place") { bounds(text(R.string.workspace_new)) != null }
             shot("workspace-list-in-more")
             press(text(R.string.workspace_new))
@@ -305,7 +305,7 @@ class BaysTest : OnDevice("bays-late") {
             press(text(R.string.bay_collapse))
             waitUntil("the sidebar is away") { bounds(text(R.string.bay_collapse)) == null }
             turn(UiAutomation.ROTATION_FREEZE_0)
-            waitUntil("upright the list is there") { bounds(text(R.string.bay_workspaces)) != null }
+            waitUntil("upright the list is there") { bounds(text(R.string.workspace_list)) != null }
             SystemClock.sleep(REST_MS)
             assertEquals(null, bounds(text(R.string.size_new_title)))
             // Turned again it asks nothing, and the sidebar is still away.
