@@ -1,11 +1,17 @@
 package dev.tasty.android.ui
 
+import android.os.Build
+import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -43,6 +49,9 @@ class PopupButtonsTest {
     @get:Rule
     val rule = createComposeRule()
 
+    /** Whether the window on screen is in touch mode, in which a button takes no focus. */
+    private lateinit var input: InputModeManager
+
     private fun show(
         width: Dp,
         height: Dp = 600.dp,
@@ -50,6 +59,8 @@ class PopupButtonsTest {
         body: String = "Body",
         labels: List<String> = listOf(SAME, OWN),
     ) = rule.setContent {
+        val manager = LocalInputModeManager.current
+        SideEffect { input = manager }
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
             Box(Modifier.size(width, height)) {
                 PopupFrame("New screen size", onDismiss = {}) {
@@ -81,15 +92,29 @@ class PopupButtonsTest {
         assertEquals(48f, bounds(OWN).height.value, HALF)
     }
 
+    /**
+     * Takes the window out of touch mode. Up to Android 12L a window that is open already does not hear of
+     * the new mode, but it leaves touch mode at a navigation key that comes the way of a real one.
+     */
+    private fun leaveTouchMode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        rule.waitForIdle()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        rule.waitUntil(WAIT_MS) { input.inputMode == InputMode.Keyboard }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun tabGoesDownTheStack() {
-        // In touch mode a button takes no focus.
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         show(240.dp, labels = listOf("Discard", "Cancel", "Save"))
+        leaveTouchMode()
         assertTrue(bounds("Save").bottom < bounds("Cancel").top)
         assertTrue(bounds("Cancel").bottom < bounds("Discard").top)
         button("Save").requestFocus()
+        button("Save").assertIsFocused()
         button("Save").performKeyInput { pressKey(Key.Tab) }
         button("Cancel").assertIsFocused()
         button("Cancel").performKeyInput { pressKey(Key.Tab) }
@@ -155,6 +180,7 @@ class PopupButtonsTest {
     }
 
     private companion object {
+        const val WAIT_MS = 10_000L
         const val SAME = "Same settings"
         const val OWN = "Set up separately"
 
