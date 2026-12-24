@@ -38,6 +38,7 @@ import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.name
 import dev.tasty.android.ui.named
 import dev.tasty.android.ui.numberedName
+import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
 import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
@@ -107,6 +108,14 @@ private fun LayoutsPage(
     var picking by remember { mutableStateOf<ScreenSize?>(null) }
     Box(Modifier.fillMaxSize()) {
         PageFrame(stringResource(R.string.size_title), onBack = nav::up) {
+            if (layouts.manySpare) {
+                // A condition, not a result: it goes when enough of them are deleted, so it has no close button.
+                Band(
+                    tone = FeedbackTone.Warning,
+                    title = stringResource(R.string.layout_many_title, layouts.spare.size),
+                    text = stringResource(R.string.layout_many_body),
+                )
+            }
             PageBandView(nav, SettingsPage.Layouts)
             RowList {
                 item { SummaryText(stringResource(R.string.size_note)) }

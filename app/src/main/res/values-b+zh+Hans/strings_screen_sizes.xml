@@ -76,6 +76,9 @@
   <string name="layout_none_title">暂无备用布局</string>
   <string name="layout_none_body">导入、复制或设为备用的布局保存在这里。</string>
   <string name="layout_no_bars">无栏</string>
+  <string name="layout_many_mark">备用 %1$d 个</string>
+  <string name="layout_many_title">%1$d 个备用布局</string>
+  <string name="layout_many_body">打开“备用布局”，删除不需要的布局。</string>
   <string name="layout_reset_sub">替换名称以外的所有设置</string>
   <string name="bay_width_drawn">空间不足时缩窄显示</string>
   <string name="bay_left">左侧边栏</string>

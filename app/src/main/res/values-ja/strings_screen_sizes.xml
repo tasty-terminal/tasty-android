@@ -76,6 +76,9 @@
   <string name="layout_none_title">予備のレイアウトなし</string>
   <string name="layout_none_body">インポート、複製、または予備にしたレイアウトがここに保存されます。</string>
   <string name="layout_no_bars">バーなし</string>
+  <string name="layout_many_mark">予備%1$d件</string>
+  <string name="layout_many_title">予備のレイアウト%1$d件</string>
+  <string name="layout_many_body">「予備のレイアウト」を開き、不要なものを削除してください。</string>
   <string name="layout_reset_sub">名前以外はすべて置き換え</string>
   <string name="bay_width_drawn">スペースが足りない場合は幅を縮めて表示</string>
   <string name="bay_left">左サイドバー</string>

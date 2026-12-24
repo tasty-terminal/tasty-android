@@ -76,6 +76,9 @@
   <string name="layout_none_title">예비 레이아웃 없음</string>
   <string name="layout_none_body">가져오거나 복제한 레이아웃과 예비로 전환한 레이아웃이 여기에 저장됩니다.</string>
   <string name="layout_no_bars">바 없음</string>
+  <string name="layout_many_mark">예비 %1$d개</string>
+  <string name="layout_many_title">예비 레이아웃 %1$d개</string>
+  <string name="layout_many_body">예비 레이아웃을 열어 필요 없는 레이아웃을 삭제하세요.</string>
   <string name="layout_reset_sub">이름을 제외한 모든 설정 초기화</string>
   <string name="bay_width_drawn">공간이 부족하면 더 좁게 표시</string>
   <string name="bay_left">왼쪽 사이드바</string>

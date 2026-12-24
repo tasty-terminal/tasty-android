@@ -145,6 +145,12 @@
   <string name="layout_none_body">Layouts you import, duplicate or make spare are kept here.</string>
   <!-- Detail line of a layout that has no bars -->
   <string name="layout_no_bars">No bars</string>
+  <!-- Short warning mark at the end of the Layout row in Settings when there are 100 or more spare layouts. %1$ is spare layouts -->
+  <string name="layout_many_mark" tools:ignore="PluralsCandidate">%1$d spare</string>
+  <!-- Warning at the top of the Layout page, first line. %1$ is spare layouts -->
+  <string name="layout_many_title" tools:ignore="PluralsCandidate">%1$d spare layouts</string>
+  <!-- Second line of that warning -->
+  <string name="layout_many_body">Open Spare layouts to delete the ones you don\'t need.</string>
   <!-- Second title line of the list Reset to defaults, over the rows Landscape defaults and Portrait defaults -->
   <string name="layout_reset_sub">Replaces everything but the name</string>
   <!-- Second title line of a sidebar's Width list: a wide sidebar is drawn narrow on a screen too small for it -->

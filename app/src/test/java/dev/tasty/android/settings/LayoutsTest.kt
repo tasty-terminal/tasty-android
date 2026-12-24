@@ -597,4 +597,13 @@ class LayoutsTest {
         val spare = two.renamed("kept", "Wide").spare.single()
         assertEquals(kept.copy(name = "Wide"), spare)
     }
+
+    @Test
+    fun aHundredSpareLayoutsAreMany() {
+        fun spare(count: Int) = Layouts(spare = List(count) { kept.copy(id = "$it") })
+        assertEquals(false, spare(99).manySpare)
+        assertEquals(true, spare(100).manySpare)
+        assertEquals(false, spare(100).deleted(setOf("7")).manySpare)
+        assertEquals(true, spare(99).withSpares(listOf(kept)).manySpare)
+    }
 }

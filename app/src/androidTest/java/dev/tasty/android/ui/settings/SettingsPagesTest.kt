@@ -486,6 +486,33 @@ class SettingsPagesTest {
     }
 
     @Test
+    fun aHundredSpareLayoutsAreWarnedAboutUntilOneIsDeleted() {
+        fullSetup(List(100) { "Extra $it" })
+        val mark = context.getString(R.string.layout_many_mark, 100)
+        val warning = context.getString(R.string.layout_many_title, 100)
+        open()
+        rule.onNodeWithText(mark).assertIsDisplayed()
+        shot("settings-many")
+        tap(R.string.size_title)
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        shot("layouts-many")
+        scrollTo(R.string.layout_spare)
+        tap(R.string.layout_spare)
+        rule.onNodeWithText("Extra 0").performClick()
+        rule.waitForIdle()
+        scrollTo(R.string.layout_delete)
+        tap(R.string.layout_delete)
+        rule.onAllNodesWithText(text(R.string.layout_delete)).onLast().performClick()
+        rule.waitForIdle()
+        back()
+        rule.onNodeWithText(context.getString(R.string.layout_many_title, 99)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.layout_many_body)).assertDoesNotExist()
+        back()
+        rule.onNodeWithText(context.getString(R.string.layout_many_mark, 99)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.size_title)).assertIsDisplayed()
+    }
+
+    @Test
     fun theActionsOfTheBaysAreListed() {
         val buttons = listOf(AppAction.ToggleLeftBay, AppAction.ToggleFloatingKeys).map { QuickEntry.Run(it) }
         settings.updateEasy { it.copy(buttons = buttons) }

@@ -24,6 +24,8 @@ import dev.tasty.android.settings.LanguageSetting
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
+import dev.tasty.android.ui.parts.Mark
+import dev.tasty.android.ui.parts.MarkTone
 import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
@@ -132,6 +134,8 @@ internal fun PageBandView(
 
 @Composable
 private fun RootPage(nav: SettingsNav) {
+    val layouts by AppSettings.of(LocalContext.current).layouts.collectAsStateWithLifecycle()
+    val spare = layouts.spare.size
     PageFrame(stringResource(R.string.settings_title), onBack = nav::up) {
         RowList {
             item {
@@ -140,7 +144,18 @@ private fun RootPage(nav: SettingsNav) {
                     chevron = true,
                 ) { nav.open(SettingsPage.General) }
             }
-            item { ListRow(stringResource(R.string.size_title), chevron = true) { nav.open(SettingsPage.Layouts) } }
+            item {
+                ListRow(
+                    stringResource(R.string.size_title),
+                    end =
+                        if (layouts.manySpare) {
+                            { Mark(stringResource(R.string.layout_many_mark, spare), tone = MarkTone.Warning) }
+                        } else {
+                            null
+                        },
+                    chevron = true,
+                ) { nav.open(SettingsPage.Layouts) }
+            }
             item { ListRow(stringResource(R.string.settings_keys), chevron = true) { nav.open(SettingsPage.Keys) } }
             item {
                 ListRow(stringResource(R.string.settings_accessibility), chevron = true) {

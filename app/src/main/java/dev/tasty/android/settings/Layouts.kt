@@ -254,6 +254,9 @@ data class Layouts(
     /** Whether [other] is the same but for the [passing] part, which is not kept. */
     fun sameKept(other: Layouts): Boolean = active == other.active && spare == other.spare && sizes == other.sizes
 
+    /** Whether there are so many spare layouts that the pages ask to delete some. */
+    val manySpare: Boolean get() = spare.size >= MANY_SPARE
+
     /** The choice made for [size], or for the nearest size within the slack; null for a size that is new. */
     fun match(size: ScreenSize): SizeChoice? =
         sizes.filter { it.size.near(size) }.minByOrNull { it.size.distance(size) }
@@ -517,6 +520,9 @@ data class Layouts(
     companion object {
         /** The most layouts that can be active. */
         const val MAX_ACTIVE = 5
+
+        /** From how many spare layouts on the pages warn. There is no most: an import may add any number. */
+        const val MANY_SPARE = 100
 
         /** The most characters a name given to a layout has. An imported one can be longer. */
         const val MAX_NAME = 32
