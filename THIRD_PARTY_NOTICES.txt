@@ -11748,6 +11748,7 @@ Same shape as a Lucide icon:
   chevronRight (Lucide "chevron-right")
   close (Lucide "x")
   remote (Lucide "terminal")
+  layoutGrid (Lucide "layout-grid")
   chevronsUp (Lucide "chevrons-up")
   chevronsDown (Lucide "chevrons-down")
   chevronsLeft (Lucide "chevrons-left")
