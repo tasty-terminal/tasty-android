@@ -2,6 +2,7 @@ package dev.tasty.android
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
@@ -12,11 +13,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.LocalNetworkRequester
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.LanguageSetting
+import dev.tasty.android.settings.transfer.SettingsTransfer
+import dev.tasty.android.ui.LocalBesideAnotherApp
 import dev.tasty.android.ui.remote.KeyPassphraseHost
 import dev.tasty.android.ui.remote.KeyPassphrasePopup
 import dev.tasty.android.ui.remote.LocalNetworkAsk
@@ -26,6 +34,7 @@ import dev.tasty.android.ui.theme.TastyTheme
 import dev.tasty.android.workspace.AppKeys
 import dev.tasty.android.workspace.LocalAppKeys
 import dev.tasty.android.workspace.WorkspaceScreen
+import kotlinx.coroutines.launch
 
 /**
  * The one activity. While it is started it is the screen of the SSH questions, of the passphrases
@@ -94,7 +103,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // How often the app had taken another language by itself when this activity read its own.
+    private var remakes = 0
+
+    // Whether the input goes to this activity when it is resumed, and not to one beside it.
+    private var topResumed = false
+    private var besideAnotherApp by mutableStateOf(false)
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        topResumed = isTopResumedActivity
+        lookBeside()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lookBeside()
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        lookBeside()
+    }
+
+    private fun lookBeside() {
+        besideAnotherApp = isInMultiWindowMode && !topResumed
+    }
+
     override fun attachBaseContext(newBase: Context) {
+        remakes = SettingsTransfer.of(newBase).remakes.value
         // From Android 13 on the system applies the app language; a choice kept from an older
         // Android moves there once. Before that the app puts its own choice over the device's.
         LanguageSetting.moveToSystemOnce(newBase)
@@ -112,9 +152,18 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        // An import can end when no page of it is open, so the activity itself takes its language.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SettingsTransfer.of(this@MainActivity).remakes.collect { if (it != remakes) recreate() }
+            }
+        }
         setContent {
             TastyTheme(darkTheme = true) {
-                CompositionLocalProvider(LocalAppKeys provides appKeys) {
+                CompositionLocalProvider(
+                    LocalAppKeys provides appKeys,
+                    LocalBesideAnotherApp provides besideAnotherApp,
+                ) {
                     // Inside the workspace's own area, so the popups end above the keyboard.
                     val question by questions.question.collectAsStateWithLifecycle()
                     val passphrase by passphrases.request.collectAsStateWithLifecycle()

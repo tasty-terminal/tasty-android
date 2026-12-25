@@ -24,7 +24,7 @@ import dev.tasty.android.net.SshPromptBroker
 import dev.tasty.android.net.remote.PeerKeyChange
 import dev.tasty.android.net.remote.RemoteTastyLinks
 import dev.tasty.android.net.remote.requestOpener
-import dev.tasty.android.settings.transfer.SettingsImport
+import dev.tasty.android.settings.transfer.SettingsTransfer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +40,7 @@ class TastyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Before any activity reads the language or the settings.
-        SettingsImport.finishPending(this)
+        SettingsTransfer.finishPending(this)
         val net = AppNet.of(this)
         if (!net.hub.start()) {
             // Only the cause's name: the activity's next start tries again.
