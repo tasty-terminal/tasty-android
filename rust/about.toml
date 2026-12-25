@@ -49,6 +49,13 @@ license = "MIT"
 path = "LICENSE"
 checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
 
+[tasty-account-hub.clarify]
+license = "MIT"
+
+[[tasty-account-hub.clarify.git]]
+path = "LICENSE"
+checksum = "7ae53ed65dbe27545b4f4996c41eb6af5db33696aeca3dc5ad58268d27992f4a"
+
 [tasty-ansi.clarify]
 license = "MIT"
 
@@ -359,6 +366,64 @@ license = "Apache-2.0"
 start = "Copyright (c) 2022, ARM Inc."
 end = "limitations under the License."
 checksum = "5da1689bf37250b1830a3fef701d9762f83264aa733fe16bc29cd6ba4dc9f7c7"
+
+# aws-lc-sys: one license file, which names the copyright holders of AWS-LC and of the code it took
+# from BoringSSL, OpenSSL, mlkem-native, mldsa-native, fiat-crypto, s2n-bignum and others, and holds
+# the text of every license. The whole file is listed once, under ISC; the texts of the other
+# licenses the crate needs are listed again from it, because cargo-about wants one for each.
+[aws-lc-sys.clarify]
+license = "Apache-2.0 AND BSD-3-Clause AND ISC AND MIT"
+
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "ISC"
+checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
+
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+start = "Apache License\nVersion 2.0, January 2004"
+end = "limitations under the License."
+checksum = "ab8d3d39e67a15d767b83f77557f821672c5399e8d6ffe63555b2e34dcbd128f"
+
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+start = "Permission is hereby granted, free of charge, to any person obtaining\na copy"
+end = "SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+checksum = "17eeb111a052462b64de9a5a56983f8d732922d8666ecbf20ede8f776b4c4df4"
+
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "BSD-3-Clause"
+start = "Redistribution and use in source"
+end = "POSSIBILITY OF SUCH DAMAGE."
+checksum = "a706755b059ee2c6b167fc53087e951d6d9e6886fb5e34fff10287b460b331ff"
+
+# aws-lc-rs (ISC AND (Apache-2.0 OR ISC)), used under ISC: its license file, and the headers of the
+# files it took from ring, whose copyright holders that file does not name. One header per holder,
+# chosen so that its years cover those of every other file.
+[aws-lc-rs.clarify]
+license = "ISC"
+
+[[aws-lc-rs.clarify.files]]
+path = "LICENSE"
+license = "ISC"
+checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+
+[[aws-lc-rs.clarify.files]]
+path = "src/constant_time.rs"
+license = "ISC"
+start = "Copyright 2015-2022 Brian Smith."
+end = "SPDX-License-Identifier: ISC"
+checksum = "33f23cbe85fb4d3feaadc016de20295e882b07b4f0d2114499c3941ce7fb9bf0"
+
+[[aws-lc-rs.clarify.files]]
+path = "src/debug.rs"
+license = "ISC"
+start = "Copyright 2018 Trent Clarke."
+end = "SPDX-License-Identifier: ISC"
+checksum = "aad30187adf20466bae03b15792f18ac08dbe01e97699bbf7ef381f860e8fec7"
 
 # These crates give their MIT text without a copyright line; the copyright statement is in another
 # file of the package, so that file is added. A clarification applies to every version of a crate:

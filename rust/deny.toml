@@ -34,8 +34,10 @@ allow = [
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception", # ar_archive_writer, build dependency of psm
   "BSD-2-Clause",                   # tasty-net-ssh-config (files ported from OpenSSH)
-  "BSD-3-Clause",                   # curve25519-dalek, ed25519-dalek, subtle, tasty-net-ssh-config
+  "BSD-3-Clause",                   # curve25519-dalek, ed25519-dalek, subtle, tasty-net-ssh-config,
+                                    # aws-lc-sys
   "ISC",                            # ring, rustls-webpki, untrusted (QUIC TLS of tasty-net-p2p),
+                                    # aws-lc-rs, aws-lc-sys (TLS of tasty-account-hub),
                                     # tasty-net-ssh-config
   "SSH-short",                      # tasty-net-ssh-config (the notice of OpenSSH's first author)
   "MPL-2.0",                        # UniFFI runtime and option-ext; file-level copyleft. The notice

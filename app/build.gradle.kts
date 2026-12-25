@@ -1,5 +1,7 @@
 import dev.detekt.gradle.Detekt
 import org.gradle.api.DefaultTask
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -14,6 +16,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import java.security.MessageDigest
 import javax.inject.Inject
 
 plugins {
@@ -145,6 +148,8 @@ abstract class CargoNdkBuild : DefaultTask() {
         exec.exec {
             workingDir = rustDir.get().asFile
             environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
+            // aws-lc-sys builds the AWS-LC it carries, never one that is installed on this machine.
+            environment("AWS_LC_SYS_USE_SYSTEM", "0")
             val targets = abis.get().flatMap { listOf("-t", it) }
             commandLine(
                 listOf("cargo", "ndk") + targets +
@@ -228,6 +233,47 @@ abstract class CopyNotice : DefaultTask() {
     }
 }
 
+/**
+ * Checks the Android part of the rustls-platform-verifier crate on the class path of one variant: the
+ * one file whose hash is written here, and the version of the crate in Cargo.lock. The library calls
+ * its classes through JNI, so another version would fail only when a certificate is checked.
+ */
+abstract class CheckRustlsVerifier : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val library: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val cargoLock: RegularFileProperty
+
+    @get:Input abstract val version: org.gradle.api.provider.Property<String>
+
+    @TaskAction
+    fun check() {
+        val crate =
+            Regex("name = \"rustls-platform-verifier-android\"\\r?\\nversion = \"([^\"]+)\"")
+                .findAll(cargoLock.get().asFile.readText())
+                .map { it.groupValues[1] }
+                .toList()
+        check(crate == listOf(version.get())) {
+            "Cargo.lock has rustls-platform-verifier-android $crate, but the app takes the library ${version.get()}"
+        }
+        val found =
+            library.files.map { file ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                file.name to hash.joinToString("") { "%02x".format(it) }
+            }
+        check(found.map { it.second } == listOf(SHA256)) {
+            "expected one rustls-platform-verifier library with the SHA-256 $SHA256, found $found"
+        }
+    }
+
+    companion object {
+        const val SHA256 = "aa021794230fbc2f0be355999e2cf67398dd563de066a2e17001ffbd0b69101b"
+    }
+}
+
 val rustWorkspace = rootProject.layout.projectDirectory.dir("rust")
 // Pass -Ptasty.rustAbis=x86_64 to build a single ABI while iterating on an emulator.
 val rustAbis =
@@ -272,6 +318,26 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyNotice, CopyNotice::outputDir)
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdkBuild, CargoNdkBuild::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(uniffiBindgen, UniffiBindgen::outputDir)
+
+        val variantName = variant.name.replaceFirstChar(Char::uppercase)
+        val checkRustlsVerifier =
+            tasks.register<CheckRustlsVerifier>("check${variantName}RustlsVerifier") {
+                // The files this variant packages, as they were downloaded.
+                library.from(
+                    variant.runtimeConfiguration.incoming
+                        .artifactView {
+                            attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+                            componentFilter { id ->
+                                id is ModuleComponentIdentifier &&
+                                    id.group == "org.rustls" &&
+                                    id.module == "rustls-platform-verifier"
+                            }
+                        }.files,
+                )
+                cargoLock.set(rustWorkspace.file("Cargo.lock"))
+                version.set(libs.versions.rustlsPlatformVerifier)
+            }
+        tasks.named { it == "pre${variantName}Build" }.configureEach { dependsOn(checkRustlsVerifier) }
     }
 }
 
@@ -302,6 +368,8 @@ dependencies {
     implementation(libs.jna) {
         artifact { type = "aar" }
     }
+    // What the Hub client's certificate check calls on Android.
+    implementation(libs.rustls.platform.verifier)
     debugImplementation(libs.androidx.compose.ui.tooling)
     // The empty activity that the Compose UI tests draw in.
     debugImplementation(libs.androidx.compose.ui.test.manifest)

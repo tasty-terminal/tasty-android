@@ -8,6 +8,8 @@
 -keep class * implements com.sun.jna.** { *; }
 -keep class uniffi.** { *; }
 -keep class dev.tasty.android.core.** { *; }
+# The certificate check of the Hub client calls these classes through JNI, by name.
+-keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
 # JNA's desktop helpers refer to AWT, which Android does not have.
 -dontwarn java.awt.**
 

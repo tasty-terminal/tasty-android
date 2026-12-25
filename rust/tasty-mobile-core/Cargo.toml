@@ -21,8 +21,11 @@ serde_json = { workspace = true, features = ["raw_value"] }
 # Network bindings, linked into the app library; the peer key store implements their trait.
 tasty-net-ffi.workspace = true
 tasty-net-frame.workspace = true
-# Settings document bindings, linked into the app library.
+# Settings document and Tasty Hub bindings, linked into the app library.
 tasty-account-ffi.workspace = true
+# The Hub client's TLS (aws-lc-rs, through reqwest). Only to offer X25519MLKEM768 first, which this
+# rustls version does with this feature alone. QUIC names ring itself and does not change.
+rustls = { version = "=0.23.46", default-features = false, features = ["prefer-post-quantum"] }
 # Ed25519 SSH user keys (ssh_key). The same version and features as tasty-net-identity uses for
 # the device key, so no other package comes in.
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
@@ -60,3 +63,16 @@ roxmltree = "0.21"
 # document's WebView needs no script. QuickJS has no network, DOM or file access. Its rquickjs-sys
 # is patched with the QuickJS bindings of the Android targets (../vendor/README.md).
 rquickjs = "=0.15.0"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Hands the app's Context to the certificate check of the Hub client (src/hub_tls.rs). The same
+# versions as reqwest uses: the check reads what is set in its own copy of the crate.
+jni = { version = "0.22", default-features = false }
+rustls-platform-verifier = "0.7.1"
+
+[dev-dependencies]
+# Both TLS users of the app in one process (tests/hub_before_quic.rs, tests/quic_before_hub.rs).
+# They are in the graph already, at these versions.
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+tasty-net-rendezvous = { git = "https://github.com/tasty-terminal/tasty-network", rev = "6ff920cfe99219d16c3402cbe28e449683588f68" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }

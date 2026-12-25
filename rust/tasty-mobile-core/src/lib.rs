@@ -12,13 +12,16 @@
 //! The UniFFI bindings of the Tasty network library (`tasty-net-ffi`) are linked into the same
 //! library, so one `.so` carries the exports of both crates. The bindings make or read the device
 //! key, and use the file store of `peer_store` as their trust store. The bindings of the settings
-//! document (`tasty-account-ffi`) are linked the same way.
+//! document and of the Tasty Hub client (`tasty-account-ffi`) are linked the same way; `hub_tls`
+//! prepares the certificate check of that client.
 
 mod attachment;
 #[cfg(test)]
 mod device;
 mod doc_render;
 mod file_change;
+#[cfg(target_os = "android")]
+mod hub_tls;
 mod image_decode;
 mod overview;
 mod peer_store;
@@ -49,6 +52,8 @@ pub use doc_render::{
     doc_render_html, doc_render_markdown, doc_render_svg,
 };
 pub use file_change::FileChange;
+#[cfg(target_os = "android")]
+pub use hub_tls::hub_tls_ready;
 pub use image_decode::{
     AppImageFormat, DecodedImage, ImageDecodeError, ImageExcess, ImageLimits, image_decode,
 };

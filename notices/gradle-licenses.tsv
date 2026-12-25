@@ -3,6 +3,7 @@
 # The license "platform" marks a BOM (key group:module only): it ships nothing and is left out.
 # Libraries with the same files are listed together, in the order of their first row, and the
 # files (relative to this folder) are printed once after them.
+# The POM of org.rustls names no license or holder; those are the ones of its repository.
 # key	license	holder (from the POM)	files
 androidx.activity	Apache-2.0	The Android Open Source Project	Apache-2.0.txt
 androidx.annotation	Apache-2.0	The Android Open Source Project	Apache-2.0.txt
@@ -34,6 +35,7 @@ org.jetbrains	Apache-2.0	JetBrains Team	Apache-2.0.txt
 org.jetbrains.kotlin	Apache-2.0	Kotlin Team	Apache-2.0.txt
 org.jetbrains.kotlinx	Apache-2.0	JetBrains Team	Apache-2.0.txt
 org.jspecify	Apache-2.0	Kevin Bourrillion	Apache-2.0.txt
+org.rustls:rustls-platform-verifier	MIT OR Apache-2.0, used under MIT	1Password	rust/rustls-platform-verifier.LICENSE-MIT
 net.java.dev.jna:jna	Apache-2.0 OR LGPL-2.1-or-later, used under Apache-2.0	Timothy Wall, Matthias Bläsing	jna/LICENSE jna/AL2.0
 androidx.compose:compose-bom	platform	-	-
 org.jetbrains.kotlinx:kotlinx-coroutines-bom	platform	-	-
