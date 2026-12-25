@@ -44,6 +44,7 @@ import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.remote.RoundPopup
 import dev.tasty.android.ui.remote.SecretPopup
 import dev.tasty.android.ui.theme.TastyTheme
+import io.github.tasty_terminal.tasty.R
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -160,11 +161,15 @@ class ShortFieldTest {
         rule.waitForIdle()
     }
 
-    private fun reach(what: SemanticsNodeInteraction) {
+    private fun reach(
+        what: SemanticsNodeInteraction,
+        least: Dp = ROW,
+        by: Dp = ROW,
+    ) {
         var drags = 0
-        while (!what.isWhole()) {
+        while (!what.isWhole(least)) {
             assertTrue("it is not reached", drags++ < MOST_DRAGS)
-            drag(ROW)
+            drag(by)
         }
     }
 
@@ -357,6 +362,66 @@ class ShortFieldTest {
         assertEquals(listOf("answer 0", "", "answer 2"), given)
     }
 
+    /** Whether it is all in view or all out of it. */
+    private fun SemanticsNodeInteraction.isNotCut(): Boolean {
+        val at = getUnclippedBoundsInRoot()
+        val view = inView()
+        return at.isIn(view) || at.bottom <= view.top + HALF || at.top >= view.bottom - HALF
+    }
+
+    @Test
+    fun scrolledBackToTheWordsOverAFieldNothingIsCut() {
+        val prompts = listOf("Password", "Code").map { SshQuestion.KeyboardInteractive.Line(it, true) }
+        open(340.px) {
+            RoundPopup(SshQuestion.KeyboardInteractive("", "", prompts), onAnswer = {}, onDismiss = {})
+        }
+
+        /** Goes to the end and back to the top, and looks at every place it rests on. */
+        fun look(
+            used: Int,
+            height: Int,
+        ) {
+            become(height.px)
+            assertTrue("field $used in $height", field(used).isWhole())
+            val asks =
+                rule.onAllNodes(
+                    hasText(rule.activity.getString(R.string.ssh_server_asks)),
+                    useUnmergedTree = true,
+                )
+            val lines = listOf(asks[0], words("Password"), asks[1], words("Code"))
+            val parts = lines + field(0) + field(1) + button(CANCEL)
+            for (by in listOf(ROW, -ROW)) {
+                val last = if (by > 0.dp) button(CANCEL) else words("Password")
+                repeat(DRAGS) { step ->
+                    drag(by)
+                    for ((index, part) in parts.withIndex()) {
+                        assertTrue("part $index in $height, field $used, by $by, step $step", part.isNotCut())
+                    }
+                }
+                assertTrue("its end in $height by $by", last.isWhole(LINE))
+                shot("round-short-$height-field-$used-${if (by > 0.dp) "end" else "back"}")
+            }
+        }
+        for (height in listOf(340, 390)) look(used = 0, height)
+        field(0).performImeAction()
+        rule.waitForIdle()
+        for (height in listOf(390, 620)) look(used = 1, height)
+    }
+
+    @Test
+    fun theWordsOverAPasswordAreReachedWhereTheFieldDoesNotFitUnderThem() {
+        val line = "Password for me@build.example.org"
+        open(200.px) { SecretPopup(TITLE, listOf(line), OK, onAnswer = {}, onDismiss = {}) }
+        assertTrue(field().isWhole())
+        reach(words(line), LINE, by = -ROW)
+        shot("secret-short-200-back")
+        reach(button(OK))
+        // Typing brings the field back.
+        field().performTextInput("a")
+        rule.waitForIdle()
+        assertTrue(field().isWhole())
+    }
+
     private companion object {
         const val AREA = "area"
         const val TITLE = "Rename tab"
@@ -367,6 +432,9 @@ class ShortFieldTest {
 
         /** A field, and the least a button is high. */
         val ROW = 48.dp
+
+        /** More than it takes from one end to the other. */
+        const val DRAGS = 12
 
         /** Less than a line of the smallest text. */
         val LINE = 12.dp

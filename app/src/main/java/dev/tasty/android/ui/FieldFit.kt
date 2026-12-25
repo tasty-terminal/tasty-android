@@ -60,9 +60,10 @@ internal data class FieldView(
 
     /** Where the scroll may rest: no part is cut at either edge, unless there is no other way to see all of one. */
     fun rests(parts: Collection<Part>): List<Int> {
-        val tops = parts.map { it.top }
+        // An edge of the view at an edge of a part, on either side of it.
+        val edges = parts.flatMap { listOf(it.top, it.bottom) }
         val clean =
-            (tops + parts.map { it.bottom - height } + listOf(0, from, most))
+            (edges + edges.map { it - height } + listOf(0, from, most))
                 .filter { at -> at in 0..most && parts.none { it.isCutAt(at) || it.isCutAt(at + height) } }
         val hidden = parts.filter { part -> clean.none { shows(part, it) } }.map { it.top }.filter { it in 0..most }
         return (clean + hidden).distinct().sorted()

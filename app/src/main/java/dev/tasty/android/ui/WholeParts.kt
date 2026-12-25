@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -33,6 +35,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -184,6 +188,16 @@ internal fun rememberRestingFling(
                 }
             }
         }
+    // An end of the scroll need not be a place to rest: a drag against it stays there, whatever the fling does.
+    LaunchedEffect(state) {
+        // Before anything moved it stands where it was opened, and that stays.
+        snapshotFlow { state.isScrollInProgress }.drop(1).collect { moving ->
+            val rest = if (moving) null else stops()?.minByOrNull { abs(it - state.value) }
+            // It goes there once, wherever that ends. The wait keeps the collector from its own movement, which
+            // would begin again without end. A finger that comes meanwhile cancels the movement and nothing else.
+            if (rest != null && rest != state.value) launch { state.animateScrollTo(rest) }.join()
+        }
+    }
     return rememberSnapFlingBehavior(snap)
 }
 

@@ -132,4 +132,37 @@ class FieldFitTest {
             }
         }
     }
+
+    /** Two questions of a sign-in: a line and the field under it, twice, and a button. */
+    private val questions =
+        listOf(Part(4, 23), Part(31, 79), Part(87, 106), Part(114, 162), Part(166, 214))
+
+    @Test
+    fun itRestsOnACutOnlyWhereAPartCannotBeSeenWithoutOne() {
+        val runs = (0..8).map { run(it) to 0 } + listOf(1, 3).map { questions to it }
+        for ((parts, field) in runs) {
+            for (room in 48..parts.last().bottom + 3) {
+                val foot = if (parts === questions) parts[field].bottom else parts[parts.size - 2].bottom
+                val view = view(parts, room, parts[field], foot)
+                val clean = (0..view.most).filter { cutAt(parts, view, it).isEmpty() }
+                for (at in view.rests(parts).filter { it !in clean }) {
+                    val what = "${parts.size} parts in $room, field $field, at $at"
+                    assertTrue(what, parts.any { part -> part.top == at && clean.none { view.shows(part, it) } })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun scrolledBackToTheWordsOverAFieldNothingIsCut() {
+        // At the second question; back at the first line, the first field is whole under it.
+        val view = view(questions, 80, questions[3], questions[3].bottom)
+        val back = view.rests(questions).filter { view.shows(questions[0], it) }
+        assertTrue(back.isNotEmpty())
+        for (at in back) assertEquals("at $at", emptyList<Part>(), cutAt(questions, view, at))
+        // Three lines under a field: between the field and the button they stand whole.
+        val three = run(3)
+        val under = view(three, 66)
+        for (at in under.rests(three)) assertEquals("at $at", emptyList<Part>(), cutAt(three, under, at))
+    }
 }
