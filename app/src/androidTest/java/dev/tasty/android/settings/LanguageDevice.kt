@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import dev.tasty.android.MainActivity
+import dev.tasty.android.ui.awaitIdle
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The device and the app's stored language, as the language tests set and read them. */
@@ -105,7 +106,7 @@ internal object LanguageDevice {
     fun activity(): MainActivity {
         var found: MainActivity? = null
         await("an activity on screen") {
-            instrumentation.waitForIdleSync()
+            instrumentation.awaitIdle()
             instrumentation.runOnMainSync {
                 found =
                     ActivityLifecycleMonitorRegistry
@@ -144,9 +145,9 @@ internal object LanguageDevice {
 
     /** Lets a change the system started reach the screen. */
     fun settle() {
-        instrumentation.waitForIdleSync()
+        instrumentation.awaitIdle()
         SystemClock.sleep(1500)
-        instrumentation.waitForIdleSync()
+        instrumentation.awaitIdle()
     }
 
     /** Counts the activities made while [block] runs. */

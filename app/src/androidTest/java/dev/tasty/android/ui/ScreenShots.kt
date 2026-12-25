@@ -18,10 +18,10 @@ internal object ScreenShots {
     const val DIR = "l2a-shots"
     private const val SETTLE_MS = 700L
 
-    /** Saves the screen as it is once the app is idle, as `api<level>-<name>.png`. */
+    /** Saves the screen as it is once the app is idle, or does not come to rest, as `api<level>-<name>.png`. */
     fun shot(name: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.waitForIdleSync()
+        instrumentation.awaitIdle()
         Thread.sleep(SETTLE_MS)
         val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         val dir = File(checkNotNull(instrumentation.targetContext.getExternalFilesDir(null)), DIR)
