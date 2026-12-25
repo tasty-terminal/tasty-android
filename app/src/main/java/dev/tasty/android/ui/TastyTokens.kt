@@ -130,6 +130,9 @@ object TastyTokens {
     /** `spinner-duration`, in milliseconds: one pass of an indeterminate progress bar. */
     const val SPINNER_DURATION_MILLIS = 900
 
+    /** `motion-busy-delay`, in milliseconds: work shows that it goes on once it takes longer. */
+    const val MOTION_BUSY_DELAY_MILLIS = 200L
+
     /** `line-height-ui`: one line of UI text, as a multiple of its type size. */
     val lineHeightUi = 1.4.em
 

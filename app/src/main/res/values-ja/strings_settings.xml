@@ -13,7 +13,7 @@
   <string name="settings_accessibility">ユーザー補助</string>
   <string name="settings_transfer">インポートとエクスポート</string>
   <string name="transfer_export">設定をエクスポート</string>
-  <string name="transfer_export_detail">言語、キーバインド、かんたん操作、フローティングキー</string>
+  <string name="transfer_export_detail">ファイルに含める項目を選択</string>
   <string name="transfer_import">設定をインポート</string>
   <string name="transfer_import_detail">適用前に変更内容を表示</string>
   <string name="transfer_exported">%1$s を保存しました</string>
@@ -23,11 +23,89 @@
   <string name="transfer_unreadable">ファイルを読み込めませんでした。</string>
   <string name="transfer_imported">設定をインポートしました</string>
   <string name="transfer_preview_title">設定をインポート</string>
-  <plurals name="transfer_preview_summary">
-    <item quantity="other">設定が%1$d件変わります。他は変わりません。</item>
-  </plurals>
+  <string name="transfer_preview_summary">選択した項目は現在の設定を置き換えます。ただし、レイアウトは予備のレイアウトに追加されます。ほかの項目はそのままです。</string>
   <string name="transfer_same_title">変更なし</string>
-  <string name="transfer_same_body">ファイルの設定は現在の設定と同じです。</string>
+  <string name="transfer_same_body">インポートできる項目はすべて現在の設定と同じです。</string>
+  <string name="transfer_file_heading">ファイル</string>
+  <string name="transfer_plain">ファイルは暗号化されません。ファイルを持っている人は誰でも内容を読めます。</string>
+  <string name="transfer_draft_export">未保存のキーバインドの変更は含まれません。</string>
+  <string name="transfer_draft_import">未保存のキーバインドの変更は失われます。</string>
+  <string name="transfer_save_file">ファイルに保存</string>
+  <string name="transfer_over_title">サイズが大きすぎて保存できません</string>
+  <string name="transfer_over_body">設定のサイズは %1$s で、上限は %2$s です。一部の項目を外すか、小さいアイコンを使ってください。</string>
+  <string name="transfer_newer">新しいバージョンの Tasty で保存されています。アプリを更新してから、もう一度インポートしてください。</string>
+  <string name="transfer_failed_title">設定を適用できませんでした</string>
+  <string name="transfer_failed_body">インポートをキャンセルしました。</string>
+  <string name="transfer_can_heading">インポート可能</string>
+  <string name="transfer_unused">Android では未使用</string>
+  <string name="transfer_unread_heading">読み込み不可</string>
+  <string name="transfer_unknown">このバージョンでは認識できません</string>
+  <string name="transfer_part_newer">新しい形式で保存されています</string>
+  <string name="transfer_invalid">無効な値があります</string>
+  <string name="transfer_icon_over">%1$s を超えるアイコンがあります</string>
+  <string name="transfer_none_title">インポートする項目なし</string>
+  <string name="transfer_none_body">Android で使える設定がありません。</string>
+  <plurals name="transfer_changes">
+    <item quantity="other">変更%1$d件</item>
+  </plurals>
+  <string name="transfer_no_change">変更なし</string>
+  <string name="transfer_show">%1$sの変更内容を表示</string>
+  <string name="transfer_other_platform">%1$s で保存されました。</string>
+  <plurals name="transfer_reset_here">
+    <item quantity="other">設定%1$d件が含まれていないため、初期設定に戻ります。</item>
+  </plurals>
+  <plurals name="transfer_default_taken">
+    <item quantity="other">アクション%1$d件が含まれていません。初期設定のショートカットの一部またはすべては、他のアクションが使用しているため割り当てられません。</item>
+  </plurals>
+  <plurals name="transfer_left_out">
+    <item quantity="other">ここでは使えない値が%1$d個除外されます。</item>
+  </plurals>
+  <string name="transfer_add">%1$d件追加</string>
+  <string name="transfer_add_none">追加なし</string>
+  <string name="transfer_add_note">予備のレイアウトに追加します。有効なレイアウトは変わりません。</string>
+  <plurals name="transfer_add_same">
+    <item quantity="other">同じレイアウトがすでにあるため、%1$d件は除外します。</item>
+  </plurals>
+  <string name="transfer_replace_buttons">現在のボタン、メニュー、アイコンが置き換わります。</string>
+  <string name="transfer_replace_pad">現在のサイズ、キー、アイコンが置き換わります。</string>
+  <string name="transfer_reading">ファイルを読み込み中</string>
+  <string name="transfer_saving">ファイルを保存中</string>
+  <string name="transfer_applying">設定を適用中</string>
+  <string name="transfer_file_over">ファイルのサイズが設定ファイルの上限である %1$s を超えています。</string>
+  <string name="transfer_file_damaged">ファイルが破損しているため、設定を読み込めません。</string>
+  <string name="transfer_not_made">Tasty で保存する設定を準備できませんでした。何も保存されていません。</string>
+  <string name="transfer_none_out">選択した項目の中に保存できる項目がありません。</string>
+  <string name="transfer_export_partial">ファイルがないか、内容が不完全な可能性があります。使う前にファイルを確認するか、もう一度エクスポートしてください。</string>
+  <string name="transfer_out_parts">次の項目は保存できない値を含むため、除外されました：%1$s。</string>
+  <plurals name="transfer_out_icons">
+    <item quantity="other">アイコン%1$d個を保存できませんでした。それらを使う項目はアイコンなしで保存しました。</item>
+  </plurals>
+  <string name="transfer_out_changed">保存したコピーでは、設定の形式に合わない値は、既定値または許容される値のうち最も近い値に変更しました。このデバイスの設定は変更されていません。項目：%1$s。</string>
+  <string name="transfer_language_unknown">このアプリは言語 %1$s に対応していないため、デバイスの言語に従います。</string>
+  <string name="transfer_unfinished_title">インポートが完了していません</string>
+  <string name="transfer_unfinished_body">インポートが完了せず、元の状態にも戻らなかったため、一部の設定が変更された可能性があります。もう一度お試しください。Tasty も起動するたびに再試行します。</string>
+  <string name="transfer_earlier">前回のインポートがまだ完了していません。今回のインポートでは何も変更されていません。「適用」をタップして再試行してください。</string>
+  <string name="transfer_earlier_first">前回のインポートが完了していなかったため、今回のインポートは開始されませんでした。今回のインポートでは何も変更されていません。今回のインポートを最初からやり直してください。</string>
+  <string name="transfer_earlier_cancelled">前回のインポートをキャンセルしました。</string>
+  <string name="transfer_updated_title">更新された一覧を確認</string>
+  <string name="transfer_updated_body">インポートによる変更内容が、先ほどの一覧に表示されていた内容と異なります。何もインポートされていません。次の項目を確認してから、もう一度「適用」をタップしてください：%1$s</string>
+  <string name="transfer_changed">一覧の作成後に、このデバイスの設定が変更されました。今回のインポートでは何も変更されていません。最初からやり直して、新しい一覧を確認してください。</string>
+  <string name="transfer_check">結果を確認</string>
+  <plurals name="count_active">
+    <item quantity="other">有効なレイアウト%1$d件</item>
+  </plurals>
+  <string name="part_appearance">外観</string>
+  <string name="part_theme">テーマ</string>
+  <string name="part_terminal_input">ターミナル入力</string>
+  <string name="part_notification">通知</string>
+  <string name="part_overlay">オーバーレイ</string>
+  <string name="part_modifier_hint">修飾キーのヒント</string>
+  <string name="part_remote_attach">リモート接続</string>
+  <string name="part_task_pipeline">タスクパイプライン</string>
+  <string name="part_anomaly_detection">異常検出</string>
+  <string name="part_child_graph">子エージェントのグラフ</string>
+  <string name="part_performance">パフォーマンス</string>
+  <string name="part_plugin_settings">プラグイン設定</string>
   <string name="compare_now">現在: %1$s</string>
   <string name="compare_none">なし</string>
   <string name="value_on">オン</string>

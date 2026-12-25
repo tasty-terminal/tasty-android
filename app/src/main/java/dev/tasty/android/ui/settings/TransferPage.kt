@@ -1,344 +1,306 @@
 package dev.tasty.android.ui.settings
 
-import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.tasty.android.settings.AppLanguage
-import dev.tasty.android.settings.AppSettings
-import dev.tasty.android.settings.LanguageSetting
-import dev.tasty.android.settings.SettingsChanges
-import dev.tasty.android.settings.SettingsFile
-import dev.tasty.android.ui.PageBandView
-import dev.tasty.android.ui.TastyIcons
-import dev.tasty.android.ui.languageLabel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import dev.tasty.android.settings.transfer.ImportFailure
+import dev.tasty.android.settings.transfer.LeftOut
+import dev.tasty.android.settings.transfer.ReadProblem
+import dev.tasty.android.settings.transfer.SettingsTransfer
+import dev.tasty.android.settings.transfer.TransferOutcome
+import dev.tasty.android.settings.transfer.TransferState
+import dev.tasty.android.settings.transfer.UnfinishedImport
+import dev.tasty.android.ui.LocalBesideAnotherApp
+import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.FeedbackTone
-import dev.tasty.android.ui.parts.FormBar
 import dev.tasty.android.ui.parts.FrameButton
 import dev.tasty.android.ui.parts.GroupHeading
-import dev.tasty.android.ui.parts.KeyChips
-import dev.tasty.android.ui.parts.LineKind
 import dev.tasty.android.ui.parts.ListRow
 import dev.tasty.android.ui.parts.PageFrame
-import dev.tasty.android.ui.parts.Replace
+import dev.tasty.android.ui.parts.ProgressRow
+import dev.tasty.android.ui.parts.Reason
+import dev.tasty.android.ui.parts.RemoteText
 import dev.tasty.android.ui.parts.RowList
-import dev.tasty.android.ui.parts.RowValue
-import dev.tasty.android.ui.remote.displayName
+import dev.tasty.android.ui.parts.lineHeight
 import io.github.tasty_terminal.tasty.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.IOException
+import uniffi.tasty_account.limits
+import kotlin.math.roundToInt
+import dev.tasty.android.ui.TastyTokens as T
 
 /**
- * Settings › Import and export: Export saves every setting to a file the user picks; Import reads
- * one and hands it to [onImported], which shows what it changes. Results are bands over the rows.
+ * Settings › Import and export: the way to the page that picks what goes to a file, and the system's
+ * picker of a file to import. How things ended stands over the rows, each in a band of its own: an
+ * import that has not ended, then what went out, then what came in, the newest first in each. What
+ * is under way follows them.
  */
 @Composable
 internal fun TransferPage(
     nav: SettingsNav,
-    onImported: (HeldImport) -> Unit,
+    transfer: SettingsTransfer,
+    state: TransferState,
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    val page = SettingsPage.Transfer
-    val fileName = stringResource(R.string.transfer_file_name)
-    val exporter =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                val name = nameOf(context, uri) ?: fileName
-                val failure =
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val text = currentSettings(context).toJson().toString(2)
-                            val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
-                            out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                            null
-                        } catch (e: IOException) {
-                            e
-                        } catch (e: SecurityException) {
-                            e
-                        }
-                    }
-                nav.band(
-                    page,
-                    if (failure == null) {
-                        PageBand(FeedbackTone.Success, resources.getString(R.string.transfer_exported, name))
-                    } else {
-                        PageBand(
-                            FeedbackTone.Error,
-                            failure.localizedMessage ?: resources.getString(R.string.transfer_unreadable),
-                            resources.getString(R.string.transfer_export_failed, name),
-                        )
-                    },
-                )
-            }
-        }
     val importer =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                val name = nameOf(context, uri) ?: uri.lastPathSegment.orEmpty()
-                val failed = { why: Int ->
-                    nav.band(
-                        page,
-                        PageBand(
-                            FeedbackTone.Error,
-                            resources.getString(why),
-                            resources.getString(R.string.transfer_import_failed, name),
-                        ),
-                    )
-                }
-                val text = withContext(Dispatchers.IO) { readText(context, uri) }
-                if (text == null) {
-                    failed(R.string.transfer_unreadable)
-                    return@launch
-                }
-                when (val parsed = withContext(Dispatchers.Default) { SettingsFile.parse(text) }) {
-                    SettingsFile.Parsed.NotSettings -> {
-                        failed(R.string.transfer_not_settings)
-                    }
-
-                    is SettingsFile.Parsed.Read -> {
-                        nav.band(page, null)
-                        onImported(HeldImport(name, parsed.file))
-                    }
-                }
-            }
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) transfer.read(uri) else transfer.pickerClosed()
         }
+    // The answer comes before the page is in front again. Without one the picker is gone all the same.
+    LifecycleResumeEffect(transfer) {
+        transfer.pickerClosed()
+        onPauseOrDispose {}
+    }
+    val reading = isLate(state.reading)
+    val saving = isLate(state.saving.firstOrNull())
     PageFrame(stringResource(R.string.settings_transfer), onBack = nav::up) {
         RowList {
-            item { PageBandView(nav, page) }
+            state.unfinished?.let { item { UnfinishedBand(it, transfer::tryAgain) } }
+            for (result in state.exports + state.imports) {
+                item {
+                    key(result.id) {
+                        ResultBand(
+                            result.outcome,
+                            onClose = { transfer.close(result.id) },
+                            modifier = Modifier.seenOnScreen { transfer.seen(result.id) },
+                        )
+                    }
+                }
+            }
+            if (reading) {
+                item {
+                    ProgressRow(
+                        stringResource(R.string.transfer_reading),
+                        cancel = { FrameButton(stringResource(R.string.btn_cancel), transfer::cancelReading) },
+                    )
+                }
+            }
+            if (saving) item { ProgressRow(stringResource(R.string.transfer_saving)) }
+            item { GroupHeading(stringResource(R.string.transfer_file_heading)) }
             item {
                 ListRow(
                     stringResource(R.string.transfer_export),
                     detail = stringResource(R.string.transfer_export_detail),
-                ) { exporter.launch(fileName) }
+                    chevron = true,
+                ) {
+                    // It starts with everything picked, whatever an earlier one was left with.
+                    transfer.closeExport()
+                    nav.open(SettingsPage.Export)
+                }
             }
             item {
                 ListRow(
                     stringResource(R.string.transfer_import),
                     detail = stringResource(R.string.transfer_import_detail),
-                ) { importer.launch(arrayOf("*/*")) }
+                ) {
+                    if (transfer.askForImport()) importer.launch(arrayOf("*/*"))
+                }
             }
         }
     }
 }
 
 /**
- * The settings in effect as a file: the saved keys, not a draft, and the SVGs the buttons and the floating
- * keys use.
+ * Calls [onSeen] once a line of the band this is on is in view while the app is in front: neither
+ * another app's window nor one of the system over it counts as seen, nor does a band of which only
+ * the room over its words shows. Beside another app that has the input it is in front all the same.
  */
-private fun currentSettings(context: Context): SettingsFile {
-    val settings = AppSettings.of(context)
-    val easy = settings.easy.value
-    val svgs =
-        easy.icons.keys
-            .mapNotNull { file -> settings.iconBytes(file)?.let { file to it } }
-            .toMap()
-    return SettingsFile(
-        language = LanguageSetting.of(context).current().stored,
-        keys = settings.keys.value,
-        easy = easy.copy(icons = easy.icons.filterKeys { it in svgs }),
-        svgs = svgs,
-        pad = settings.pad.value,
+@Composable
+private fun Modifier.seenOnScreen(onSeen: () -> Unit): Modifier {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val uncovered = LocalWindowInfo.current.isWindowFocused || LocalBesideAnotherApp.current
+    val front = lifecycle.isAtLeast(Lifecycle.State.RESUMED) && uncovered
+    val line = with(LocalDensity.current) { (T.spaceMd + lineHeight(T.fontSizeBody)).toPx().roundToInt() }
+    var shown by remember { mutableIntStateOf(0) }
+    val inView = shown >= line
+    LaunchedEffect(front, inView) { if (front && inView) onSeen() }
+    return onGloballyPositioned { shown = it.boundsInWindow().height.roundToInt() }
+}
+
+/** The import the disk let end neither way. It is a condition, so it cannot be closed. */
+@Composable
+private fun UnfinishedBand(
+    unfinished: UnfinishedImport,
+    onTryAgain: () -> Unit,
+) = Band(
+    tone = FeedbackTone.Warning,
+    title = stringResource(R.string.transfer_unfinished_title),
+    text = stringResource(R.string.transfer_unfinished_body),
+    actions = {
+        FrameButton(stringResource(R.string.btn_try_again), onTryAgain, enabled = unfinished.trying == null)
+    },
+    busy = isLate(unfinished.trying),
+)
+
+@Composable
+private fun ResultBand(
+    outcome: TransferOutcome,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    when (outcome) {
+        is TransferOutcome.Exported -> {
+            ExportedBand(outcome, onClose, modifier)
+        }
+
+        is TransferOutcome.ExportFailed -> {
+            NotSavedBand(
+                stringResource(R.string.transfer_export_partial),
+                outcome.name,
+                outcome.detail,
+                onClose,
+                modifier,
+            )
+        }
+
+        is TransferOutcome.Imported -> {
+            val imported = stringResource(R.string.transfer_imported)
+            val earlier = stringResource(R.string.transfer_earlier_cancelled).takeIf { outcome.earlierCancelled }
+            Band(
+                modifier,
+                FeedbackTone.Success,
+                title = imported.takeIf { earlier != null },
+                text = earlier ?: imported,
+                onClose = onClose,
+            )
+        }
+
+        is TransferOutcome.NotRead -> {
+            Band(
+                modifier,
+                FeedbackTone.Error,
+                title = stringResource(R.string.transfer_import_failed, outcome.name),
+                text = words(outcome.problem),
+                onClose = onClose,
+            )
+        }
+
+        is TransferOutcome.ImportFailed -> {
+            val why =
+                when (outcome.why) {
+                    ImportFailure.Cancelled -> R.string.transfer_failed_body
+                    ImportFailure.NotStarted -> R.string.transfer_earlier_first
+                    ImportFailure.SettingsChanged -> R.string.transfer_changed
+                }
+            ImportFailedBand(stringResource(why), outcome.earlierCancelled, onClose, modifier, outcome.name)
+        }
+
+        TransferOutcome.EarlierCancelled -> {
+            EarlierCancelledBand(onClose, modifier)
+        }
+    }
+}
+
+/** What was saved, and how it differs from what the device has. */
+@Composable
+private fun ExportedBand(
+    outcome: TransferOutcome.Exported,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    val saved = stringResource(R.string.transfer_exported, outcome.name)
+    val left = outcome.left
+    if (left == LeftOut.NONE) {
+        Band(modifier, FeedbackTone.Success, text = saved, onClose = onClose)
+        return
+    }
+    val refused = sectionList(left.refused)
+    val repaired = sectionList(left.repaired)
+    Band(
+        modifier,
+        if (left.loses) FeedbackTone.Warning else FeedbackTone.Info,
+        title = saved,
+        text =
+            sentences(
+                if (left.refused.isEmpty()) null else stringResource(R.string.transfer_out_parts, refused),
+                if (left.icons == 0) {
+                    null
+                } else {
+                    pluralStringResource(R.plurals.transfer_out_icons, left.icons, left.icons)
+                },
+                if (left.repaired.isEmpty()) null else stringResource(R.string.transfer_out_changed, repaired),
+            ),
+        onClose = onClose,
     )
 }
 
-private fun nameOf(
-    context: Context,
-    uri: Uri,
-): String? = runCatching { displayName(context.contentResolver, uri) }.getOrNull()
-
-/** The text of the file at [uri], or null when it cannot be read or is larger than a settings file can be. */
-private fun readText(
-    context: Context,
-    uri: Uri,
-): String? =
-    try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(BUFFER)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                out.write(buffer, 0, read)
-                if (out.size() > MOST_BYTES) return null
-            }
-            out.toString(Charsets.UTF_8.name())
-        }
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
-        null
-    }
-
-private const val BUFFER = 8192
-
-/** The most a settings file can be: its settings and ten SVGs at their largest, with room. */
-private const val MOST_BYTES = 8 * 1024 * 1024
-
-/** A file picked to import: its [name] and what it holds. */
-class HeldImport(
-    val name: String,
-    val file: SettingsFile,
+/** The file [name] was not saved, or not all of it. [detail] is what the system or the library said. */
+@Composable
+internal fun NotSavedBand(
+    text: String,
+    name: String,
+    detail: String?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) = Band(
+    modifier,
+    FeedbackTone.Error,
+    title = stringResource(R.string.transfer_export_failed, name),
+    text = text,
+    detail = detail?.takeIf { it.isNotBlank() }?.let { { RemoteText(stringResource(R.string.text_details), it) } },
+    onClose = onClose,
 )
 
-/**
- * What an imported file changes, by the Settings page's groups, and Apply. Apply changes them all
- * and goes back to Import and export with a band; Cancel and back change nothing.
- */
+/** An import that changed nothing. [name] is its file, where nothing else on the page says which one it was. */
 @Composable
-internal fun ImportPreview(
-    held: HeldImport,
-    nav: SettingsNav,
+internal fun ImportFailedBand(
+    text: String,
+    earlierCancelled: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    name: String? = null,
 ) {
-    val context = LocalContext.current
-    val activity = LocalActivity.current
-    val settings = AppSettings.of(context)
-    val language = LanguageSetting.of(context)
-    val keys by settings.keys.collectAsStateWithLifecycle()
-    val easy by settings.easy.collectAsStateWithLifecycle()
-    val pad by settings.pad.collectAsStateWithLifecycle()
-    val nowLanguage = language.current()
-    val now =
-        SettingsFile(
-            language = nowLanguage.stored,
-            keys = keys,
-            easy = easy,
-            svgs =
-                easy.icons.keys
-                    .mapNotNull { f -> settings.iconBytes(f)?.let { f to it } }
-                    .toMap(),
-            pad = pad,
-        )
-    // A language the app does not have cannot be chosen, so it is no change.
-    val fileLanguage = AppLanguage.fromStored(held.file.language)
-    val file = held.file.over(now, if (fileLanguage is AppLanguage.NotFound) now.language else held.file.language)
-    val changes = file.changesFrom(now)
-    val imported = stringResource(R.string.transfer_imported)
-    val apply = {
-        if (changes.keys.isNotEmpty()) {
-            settings.saveKeys(file.keys)
-            settings.keyDraft.value = null
-        }
-        if (changes.controls) settings.replaceControls(file.easy, file.pad ?: pad, file.svgs)
-        nav.up()
-        nav.band(SettingsPage.Transfer, PageBand(FeedbackTone.Success, imported))
-        // Last, as before Android 13 it makes the activity again.
-        if (changes.language && language.choose(AppLanguage.fromStored(file.language))) activity?.recreate()
-    }
-    PageFrame(
-        stringResource(R.string.transfer_preview_title),
-        onBack = nav::up,
-        sub = held.name,
-        bar = {
-            FormBar {
-                FrameButton(stringResource(R.string.btn_cancel), nav::up)
-                FrameButton(stringResource(R.string.btn_apply), apply, primary = true, enabled = changes.count > 0)
-            }
-        },
-    ) {
-        if (changes.count == 0) {
-            Replace(
-                stringResource(R.string.transfer_same_title),
-                Modifier.fillMaxSize(),
-                tone = FeedbackTone.Empty,
-                glyph = TastyIcons.file,
-                body = stringResource(R.string.transfer_same_body),
-            )
-        } else {
-            ImportRows(changes, now, file, nowLanguage)
-        }
-    }
+    val earlier = stringResource(R.string.transfer_earlier_cancelled).takeIf { earlierCancelled }
+    Band(
+        modifier,
+        FeedbackTone.Error,
+        title = stringResource(R.string.transfer_failed_title),
+        text = sentences(text, earlier),
+        detail = name?.let { { Reason(it) } },
+        onClose = onClose,
+    )
 }
 
 @Composable
-private fun ImportRows(
-    changes: SettingsChanges,
-    now: SettingsFile,
-    file: SettingsFile,
-    nowLanguage: AppLanguage,
-) {
-    val none = stringResource(R.string.compare_none)
-    RowList {
-        item {
-            SummaryText(pluralStringResource(R.plurals.transfer_preview_summary, changes.count, changes.count))
+internal fun EarlierCancelledBand(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) = Band(modifier, FeedbackTone.Info, text = stringResource(R.string.transfer_earlier_cancelled), onClose = onClose)
+
+@Composable
+private fun words(problem: ReadProblem): String =
+    when (problem) {
+        ReadProblem.TooLarge -> {
+            stringResource(R.string.transfer_file_over, shortSize(limits().documentBytes.toLong()))
         }
-        var rule = false
-        if (changes.language) {
-            rule = true
-            item { GroupHeading(stringResource(R.string.settings_general)) }
-            item {
-                ListRow(
-                    stringResource(R.string.settings_language),
-                    detail = stringResource(R.string.compare_now, languageLabel(nowLanguage)),
-                    end = { RowValue(languageLabel(AppLanguage.fromStored(file.language))) },
-                )
-            }
+
+        ReadProblem.NotSettings -> {
+            stringResource(R.string.transfer_not_settings)
         }
-        if (changes.keys.isNotEmpty()) {
-            val headed = rule
-            rule = true
-            item { GroupHeading(stringResource(R.string.settings_keys), rule = headed) }
-            for (action in changes.keys) {
-                item {
-                    val was = now.keys[action].joinToString(", ") { it.label }
-                    ListRow(
-                        stringResource(action.label),
-                        detail = stringResource(R.string.compare_now, was.ifEmpty { none }),
-                        detailKind = if (was.isEmpty()) LineKind.Plain else LineKind.Mono,
-                        end = { KeyChips(file.keys[action], none) { stringResource(R.string.keybind_more, it) } },
-                    )
-                }
-            }
+
+        ReadProblem.Newer -> {
+            stringResource(R.string.transfer_newer)
         }
-        if (changes.controls) {
-            item { GroupHeading(stringResource(R.string.settings_accessibility), rule = rule) }
-            if (changes.buttons) {
-                item {
-                    val was = now.easy.buttons.size
-                    val next = file.easy.buttons.size
-                    ListRow(
-                        stringResource(R.string.a11y_buttons),
-                        detail =
-                            stringResource(
-                                R.string.compare_now,
-                                pluralStringResource(R.plurals.count_buttons, was, was),
-                            ),
-                        end = { RowValue(pluralStringResource(R.plurals.count_buttons, next, next)) },
-                    )
-                }
-            }
-            val was = now.pad
-            val next = file.pad
-            if (was != null && next != null && changes.padKeys) {
-                item {
-                    ListRow(
-                        stringResource(R.string.pad_layout),
-                        detail =
-                            stringResource(
-                                R.string.compare_now,
-                                pluralStringResource(R.plurals.count_keys, was.count, was.count),
-                            ),
-                        end = { RowValue(pluralStringResource(R.plurals.count_keys, next.count, next.count)) },
-                    )
-                }
-            }
+
+        ReadProblem.Damaged -> {
+            stringResource(R.string.transfer_file_damaged)
+        }
+
+        ReadProblem.Unreadable -> {
+            stringResource(R.string.transfer_unreadable)
         }
     }
-}

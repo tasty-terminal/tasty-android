@@ -4,11 +4,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -16,11 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tasty.android.settings.AppLanguage
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.LanguageSetting
+import dev.tasty.android.settings.transfer.SettingsTransfer
 import dev.tasty.android.ui.parts.Band
 import dev.tasty.android.ui.parts.GroupHeading
 import dev.tasty.android.ui.parts.ListRow
@@ -30,9 +35,9 @@ import dev.tasty.android.ui.parts.PageFrame
 import dev.tasty.android.ui.parts.RowList
 import dev.tasty.android.ui.parts.RowValue
 import dev.tasty.android.ui.settings.ButtonsPages
+import dev.tasty.android.ui.settings.ExportPage
 import dev.tasty.android.ui.settings.FloatingKeysPages
-import dev.tasty.android.ui.settings.HeldImport
-import dev.tasty.android.ui.settings.ImportPreview
+import dev.tasty.android.ui.settings.ImportPages
 import dev.tasty.android.ui.settings.KeysPages
 import dev.tasty.android.ui.settings.LayoutsPages
 import dev.tasty.android.ui.settings.PageBand
@@ -51,15 +56,27 @@ import io.github.tasty_terminal.tasty.R
 fun SettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    transfer: SettingsTransfer = SettingsTransfer.of(LocalContext.current),
 ) {
     var stack by rememberSaveable(stateSaver = STACK_SAVER) { mutableStateOf(listOf<SettingsPage>(SettingsPage.Root)) }
     val bands = remember { mutableStateMapOf<String, PageBand>() }
-    val nav = SettingsNav(stack, { stack = it }, bands, onClose)
-    var imported by remember { mutableStateOf<HeldImport?>(null) }
+    val files by transfer.state.collectAsStateWithLifecycle()
+    val nav =
+        SettingsNav(stack, { next ->
+            transfer.left(stack - next.toSet(), next.last())
+            stack = next
+        }, bands, onClose)
+    ClosesWithSettings { transfer.left(stack, now = null) }
+    val held = files.held
+    // Without its content an import is over: applied, or lost with the process that read it.
+    val over = held == null && nav.page.ofImport
+    LaunchedEffect(over) { if (over) nav.upTo(SettingsPage.Transfer) }
+    val opens = held != null && !files.picking && nav.page == SettingsPage.Transfer
+    LaunchedEffect(opens) { if (opens) nav.open(SettingsPage.Import) }
     Box(modifier.fillMaxSize()) {
-        when (val page = nav.page) {
+        when (val page = if (over) SettingsPage.Transfer else nav.page) {
             SettingsPage.Root -> {
-                RootPage(nav)
+                RootPage(nav, files.needsLook)
             }
 
             SettingsPage.General -> {
@@ -103,21 +120,47 @@ fun SettingsScreen(
             }
 
             SettingsPage.Transfer -> {
-                TransferPage(nav) {
-                    imported = it
-                    nav.open(SettingsPage.Import)
-                }
+                TransferPage(nav, transfer, files)
             }
 
-            SettingsPage.Import -> {
-                val held = imported
-                if (held == null) {
-                    // The file is not kept when the activity is made again: back to where it was picked.
-                    LaunchedEffect(Unit) { nav.up() }
-                } else {
-                    ImportPreview(held, nav)
-                }
+            SettingsPage.Export -> {
+                ExportPage(nav, transfer, files.export)
             }
+
+            SettingsPage.Import,
+            is SettingsPage.ImportChanges,
+            SettingsPage.ImportUnused,
+            -> {
+                if (held != null) ImportPages(page, nav, transfer, held)
+            }
+        }
+    }
+}
+
+/** Whether this page shows what a picked file has. */
+private val SettingsPage.ofImport: Boolean
+    get() = this == SettingsPage.Import || this is SettingsPage.ImportChanges || this == SettingsPage.ImportUnused
+
+/** The [closed] pages are not open any more, and the one in view is [now]. */
+private fun SettingsTransfer.left(
+    closed: List<SettingsPage>,
+    now: SettingsPage?,
+) {
+    if (SettingsPage.Export in closed) closeExport()
+    if (SettingsPage.Import in closed) closeImport()
+    // A file is read for as long as its page is in view, and what it has does not open later.
+    if (now != SettingsPage.Transfer && now?.ofImport != true) leaveImport()
+}
+
+/** Calls [onClose] when Settings closes, but not when the activity goes to be made again. */
+@Composable
+private fun ClosesWithSettings(onClose: () -> Unit) {
+    val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val close by rememberUpdatedState(onClose)
+    DisposableEffect(lifecycle) {
+        onDispose {
+            if (lifecycle.currentState != Lifecycle.State.DESTROYED || activity?.isFinishing == true) close()
         }
     }
 }
@@ -133,7 +176,11 @@ internal fun PageBandView(
 }
 
 @Composable
-private fun RootPage(nav: SettingsNav) {
+private fun RootPage(
+    nav: SettingsNav,
+    /** Something on Import and export needs a look. */
+    waiting: Boolean,
+) {
     val layouts by AppSettings.of(LocalContext.current).layouts.collectAsStateWithLifecycle()
     val spare = layouts.spare.size
     PageFrame(stringResource(R.string.settings_title), onBack = nav::up) {
@@ -163,9 +210,17 @@ private fun RootPage(nav: SettingsNav) {
                 }
             }
             item {
-                ListRow(stringResource(R.string.settings_transfer), chevron = true, rule = true) {
-                    nav.open(SettingsPage.Transfer)
-                }
+                ListRow(
+                    stringResource(R.string.settings_transfer),
+                    end =
+                        if (waiting) {
+                            { Mark(stringResource(R.string.transfer_check), tone = MarkTone.Warning) }
+                        } else {
+                            null
+                        },
+                    chevron = true,
+                    rule = true,
+                ) { nav.open(SettingsPage.Transfer) }
             }
         }
     }

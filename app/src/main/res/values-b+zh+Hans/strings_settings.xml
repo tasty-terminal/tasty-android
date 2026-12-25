@@ -13,7 +13,7 @@
   <string name="settings_accessibility">无障碍</string>
   <string name="settings_transfer">导入和导出</string>
   <string name="transfer_export">导出设置</string>
-  <string name="transfer_export_detail">语言、按键绑定、简易操作和悬浮按键</string>
+  <string name="transfer_export_detail">选择要写入文件的项目</string>
   <string name="transfer_import">导入设置</string>
   <string name="transfer_import_detail">应用前显示更改内容</string>
   <string name="transfer_exported">已保存 %1$s</string>
@@ -23,11 +23,89 @@
   <string name="transfer_unreadable">无法读取文件。</string>
   <string name="transfer_imported">已导入设置</string>
   <string name="transfer_preview_title">导入设置</string>
-  <plurals name="transfer_preview_summary">
-    <item quantity="other">将更改 %1$d 项设置，其余保持不变。</item>
-  </plurals>
+  <string name="transfer_preview_summary">所选项目将替换你现有的对应项目。布局则会添加到备用布局中。其余项目保持不变。</string>
   <string name="transfer_same_title">无需更改</string>
-  <string name="transfer_same_body">文件中的设置与当前设置相同。</string>
+  <string name="transfer_same_body">所有可导入的项目都与你现有的内容相同。</string>
+  <string name="transfer_file_heading">文件</string>
+  <string name="transfer_plain">文件未加密。拿到文件的任何人都能读取内容。</string>
+  <string name="transfer_draft_export">不包含尚未保存的按键绑定更改。</string>
+  <string name="transfer_draft_import">尚未保存的按键绑定更改将丢失。</string>
+  <string name="transfer_save_file">保存到文件</string>
+  <string name="transfer_over_title">过大，无法保存</string>
+  <string name="transfer_over_body">设置大小为 %1$s，上限为 %2$s。请取消选择部分项目或使用更小的图标。</string>
+  <string name="transfer_newer">由更高版本的 Tasty 保存。请更新应用后重新导入。</string>
+  <string name="transfer_failed_title">无法应用设置</string>
+  <string name="transfer_failed_body">导入已取消。</string>
+  <string name="transfer_can_heading">可导入</string>
+  <string name="transfer_unused">Android 不使用的设置</string>
+  <string name="transfer_unread_heading">无法读取</string>
+  <string name="transfer_unknown">当前版本无法识别</string>
+  <string name="transfer_part_newer">以较新格式保存</string>
+  <string name="transfer_invalid">含无效值</string>
+  <string name="transfer_icon_over">含超过 %1$s 的图标</string>
+  <string name="transfer_none_title">无可导入项</string>
+  <string name="transfer_none_body">这些设置中没有可用于 Android 的项目。</string>
+  <plurals name="transfer_changes">
+    <item quantity="other">%1$d 项更改</item>
+  </plurals>
+  <string name="transfer_no_change">无更改</string>
+  <string name="transfer_show">查看更改：%1$s</string>
+  <string name="transfer_other_platform">保存于 %1$s。</string>
+  <plurals name="transfer_reset_here">
+    <item quantity="other">%1$d 项设置未包含在内，因此将恢复为默认值。</item>
+  </plurals>
+  <plurals name="transfer_default_taken">
+    <item quantity="other">%1$d 个操作未包含在内。部分或全部默认快捷键已被其他操作使用，因此不会分配。</item>
+  </plurals>
+  <plurals name="transfer_left_out">
+    <item quantity="other">将丢弃此处无法使用的 %1$d 个值。</item>
+  </plurals>
+  <string name="transfer_add">将添加 %1$d 个</string>
+  <string name="transfer_add_none">无可添加项</string>
+  <string name="transfer_add_note">将添加到备用布局。活动布局保持不变。</string>
+  <plurals name="transfer_add_same">
+    <item quantity="other">将跳过与现有布局相同的 %1$d 个布局。</item>
+  </plurals>
+  <string name="transfer_replace_buttons">将替换当前的按钮、菜单和图标。</string>
+  <string name="transfer_replace_pad">将替换当前的大小、按键和图标。</string>
+  <string name="transfer_reading">正在读取文件</string>
+  <string name="transfer_saving">正在保存文件</string>
+  <string name="transfer_applying">正在应用设置</string>
+  <string name="transfer_file_over">文件大小超过了设置文件的上限 %1$s。</string>
+  <string name="transfer_file_damaged">文件已损坏，无法读取其中的设置。</string>
+  <string name="transfer_not_made">Tasty 无法准备要保存的设置。未保存任何内容。</string>
+  <string name="transfer_none_out">所选项目均无法保存。</string>
+  <string name="transfer_export_partial">文件可能不存在或不完整。请在使用前检查文件，或重新导出。</string>
+  <string name="transfer_out_parts">以下项目包含无法保存的值，因此已排除：%1$s。</string>
+  <plurals name="transfer_out_icons">
+    <item quantity="other">有 %1$d 个图标无法保存。使用这些图标的项目已保存，但不含图标。</item>
+  </plurals>
+  <string name="transfer_out_changed">在保存的副本中，不符合设置格式的值已改为默认值或最接近的允许值。此设备上的设置未更改。涉及的项目：%1$s。</string>
+  <string name="transfer_language_unknown">此应用不支持语言 %1$s，将跟随设备语言。</string>
+  <string name="transfer_unfinished_title">导入尚未完成</string>
+  <string name="transfer_unfinished_body">导入未完成，也未撤销，部分设置可能已更改。请重试。Tasty 每次启动时也会重试。</string>
+  <string name="transfer_earlier">之前的导入尚未完成。此次导入未做任何更改。请点按“应用”重试。</string>
+  <string name="transfer_earlier_first">由于之前的导入当时尚未完成，此次导入未能开始。此次导入未做任何更改。请从头重新开始此次导入。</string>
+  <string name="transfer_earlier_cancelled">之前的导入已取消。</string>
+  <string name="transfer_updated_title">检查更新后的列表</string>
+  <string name="transfer_updated_body">导入将产生的更改与列表之前显示的不同。未导入任何内容。请检查以下项目，然后再次点按“应用”：%1$s</string>
+  <string name="transfer_changed">生成列表后，此设备上的设置发生了更改。此次导入未做任何更改。请重新开始并检查新列表。</string>
+  <string name="transfer_check">查看结果</string>
+  <plurals name="count_active">
+    <item quantity="other">%1$d 个活动布局</item>
+  </plurals>
+  <string name="part_appearance">外观</string>
+  <string name="part_theme">主题</string>
+  <string name="part_terminal_input">终端输入</string>
+  <string name="part_notification">通知</string>
+  <string name="part_overlay">叠加层</string>
+  <string name="part_modifier_hint">修饰键提示</string>
+  <string name="part_remote_attach">远程附加</string>
+  <string name="part_task_pipeline">任务流水线</string>
+  <string name="part_anomaly_detection">异常检测</string>
+  <string name="part_child_graph">子智能体关系图</string>
+  <string name="part_performance">性能</string>
+  <string name="part_plugin_settings">插件设置</string>
   <string name="compare_now">当前：%1$s</string>
   <string name="compare_none">无</string>
   <string name="value_on">开</string>

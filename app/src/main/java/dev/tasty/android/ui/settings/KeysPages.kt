@@ -119,7 +119,13 @@ internal fun KeysPages(
             is SettingsPage.Layout, is SettingsPage.LayoutBay,
             SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Buttons,
             is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
-            SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
+            SettingsPage.Export,
+            SettingsPage.Import,
+            is SettingsPage.ImportChanges,
+            SettingsPage.ImportUnused,
+            SettingsPage.Pad,
+            is SettingsPage.PadCell,
+            is SettingsPage.PadKeyPick,
             is SettingsPage.PadIcon,
             -> {}
         }

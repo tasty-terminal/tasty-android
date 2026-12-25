@@ -28,7 +28,6 @@ import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.BayWidget
 import dev.tasty.android.settings.BayWidth
-import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.IconRef
@@ -38,6 +37,7 @@ import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.QuickEntry
 import dev.tasty.android.settings.ScreenSize
+import dev.tasty.android.settings.firstControls
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.SettingsScreen
 import dev.tasty.android.ui.theme.TastyTheme
@@ -102,14 +102,14 @@ class SettingsPagesTest {
 
     @Before
     fun firstSetup() {
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
         settings.keyDraft.value = null
     }
 
     @After
     fun putBack() {
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
         settings.keyDraft.value = null
     }

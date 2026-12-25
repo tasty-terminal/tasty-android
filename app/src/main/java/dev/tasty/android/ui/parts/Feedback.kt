@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import dev.tasty.android.ui.TastyIcons
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
@@ -353,17 +354,23 @@ fun Reason(
 
 /**
  * Words that belong to the list row above them, when its detail line has no room: they wrap, and
- * start where the row's name does. [content] is one [Reason] or more.
+ * start where the row's name does. With [lead] the row begins with a check box or an icon, and the
+ * name stands after it. [content] is one [Reason] or more.
  */
 @Composable
 fun RowNote(
     modifier: Modifier = Modifier,
+    lead: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier
             .fillMaxWidth()
-            .padding(start = T.androidPopupPaddingX, end = T.androidPopupPaddingX, bottom = T.spaceMd),
+            .padding(
+                start = T.androidPopupPaddingX + if (lead) T.iconSizeMd + T.spaceMd else 0.dp,
+                end = T.androidPopupPaddingX,
+                bottom = T.spaceMd,
+            ),
         verticalArrangement = Arrangement.spacedBy(T.spaceXs),
         content = content,
     )

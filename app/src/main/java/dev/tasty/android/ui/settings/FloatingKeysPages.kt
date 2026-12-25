@@ -83,7 +83,10 @@ internal fun FloatingKeysPages(
         SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Buttons,
         is SettingsPage.Entry, is SettingsPage.Menu, is SettingsPage.Icon, SettingsPage.Transfer,
+        SettingsPage.Export,
         SettingsPage.Import,
+        is SettingsPage.ImportChanges,
+        SettingsPage.ImportUnused,
         -> {}
     }
 }

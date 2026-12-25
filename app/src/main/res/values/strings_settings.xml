@@ -25,14 +25,14 @@
   <string name="settings_transfer">Import and export</string>
   <!-- Row: opens the system file picker to save a file -->
   <string name="transfer_export">Export settings</string>
-  <!-- Detail line of Export settings and Import settings: what the file holds -->
-  <string name="transfer_export_detail">Language, keybindings, Easy controls, floating keys</string>
+  <!-- Detail line of Export settings, which opens a page with a check row for each part -->
+  <string name="transfer_export_detail">Choose what goes in the file</string>
   <!-- Row: opens the system file picker to pick a file -->
   <string name="transfer_import">Import settings</string>
   <!-- Detail line of Import settings -->
   <string name="transfer_import_detail">Shows what changes before applying</string>
-  <!-- The name the save picker suggests. A file name, the same in every language -->
-  <string name="transfer_file_name" translatable="false">tasty-settings.json</string>
+  <!-- File name, the SAME in every language -->
+  <string name="transfer_file_name" translatable="false">tasty-settings.toml</string>
   <!-- Band after export. The name is the one the picker returned -->
   <string name="transfer_exported">Saved %1$s</string>
   <!-- Band title when the export failed -->
@@ -47,15 +47,165 @@
   <string name="transfer_imported">Settings imported</string>
   <!-- Title of the page that shows what an import changes. The file name is its second line -->
   <string name="transfer_preview_title">Import settings</string>
-  <!-- Text at the top of the preview page -->
-  <plurals name="transfer_preview_summary">
-    <item quantity="one">%1$d setting changes. The rest stay as they are.</item>
-    <item quantity="other">%1$d settings change. The rest stay as they are.</item>
-  </plurals>
+  <!-- Text at the top of the import page -->
+  <string name="transfer_preview_summary">Parts you select replace yours. Layouts are added to the spare layouts instead. The rest stay as they are.</string>
   <!-- In place of the preview when the file holds the settings already in effect -->
   <string name="transfer_same_title">Nothing to change</string>
-  <!-- Under transfer_same_title -->
-  <string name="transfer_same_body">This file has the same settings as yours.</string>
+  <!-- Under the title Nothing to change. Rows with counts follow -->
+  <string name="transfer_same_body">Everything that can be imported is the same as what you have.</string>
+  <!-- Group heading over Export settings and Import settings -->
+  <string name="transfer_file_heading">File</string>
+  <!-- Text at the top of the export page -->
+  <string name="transfer_plain">The file is not encrypted. Anyone who has it can read it.</string>
+  <!-- Band on a page that exports or saves settings -->
+  <string name="transfer_draft_export">Unsaved keybinding changes are not included.</string>
+  <!-- Warning under the Keybindings row on the import page -->
+  <string name="transfer_draft_import">Your unsaved keybinding changes will be lost.</string>
+  <!-- Button: opens the system picker to save -->
+  <string name="transfer_save_file">Save to file</string>
+  <!-- Band title -->
+  <string name="transfer_over_title">Too large to save</string>
+  <!-- Band text -->
+  <string name="transfer_over_body">These settings take %1$s, and the limit is %2$s. Leave out a part or use smaller icons.</string>
+  <!-- Band text: why a file could not be imported -->
+  <string name="transfer_newer">It was saved by a newer version of Tasty. Update the app, then import it again.</string>
+  <!-- Band title -->
+  <string name="transfer_failed_title">Couldn\'t apply the settings</string>
+  <!-- Band text. It says no more than that: a language the user chose since stays -->
+  <string name="transfer_failed_body">The import was cancelled.</string>
+  <!-- Group heading over check rows -->
+  <string name="transfer_can_heading">Can be imported</string>
+  <!-- Row and page title: parts of the settings that only other platforms use -->
+  <string name="transfer_unused">Not used on Android</string>
+  <!-- Group heading over parts that cannot be imported, each with a reason -->
+  <string name="transfer_unread_heading">Can\'t be read</string>
+  <!-- Reason line of a part of the settings -->
+  <string name="transfer_unknown">This version doesn\'t know it</string>
+  <!-- Reason line of a part -->
+  <string name="transfer_part_newer">Saved in a newer format</string>
+  <!-- Reason line of a part -->
+  <string name="transfer_invalid">Has a value that isn\'t valid</string>
+  <!-- Reason line of a part: an SVG icon in it is too large -->
+  <string name="transfer_icon_over">Has an icon over %1$s</string>
+  <!-- In place of the import page's content -->
+  <string name="transfer_none_title">Nothing to import</string>
+  <!-- Under it -->
+  <string name="transfer_none_body">Android can\'t use any part of these settings.</string>
+  <!-- Short value at a row's end -->
+  <plurals name="transfer_changes">
+    <item quantity="one">%1$d change</item>
+    <item quantity="other">%1$d changes</item>
+  </plurals>
+  <!-- Short value at a row's end -->
+  <string name="transfer_no_change">No change</string>
+  <!-- Content description of the button that shows a part's changes -->
+  <string name="transfer_show">Show changes: %1$s</string>
+  <!-- First sentence of a note under a part that another platform saved. The next three strings follow it, and without any of them it is left out -->
+  <string name="transfer_other_platform">Saved on %1$s.</string>
+  <!-- A sentence of the note under a part: settings what was saved does not have, as from another platform or an older version, that change to their default. Alone, or after transfer_other_platform -->
+  <plurals name="transfer_reset_here">
+    <item quantity="one">%1$d setting isn\'t included, so it goes back to its default.</item>
+    <item quantity="other">%1$d settings aren\'t included, so they go back to their defaults.</item>
+  </plurals>
+  <!-- A sentence of the note under Keybindings, after transfer_reset_here: actions what was saved does not have, whose default keys are used by other actions in it, so that some or none are left. Not counted in transfer_reset_here -->
+  <plurals name="transfer_default_taken">
+    <item quantity="one">%1$d action isn\'t included. Some or all of its default shortcuts aren\'t set because other actions use them.</item>
+    <item quantity="other">%1$d actions aren\'t included. Some or all of their default shortcuts aren\'t set because other actions use them.</item>
+  </plurals>
+  <!-- Last sentence. The values are those this app cannot use, also from an Android file -->
+  <plurals name="transfer_left_out">
+    <item quantity="one">%1$d value is dropped because it can\'t be used here.</item>
+    <item quantity="other">%1$d values are dropped because they can\'t be used here.</item>
+  </plurals>
+  <!-- Short value at the Layout row's end: layouts that will be added to the spare ones -->
+  <string name="transfer_add">%1$d to add</string>
+  <!-- The same value when there are none -->
+  <string name="transfer_add_none">Nothing to add</string>
+  <!-- Note under the Layout row of an import -->
+  <string name="transfer_add_note">Added to Spare layouts. Active layouts stay as they are.</string>
+  <!-- Next sentence of that note, about layouts -->
+  <plurals name="transfer_add_same">
+    <item quantity="one">%1$d is left out because you have the same one.</item>
+    <item quantity="other">%1$d are left out because you have the same ones.</item>
+  </plurals>
+  <!-- Text on the page that shows what importing Easy controls changes -->
+  <string name="transfer_replace_buttons">The buttons, menus and icons you have now are replaced.</string>
+  <!-- Text on the page that shows what importing the floating keys changes. The size is the rows and columns -->
+  <string name="transfer_replace_pad">The size, keys and icons you have now are replaced.</string>
+  <!-- Progress row over the rows of Import and export, with Cancel, while a picked file is read -->
+  <string name="transfer_reading">Reading the file</string>
+  <!-- Progress row there, with no Cancel, while the picked file is written -->
+  <string name="transfer_saving">Saving the file</string>
+  <!-- Progress title in place of the import page while an import is applied, from a file or a slot -->
+  <string name="transfer_applying">Applying the settings</string>
+  <!-- Band text: why a file could not be imported -->
+  <string name="transfer_file_over">The file is over %1$s, the most a settings file can be.</string>
+  <!-- Band text: a Tasty settings file whose structure is broken -->
+  <string name="transfer_file_damaged">The file is damaged, so its settings can\'t be read.</string>
+  <!-- Band text when the document could not be made, before the save picker opens. The system's own words follow it -->
+  <string name="transfer_not_made">Tasty couldn\'t prepare the settings for saving. Nothing was saved.</string>
+  <!-- Band text when every selected part was left out. For a file and for a slot -->
+  <string name="transfer_none_out">None of the parts you selected can be saved.</string>
+  <!-- Band text when writing the picked file failed. The system's own words follow it -->
+  <string name="transfer_export_partial">The file may be missing or incomplete. Check it before you use it, or export again.</string>
+  <!-- Warning band after a save that left parts out, under Saved %1$s or Saved to slot %1$d. For a file and for a slot -->
+  <string name="transfer_out_parts">These parts have a value that can\'t be saved, so they were left out: %1$s.</string>
+  <!-- Next sentence: icons whose file is missing, too large or not in UTF-8 -->
+  <plurals name="transfer_out_icons">
+    <item quantity="one">%1$d icon couldn\'t be saved. What uses it was saved without an icon.</item>
+    <item quantity="other">%1$d icons couldn\'t be saved. What uses them was saved without an icon.</item>
+  </plurals>
+  <!-- Next sentence: values that were changed so that they fit the settings format. Alone it takes the info tone -->
+  <string name="transfer_out_changed">In the saved copy, values that don\'t fit the settings format were set to a default or the nearest allowed value. The settings on this device didn\'t change. Parts: %1$s.</string>
+  <!-- Warning under the Language row of an import whose language the app does not have -->
+  <string name="transfer_language_unknown">This app doesn\'t have the language %1$s, so it will follow the device language.</string>
+  <!-- Warning band title on Import and export while an import is pending on the disk -->
+  <string name="transfer_unfinished_title">The import isn\'t finished</string>
+  <!-- Its text. Try again follows as a button -->
+  <string name="transfer_unfinished_body">The import was neither completed nor undone, and some settings may have changed. Try again. Tasty also tries each time it starts.</string>
+  <!-- Error band text on the import page, under transfer_failed_title: the earlier import could not be ended, so this one did not start -->
+  <string name="transfer_earlier">An earlier import isn\'t finished yet. This import changed nothing. Tap Apply to try again.</string>
+  <!-- Error band text on Import and export, under transfer_failed_title: the same as transfer_earlier, when the import page is no longer open. The earlier import may have ended by the time it is read -->
+  <string name="transfer_earlier_first">This import didn\'t start because an earlier import hadn\'t finished. This import changed nothing. Start this import again.</string>
+  <!-- A sentence in the band of a later import: Tasty first ended an earlier import, by cancelling it -->
+  <string name="transfer_earlier_cancelled">The earlier import was cancelled.</string>
+  <!-- Warning band title on the import page: Apply would do something else than the list showed -->
+  <string name="transfer_updated_title">Check the updated list</string>
+  <!-- Its text. For a file and for a slot -->
+  <string name="transfer_updated_body">What the import changes is no longer what the list showed. Nothing was imported. Check these parts, then tap Apply again: %1$s</string>
+  <!-- Error band text on Import and export, under transfer_failed_title: the same, when the import page is no longer open. For a file and for a slot -->
+  <string name="transfer_changed">The settings on this device changed after the list was made. This import changed nothing. Start again and check the new list.</string>
+  <!-- Short warning mark at the end of the Import and export row in Settings while a result waits there -->
+  <string name="transfer_check">Check result</string>
+  <!-- Detail line of the Layout check row on the export page -->
+  <plurals name="count_active">
+    <item quantity="one">%1$d active layout</item>
+    <item quantity="other">%1$d active layouts</item>
+  </plurals>
+  <!-- Name of a part of the desktop app's settings -->
+  <string name="part_appearance">Appearance</string>
+  <!-- Desktop settings part -->
+  <string name="part_theme">Theme</string>
+  <!-- Desktop settings part -->
+  <string name="part_terminal_input">Terminal input</string>
+  <!-- Desktop settings part -->
+  <string name="part_notification">Notifications</string>
+  <!-- Desktop settings part -->
+  <string name="part_overlay">Overlay</string>
+  <!-- Desktop settings part: hints shown while a modifier key is held -->
+  <string name="part_modifier_hint">Modifier hints</string>
+  <!-- Desktop settings part: attaching to a remote workspace -->
+  <string name="part_remote_attach">Remote attach</string>
+  <!-- Desktop settings part -->
+  <string name="part_task_pipeline">Task pipeline</string>
+  <!-- Desktop settings part -->
+  <string name="part_anomaly_detection">Anomaly detection</string>
+  <!-- Desktop settings part: graph of child agents -->
+  <string name="part_child_graph">Child graph</string>
+  <!-- Desktop settings part -->
+  <string name="part_performance">Performance</string>
+  <!-- Desktop settings part -->
+  <string name="part_plugin_settings">Plugin settings</string>
   <!-- Detail line of a changed row on a preview page: the value in effect before applying. The new value is at the row's end -->
   <string name="compare_now">Now: %1$s</string>
   <!-- A value that is empty: no key for an action, no description for a menu -->

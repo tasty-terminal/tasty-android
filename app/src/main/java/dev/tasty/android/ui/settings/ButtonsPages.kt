@@ -124,7 +124,13 @@ internal fun ButtonsPages(
         is SettingsPage.Layout, is SettingsPage.LayoutBay,
         SettingsPage.General, SettingsPage.Accessibility, SettingsPage.Keys,
         is SettingsPage.KeysGroup, is SettingsPage.KeysAction, is SettingsPage.KeysPreset, SettingsPage.Transfer,
-        SettingsPage.Import, SettingsPage.Pad, is SettingsPage.PadCell, is SettingsPage.PadKeyPick,
+        SettingsPage.Export,
+        SettingsPage.Import,
+        is SettingsPage.ImportChanges,
+        SettingsPage.ImportUnused,
+        SettingsPage.Pad,
+        is SettingsPage.PadCell,
+        is SettingsPage.PadKeyPick,
         is SettingsPage.PadIcon,
         -> {}
     }

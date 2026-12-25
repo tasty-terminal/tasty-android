@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import dev.tasty.android.settings.AppSettings
 import dev.tasty.android.settings.Edge
 import dev.tasty.android.settings.Layout
+import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.ui.PageBandView
@@ -162,7 +163,7 @@ private fun SpareRows(
                             }
                         }
                     },
-                detail = baysOf(layout),
+                detail = baysOf(layout.setup),
                 chevron = on == null,
                 checked = on,
                 rule = on != null && index == 0,
@@ -178,9 +179,9 @@ private fun SpareRows(
     }
 }
 
-/** The bays of [layout] that are on, in a few words. */
+/** The bays of [setup] that are on, in a few words. */
 @Composable
-private fun baysOf(layout: Layout): String {
-    val names = Edge.entries.filter { layout.setup.bay(it).on }.map { stringResource(it.label) }
+internal fun baysOf(setup: LayoutSetup): String {
+    val names = Edge.entries.filter { setup.bay(it).on }.map { stringResource(it.label) }
     return names.joinToString(" · ").ifEmpty { stringResource(R.string.layout_no_bars) }
 }

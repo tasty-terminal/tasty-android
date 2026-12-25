@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.tasty.android.settings.ActionGroup
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.Edge
+import dev.tasty.android.settings.ExportedSection
 import dev.tasty.android.settings.Preset
 import dev.tasty.android.ui.parts.FeedbackTone
 
@@ -138,9 +139,26 @@ sealed interface SettingsPage {
         override val key = "transfer"
     }
 
-    /** The preview of an imported file; its content is held by the screen while it is open. */
+    /** What goes to a file. */
+    data object Export : SettingsPage {
+        override val key = "export"
+    }
+
+    /** What an import changes. The process holds the content, so without it the page shows [Transfer]. */
     data object Import : SettingsPage {
         override val key = "import"
+    }
+
+    /** What one section of the import changes. */
+    data class ImportChanges(
+        val section: ExportedSection,
+    ) : SettingsPage {
+        override val key = "import-changes:${section.id}"
+    }
+
+    /** The sections of the import that Android does not use. */
+    data object ImportUnused : SettingsPage {
+        override val key = "import-unused"
     }
 
     companion object {
@@ -170,6 +188,10 @@ sealed interface SettingsPage {
                 "layout" -> Layout(arg)
                 "layout-bay" -> layoutBay(arg)
                 "transfer" -> Transfer
+                "export" -> Export
+                "import" -> Import
+                "import-changes" -> ExportedSection.entries.firstOrNull { it.id == arg }?.let(::ImportChanges)
+                "import-unused" -> ImportUnused
                 else -> null
             }
         }
