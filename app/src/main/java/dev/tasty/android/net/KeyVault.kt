@@ -296,6 +296,16 @@ class KeyVault internal constructor(
     }
 
     /**
+     * Deletes the Keystore key under [alias], also one that was invalidated and cannot be replaced
+     * otherwise. Every file it wrapped is lost, so delete those first. The next [store] or
+     * [replace] makes a new one.
+     *
+     * @throws KeyVaultException when the Keystore fails.
+     */
+    @WorkerThread
+    fun deleteKeystoreKey() = synchronized(KEY_LOCK) { keystoreCall { keyStore().deleteEntry(alias) } }
+
+    /**
      * The change count of [name] in this folder: how many times this process inserted, replaced or
      * deleted a key under it. Read it under [withChangeLock] to compare it with the files.
      */
