@@ -113,27 +113,6 @@ class AppSettings internal constructor(
     /** The bytes of the icon [file], or null when it cannot be read. */
     fun iconBytes(file: String): ByteArray? = runCatching { File(iconFolder, file).readBytes() }.getOrNull()
 
-    /**
-     * Puts [easy] and [pad] in place of Easy controls and the floating keys, with the SVGs of
-     * [svgs] by file as their icons: both are replaced as a whole. Files of the SVGs are written
-     * new, and the ones nothing uses any more are deleted. The layouts stay.
-     */
-    fun replaceControls(
-        easy: EasyControls,
-        pad: FloatingKeys,
-        svgs: Map<String, ByteArray>,
-    ) = synchronized(lock) {
-        iconFolder.mkdirs()
-        // New names, so a file of the old buttons and keys is never written over while they are in place.
-        val names = svgs.keys.associateWith { "${UUID.randomUUID()}.svg" }
-        for ((old, bytes) in svgs) File(iconFolder, names.getValue(old)).writeBytes(bytes)
-        val renamed = renameIcons(easy, names)
-        val renamedPad = renameIcons(pad, names)
-        updateEasy { renamed }
-        updatePad { renamedPad }
-        sweepIcons()
-    }
-
     /** Runs [block] while no other thread changes a value or an icon file. */
     internal fun <T> locked(block: () -> T): T = synchronized(lock) { block() }
 

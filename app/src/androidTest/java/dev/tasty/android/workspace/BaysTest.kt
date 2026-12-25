@@ -14,14 +14,13 @@ import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.BayWidget
-import dev.tasty.android.settings.EasyControls
 import dev.tasty.android.settings.Edge
-import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.Layout
 import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.ScreenSize
 import dev.tasty.android.settings.SizeChoice
+import dev.tasty.android.settings.firstControls
 import dev.tasty.android.ui.KeyboardSetting
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
@@ -43,7 +42,7 @@ class BaysTest : OnDevice("bays-late") {
 
     @Before
     fun firstSetup() {
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
         instrumentation.uiAutomation.seeWindows()
         standUpright()

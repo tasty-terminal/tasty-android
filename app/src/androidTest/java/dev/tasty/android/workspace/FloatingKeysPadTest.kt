@@ -14,13 +14,12 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.seeWindows
 import dev.tasty.android.settings.AppAction
 import dev.tasty.android.settings.AppSettings
-import dev.tasty.android.settings.EasyControls
-import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.KeyChord
 import dev.tasty.android.settings.Layouts
 import dev.tasty.android.settings.PadAxis
 import dev.tasty.android.settings.PadKey
 import dev.tasty.android.settings.PadPlace
+import dev.tasty.android.settings.firstControls
 import dev.tasty.android.ui.ScreenShots.shot
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,7 +44,7 @@ class FloatingKeysPadTest {
     @After
     fun firstSetup() {
         instrumentation.uiAutomation.seeWindows()
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
     }
 

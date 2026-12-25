@@ -151,7 +151,7 @@ sealed interface PadAxis {
     }
 }
 
-/** Where the pad is. It belongs to a screen size, so a settings file does not hold it. */
+/** Where the pad is. It belongs to a layout and not to the keys of the pad. */
 data class PadPlace(
     val x: PadAxis,
     val y: PadAxis,

@@ -5,7 +5,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The JSON form of the app's settings, the same in the app's own storage and in a settings file.
+ * The JSON form of the app's settings, as the app keeps them between starts.
  *
  * Keybindings are an object of action ids, each an array of the desktop's key tokens. Easy controls
  * are the `buttons` and the `icons` the buttons use: a button or item is an object with
@@ -13,7 +13,7 @@ import org.json.JSONObject
  * `icon`. Words are a string the user typed, `{"given": id}` or `{"action": id}`; an icon is `{"tasty": name}` or
  * `{"user": file}`. The floating keys are `rows`, `cols` and `keys`, one per cell in reading
  * order: null, or an object with `key` (a key token) and maybe `icon`. A name the app does not
- * know is left out where it is read, so a file from a newer app still reads.
+ * know is left out where it is read, so what a newer app kept still reads.
  *
  * Layouts are the `active` and the `spare` ones, each with `id`, `name`, `bars` by edge, `easy`,
  * `list`, `pad` and `place`, and the `sizes`, each with `width`, `height`, `split`, the id of its

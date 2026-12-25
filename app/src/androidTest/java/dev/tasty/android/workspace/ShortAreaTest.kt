@@ -16,11 +16,10 @@ import dev.tasty.android.MainActivity
 import dev.tasty.android.core.PaneNode
 import dev.tasty.android.core.SplitOrientation
 import dev.tasty.android.seeWindows
-import dev.tasty.android.settings.EasyControls
-import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.Layout
 import dev.tasty.android.settings.LayoutSetup
 import dev.tasty.android.settings.Layouts
+import dev.tasty.android.settings.firstControls
 import dev.tasty.android.ui.KeyboardSetting
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
@@ -42,7 +41,7 @@ class ShortAreaTest : OnDevice("short-late") {
     @Before
     fun firstSetup() {
         assumeTrue("a phone", context.resources.configuration.smallestScreenWidthDp < TABLET)
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
         instrumentation.uiAutomation.seeWindows()
         standUpright()
@@ -52,7 +51,7 @@ class ShortAreaTest : OnDevice("short-late") {
     @After
     fun putBack() {
         keyboard.putBack()
-        settings.replaceControls(EasyControls.FIRST, FloatingKeys.FIRST, emptyMap())
+        settings.firstControls()
         settings.updateLayouts { Layouts() }
         letTurn()
     }
