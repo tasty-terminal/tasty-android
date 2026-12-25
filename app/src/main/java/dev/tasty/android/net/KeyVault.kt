@@ -12,6 +12,7 @@ import dev.tasty.android.core.wrappedKeyDelete
 import dev.tasty.android.core.wrappedKeyGet
 import dev.tasty.android.core.wrappedKeyList
 import dev.tasty.android.core.wrappedKeyPutIfAbsent
+import dev.tasty.android.core.wrappedKeyReplace
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -38,12 +39,13 @@ import javax.crypto.spec.GCMParameterSpec
  * The additional authenticated data is the magic, the version and the UTF-8 name, so a file
  * copied or renamed to another name does not unwrap.
  *
- * The Keystore key under [alias] is created on the first [store] and used from then on. It needs
+ * The Keystore key under [alias] is created on the first [store] or [replace] and used from then on. It needs
  * no user authentication. A file whose Keystore key is gone or no longer unwraps it is reported
  * with a [KeyVaultException] and kept: the user makes or imports the key again.
  *
  * Each name has a change count in the process ([generation]): it goes up when [store] inserts a
- * key under the name and when [delete] removes one, in the same lock as the file change, and the
+ * key under the name, when [replace] writes one and when [delete] removes one, in the same lock as
+ * the file change, and the
  * change listeners ([addChangeListener]) are called in that lock too, once for each change. A
  * removal whose folder could not be synced after it is counted too: the key is gone. All vaults
  * over one folder share the counts, also when their paths spell the folder differently (by its
@@ -116,6 +118,38 @@ class KeyVault internal constructor(
         secret: ByteArray,
         admit: (insert: () -> Boolean) -> Boolean = { it() },
     ): StoreResult {
+        val wrapped = wrap(name, secret)
+        val inserted =
+            changing(name) { admit { files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) } } }
+        return if (inserted) StoreResult.Inserted else StoreResult.Exists
+    }
+
+    /**
+     * Wraps [secret] and stores it as [name], over the key the name may have. For a secret that
+     * changes under one name; a key a person made is only ever stored with [store].
+     *
+     * The new file takes the place of the old one in one step, so after an error the name has what
+     * it had. It also returns normally when the folder could not be synced afterwards: the new
+     * secret is there, and only a power loss soon after may bring the old one back.
+     *
+     * [secret] belongs to the caller and is not cleared; clear it when done with it.
+     *
+     * @throws KeyVaultException as [store] does.
+     */
+    @WorkerThread
+    fun replace(
+        name: String,
+        secret: ByteArray,
+    ) {
+        val wrapped = wrap(name, secret)
+        changing(name) { files { wrappedKeyReplace(dir.absolutePath, name, wrapped) } != FileChange.Unchanged }
+    }
+
+    /** The file content of [name] that holds [secret]. */
+    private fun wrap(
+        name: String,
+        secret: ByteArray,
+    ): ByteArray {
         checkName(name)
         if (secret.size > MAX_SECRET_LEN) {
             throw KeyVaultException(
@@ -142,9 +176,7 @@ class KeyVault internal constructor(
         wrapped[MAGIC.size + 1] = IV_LEN.toByte()
         iv.copyInto(wrapped, MAGIC.size + 2)
         ciphertext.copyInto(wrapped, HEADER_LEN)
-        val inserted =
-            changing(name) { admit { files { wrappedKeyPutIfAbsent(dir.absolutePath, name, wrapped) } } }
-        return if (inserted) StoreResult.Inserted else StoreResult.Exists
+        return wrapped
     }
 
     /**
@@ -264,19 +296,19 @@ class KeyVault internal constructor(
     }
 
     /**
-     * The change count of [name] in this folder: how many times this process inserted or deleted
-     * a key under it. Read it under [withChangeLock] to compare it with the files.
+     * The change count of [name] in this folder: how many times this process inserted, replaced or
+     * deleted a key under it. Read it under [withChangeLock] to compare it with the files.
      */
     fun generation(name: String): Long = withChangeLock { changes().generations[name] ?: 0L }
 
     /**
-     * Runs [block] in the lock that [store] and [delete] change the files and the counts in, so no
+     * Runs [block] in the lock that [store], [replace] and [delete] change the files and the counts in, so no
      * change of this process happens meanwhile. It must not wait on anything slow.
      */
     fun <T> withChangeLock(block: () -> T): T = synchronized(CHANGE_LOCK) { block() }
 
     /**
-     * Calls [listener] with the name after each inserted or deleted key of this folder, in the
+     * Calls [listener] with the name after each inserted, replaced or deleted key of this folder, in the
      * change lock. A listener that throws does not stop the change or the other listeners.
      */
     fun addChangeListener(listener: (String) -> Unit) {

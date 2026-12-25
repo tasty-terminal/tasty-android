@@ -4,7 +4,9 @@
 //! private key with an Android Keystore key and stores the result here, so no plaintext private
 //! key file is ever made. A first store is published with `secret_file::publish_new`
 //! (`renameat2(RENAME_NOREPLACE)`), so of several first calls for one name exactly one stores
-//! its bytes and a file never holds partial content. A process that dies before the rename
+//! its bytes and a file never holds partial content. [`WrappedKeyDir::replace`] is for secrets that
+//! change under one name; it renames over the old file, so a read finds the old bytes or the new
+//! ones. A process that dies before the rename
 //! leaves only its temporary file (`.<name>.<pid>.<n>.<nanos>.tmp`), which no key name can
 //! match and [`WrappedKeyDir::list`] does not return.
 //!
@@ -74,12 +76,21 @@ impl WrappedKeyDir {
         bytes: &[u8],
     ) -> Result<PutOutcome, WrappedKeyFileError> {
         let path = self.key_path(name)?;
-        if bytes.len() > MAX_WRAPPED_LEN {
-            return Err(WrappedKeyFileError::TooLarge {
-                len: Some(bytes.len()),
-            });
-        }
+        check_len(bytes)?;
         write::put(&self.dir, name, &path, bytes)
+    }
+
+    /// Stores `bytes` as the key `name`, over the key it may have:
+    /// [`FileChange::PublishedUnsynced`] when they are in place but the folder could not be synced
+    /// after it, and never [`FileChange::Unchanged`]. An error means the name has what it had.
+    pub(crate) fn replace(
+        &self,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<FileChange, WrappedKeyFileError> {
+        let path = self.key_path(name)?;
+        check_len(bytes)?;
+        write::replace(&self.dir, name, &path, bytes)
     }
 
     /// The bytes of the key `name`, or `None` when it has none. Like [`Self::list`], only a
@@ -144,6 +155,16 @@ impl WrappedKeyDir {
         let path = self.key_path(name)?;
         write::delete(&self.dir, &path)
     }
+}
+
+/// Refuses `bytes` that are too long to store.
+fn check_len(bytes: &[u8]) -> Result<(), WrappedKeyFileError> {
+    if bytes.len() > MAX_WRAPPED_LEN {
+        return Err(WrappedKeyFileError::TooLarge {
+            len: Some(bytes.len()),
+        });
+    }
+    Ok(())
 }
 
 /// Opens `path` for reading only if it is a regular file. The open does not follow a link
@@ -317,6 +338,22 @@ pub fn wrapped_key_put_if_absent(
     Ok(outcome == PutOutcome::Inserted)
 }
 
+/// Stores `bytes` as the key `name` in the folder `dir`, over the key it may have.
+/// [`FileChange::PublishedUnsynced`] when they are in place but the folder could not be synced
+/// after it, so a power loss soon after may bring the old ones back; never
+/// [`FileChange::Unchanged`]. An error means the name has what it had. The folder is created when
+/// missing.
+///
+/// This does file I/O and must not be called on the UI thread.
+#[uniffi::export]
+pub fn wrapped_key_replace(
+    dir: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<FileChange, WrappedKeyError> {
+    Ok(WrappedKeyDir::new(dir).replace(&name, &bytes)?)
+}
+
 /// The bytes of the key `name` in the folder `dir`, or `None` when it has none.
 ///
 /// This does file I/O and must not be called on the UI thread.
@@ -384,6 +421,15 @@ mod write {
         })
     }
 
+    pub(super) fn replace(
+        dir: &Path,
+        name: &str,
+        path: &Path,
+        bytes: &[u8],
+    ) -> Result<FileChange, WrappedKeyFileError> {
+        Ok(secret_file::replace_reporting(dir, name, path, bytes)?.into())
+    }
+
     pub(super) fn delete(dir: &Path, path: &Path) -> Result<FileChange, WrappedKeyFileError> {
         Ok(secret_file::remove_reporting(dir, path)?.into())
     }
@@ -408,6 +454,15 @@ mod write {
         _path: &Path,
         _bytes: &[u8],
     ) -> Result<PutOutcome, WrappedKeyFileError> {
+        Err(unsupported())
+    }
+
+    pub(super) fn replace(
+        _dir: &Path,
+        _name: &str,
+        _path: &Path,
+        _bytes: &[u8],
+    ) -> Result<FileChange, WrappedKeyFileError> {
         Err(unsupported())
     }
 
@@ -507,6 +562,11 @@ mod tests {
                 "{name:?}: {error}"
             );
             let error = store.put_if_absent(name, b"x").expect_err(name);
+            assert!(
+                matches!(error, WrappedKeyFileError::InvalidName { .. }),
+                "{name:?}: {error}"
+            );
+            let error = store.replace(name, b"x").expect_err(name);
             assert!(
                 matches!(error, WrappedKeyFileError::InvalidName { .. }),
                 "{name:?}: {error}"
@@ -657,6 +717,15 @@ mod tests {
             vec!["k1", "k2"]
         );
         assert_eq!(
+            wrapped_key_replace(keys_dir.clone(), "k1".into(), b"second".to_vec())
+                .expect("replace"),
+            FileChange::Published
+        );
+        assert_eq!(
+            wrapped_key_get(keys_dir.clone(), "k1".into()).expect("get"),
+            Some(b"second".to_vec())
+        );
+        assert_eq!(
             wrapped_key_delete(keys_dir.clone(), "k1".into()).expect("delete"),
             FileChange::Published
         );
@@ -723,6 +792,11 @@ mod tests {
             matches!(error, WrappedKeyFileError::Unsupported { .. }),
             "{error}"
         );
+        let error = store.replace("k1", b"x").expect_err("replace");
+        assert!(
+            matches!(error, WrappedKeyFileError::Unsupported { .. }),
+            "{error}"
+        );
         let error = store.delete("k1").expect_err("delete");
         assert!(
             matches!(error, WrappedKeyFileError::Unsupported { .. }),
@@ -780,6 +854,124 @@ mod tests {
             vec!["k0.wrapped", "k1.wrapped", "k2.wrapped"]
         );
         assert_eq!(store.list().expect("list"), vec!["k0", "k1", "k2"]);
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn a_replace_stores_over_the_key_and_makes_one_that_is_missing() {
+        let dir = TempDir::new("replace");
+        let store = dir.store();
+        // The first one also makes the folder.
+        assert_eq!(
+            store.replace("k1", b"first").expect("first"),
+            FileChange::Published
+        );
+        store.put_if_absent("k2", b"other").expect("k2");
+        // Shorter bytes leave nothing of the longer ones.
+        assert_eq!(
+            store.replace("k1", b"2nd").expect("second"),
+            FileChange::Published
+        );
+        assert_eq!(store.get("k1").expect("get"), Some(b"2nd".to_vec()));
+        assert_eq!(store.get("k2").expect("get"), Some(b"other".to_vec()));
+        assert_eq!(entries(&dir), vec!["k1.wrapped", "k2.wrapped"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.keys_dir().join("k1.wrapped");
+            let mode = std::fs::metadata(path)
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // A replaced key is still one that a first store does not change.
+        assert_eq!(
+            store.put_if_absent("k1", b"third").expect("put"),
+            PutOutcome::Exists
+        );
+        assert_eq!(store.get("k1").expect("get"), Some(b"2nd".to_vec()));
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn a_replace_whose_sync_fails_reports_the_new_bytes_in_place() {
+        let dir = TempDir::new("replace-sync");
+        let store = dir.store();
+        store.put_if_absent("k1", b"old").expect("k1");
+        let replaced = {
+            let _failure = crate::secret_file::fault::fail_sync();
+            store
+                .replace("k1", b"new")
+                .expect("the bytes are in place before the sync")
+        };
+        assert!(
+            matches!(&replaced, FileChange::PublishedUnsynced { reason } if reason.contains("sync")),
+            "{replaced:?}"
+        );
+        assert_eq!(store.get("k1").expect("get"), Some(b"new".to_vec()));
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn a_replace_that_fails_leaves_the_name_as_it_was() {
+        let dir = TempDir::new("replace-fails");
+        let store = dir.store();
+        store.put_if_absent("k1", b"old").expect("k1");
+        let error = store
+            .replace("k1", &vec![7; MAX_WRAPPED_LEN + 1])
+            .expect_err("too large");
+        assert!(
+            matches!(error, WrappedKeyFileError::TooLarge { .. }),
+            "{error}"
+        );
+        assert_eq!(store.get("k1").expect("get"), Some(b"old".to_vec()));
+        // A folder under the key's file name: the rename onto it fails.
+        std::fs::create_dir(dir.keys_dir().join("k2.wrapped")).expect("make the folder");
+        let error = store.replace("k2", b"new").expect_err("a folder");
+        assert!(matches!(error, WrappedKeyFileError::Io { .. }), "{error}");
+        // No temporary file is left.
+        assert_eq!(entries(&dir), vec!["k1.wrapped", "k2.wrapped"]);
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "android")),
+        ignore = "stores keys with renameat2, Linux and Android only"
+    )]
+    #[test]
+    fn a_read_during_replaces_finds_whole_bytes() {
+        let dir = TempDir::new("replace-race");
+        let store = dir.store();
+        store.replace("k1", &[0; 4096]).expect("first");
+        let writer = {
+            let store = store.clone();
+            thread::spawn(move || {
+                for i in 1..=50 {
+                    store.replace("k1", &[i; 4096]).expect("replace");
+                }
+            })
+        };
+        let mut last = 0;
+        while last < 50 {
+            let bytes = store.get("k1").expect("get").expect("there is a key");
+            assert_eq!(bytes, vec![bytes[0]; 4096]);
+            assert!(bytes[0] >= last, "{} after {last}", bytes[0]);
+            last = bytes[0];
+            if writer.is_finished() && last < 50 {
+                assert_eq!(store.get("k1").expect("get"), Some(vec![50; 4096]));
+                break;
+            }
+        }
+        writer.join().expect("writer");
     }
 
     #[cfg_attr(

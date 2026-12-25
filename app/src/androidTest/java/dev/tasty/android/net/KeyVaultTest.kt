@@ -91,6 +91,62 @@ class KeyVaultTest {
     }
 
     @Test
+    fun aReplaceStoresOverTheOldSecret() {
+        val vault = vault()
+        // The first one makes the folder, the Keystore key and the file.
+        vault.replace(NAME, secret(300))
+        assertArrayEquals(secret(300), vault.load(NAME))
+        vault.store("other", byteArrayOf(4))
+        val before = File(keysDir, "$NAME.wrapped").readBytes()
+        vault.replace(NAME, byteArrayOf(1, 2, 3))
+        assertArrayEquals(byteArrayOf(1, 2, 3), vault.load(NAME))
+        assertArrayEquals(byteArrayOf(4), vault.load("other"))
+        assertEquals(listOf("$NAME.wrapped", "other.wrapped"), keysDir.list()?.sorted())
+        // Another IV each time, also for the same secret.
+        val once = File(keysDir, "$NAME.wrapped").readBytes()
+        vault.replace(NAME, byteArrayOf(1, 2, 3))
+        val twice = File(keysDir, "$NAME.wrapped").readBytes()
+        assertFalse(before.copyOfRange(6, 18).contentEquals(once.copyOfRange(6, 18)))
+        assertFalse(once.copyOfRange(6, 18).contentEquals(twice.copyOfRange(6, 18)))
+        assertEquals(KeyVault.StoreResult.Exists, vault.store(NAME, byteArrayOf(9)))
+    }
+
+    @Test
+    fun aReplaceThatFailsKeepsTheOldSecret() {
+        val vault = vault()
+        vault.store(NAME, byteArrayOf(1, 2, 3))
+        val tooLarge = secret(KeyVault.MAX_SECRET_LEN + 1)
+        assertEquals(KeyVaultException.Kind.TooLarge, kindOf { vault.replace(NAME, tooLarge) })
+        assertEquals(KeyVaultException.Kind.InvalidName, kindOf { vault.replace("a/b", byteArrayOf(1)) })
+        // No new file can be made in the folder.
+        Os.chmod(keysDir.path, 0b101_000_000)
+        try {
+            assertEquals(KeyVaultException.Kind.Storage, kindOf { vault.replace(NAME, byteArrayOf(9)) })
+        } finally {
+            Os.chmod(keysDir.path, 0b111_000_000)
+        }
+        assertArrayEquals(byteArrayOf(1, 2, 3), vault.load(NAME))
+        assertEquals(1L, vault.generation(NAME))
+        assertEquals(listOf("$NAME.wrapped"), keysDir.list()?.sorted())
+    }
+
+    @Test
+    fun aReplaceIsCountedAndTold() {
+        val vault = vault()
+        val heard = mutableListOf<String>()
+        val listener: (String) -> Unit = { heard += it }
+        vault.addChangeListener(listener)
+        try {
+            vault.replace(NAME, byteArrayOf(1))
+            vault.replace(NAME, byteArrayOf(2))
+            assertEquals(2L, vault.generation(NAME))
+            assertEquals(listOf(NAME, NAME), heard)
+        } finally {
+            vault.removeChangeListener(listener)
+        }
+    }
+
+    @Test
     fun theFileFormatHasTheHeaderAndNoPlaintext() {
         val pattern = ByteArray(256) { (0x41 + it % 26).toByte() }
         vault().store(NAME, pattern)
