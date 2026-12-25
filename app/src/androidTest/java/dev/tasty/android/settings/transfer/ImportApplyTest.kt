@@ -1,7 +1,6 @@
 package dev.tasty.android.settings.transfer
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,7 +25,6 @@ import dev.tasty.android.settings.PadKey
 import dev.tasty.android.settings.QuickEntry
 import dev.tasty.android.settings.SettingsKey
 import dev.tasty.android.settings.StoredSettings
-import dev.tasty.android.settings.SystemLanguage
 import dev.tasty.android.settings.UserIcon
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -80,60 +78,6 @@ class ImportApplyTest {
 
     private fun run(file: String) = QuickEntry.Run(AppAction.NewTab, icon = IconRef.User(file))
 
-    /** The preferences, whose disk refuses each commit [fails] names by its number, from 1. */
-    private class Disk(
-        private val prefs: SharedPreferences,
-    ) : SharedPreferences by prefs {
-        var commits = 0
-        var fails: (Int) -> Boolean = { false }
-
-        override fun edit(): SharedPreferences.Editor = Edit(prefs.edit())
-
-        private inner class Edit(
-            private val editor: SharedPreferences.Editor,
-        ) : SharedPreferences.Editor by editor {
-            override fun putString(
-                key: String,
-                value: String?,
-            ): SharedPreferences.Editor = apply { editor.putString(key, value) }
-
-            // As the platform does it: what the disk refuses is in memory all the same.
-            override fun commit(): Boolean = editor.commit() && !fails(++commits)
-        }
-    }
-
-    private class Store(
-        var value: String?,
-    ) : LanguageStore {
-        var refuses: (String?) -> Boolean = { false }
-
-        override fun read(): String? = value
-
-        override fun write(value: String?) {
-            this.value = value
-        }
-
-        override fun writeNow(value: String?): Boolean {
-            this.value = value
-            return !refuses(value)
-        }
-
-        override fun setAside(value: String) = write(null)
-    }
-
-    private class System(
-        var tags: String,
-    ) : SystemLanguage {
-        var refuses: (String) -> Boolean = { false }
-
-        override fun read(): String = tags
-
-        override fun write(tags: String) {
-            check(!refuses(tags)) { "the system refused $tags" }
-            this.tags = tags
-        }
-    }
-
     private lateinit var settings: AppSettings
     private lateinit var before: Map<SettingsKey, String?>
     private lateinit var oldIcon: String
@@ -165,6 +109,12 @@ class ImportApplyTest {
         withSystem: Boolean = true,
         of: AppSettings = settings,
     ) = SettingsImport(of, LanguageSetting(store, if (withSystem) system else null))
+
+    /** Applies [chosen] as the page would that was drawn just now. */
+    private fun SettingsImport.apply(
+        received: List<ReadSection>,
+        chosen: Set<ExportedSection>,
+    ) = apply(received, chosen, items(received))
 
     /** The settings the next start of the app reads, and what it does with an import that is pending. */
     private fun nextStart(withSystem: Boolean = true): AppSettings =
@@ -207,7 +157,6 @@ class ImportApplyTest {
     fun anImportIsAppliedWithTheLanguageOfTheSystem() {
         val result = import().apply(received, all) as ImportResult.Applied
         assertEquals(false, result.remake)
-        assertEquals(all, result.plan.changes.keys)
         assertEquals("ko", system.tags)
         assertNull(store.value)
         assertNull(settings.keyDraft.value)
@@ -238,11 +187,11 @@ class ImportApplyTest {
     }
 
     @Test
-    fun aChangeMadeAfterThePlanIsKept() {
+    fun aChangeMadeAfterTheListThatChangesNothingInItIsKept() {
         val import = import()
-        import.plan(received, all)
+        val shown = import.items(received)
         settings.updateLayouts { it.withSpares(listOf(Layout("2", "late", LayoutSetup.of(easy = false)))) }
-        assertTrue(import.apply(received, all) is ImportResult.Applied)
+        assertTrue(import.apply(received, all, shown) is ImportResult.Applied)
         assertEquals(
             listOf("new", "late"),
             settings.layouts.value.spare
@@ -251,11 +200,59 @@ class ImportApplyTest {
     }
 
     @Test
+    fun whatIsNoLongerWhatWasShownIsNotApplied() {
+        val import = import()
+        val changes =
+            mapOf(
+                ExportedSection.Language to { system.tags = "ja" },
+                ExportedSection.Layouts to
+                    { settings.updateLayouts { it.withSpares(listOf(Layout("2", "x", LayoutSetup.of(list = true)))) } },
+                ExportedSection.Keybindings to { settings.keyDraft.value = null },
+                ExportedSection.EasyControls to { settings.updateEasy { it.copy(buttons = emptyList()) } },
+                ExportedSection.KeyRemote to { settings.updatePad { it.copy(rows = 1, keys = it.keys.take(it.cols)) } },
+            )
+        for ((section, change) in changes) {
+            val shown = import.items(received)
+            change()
+            val now = texts()
+            val others = import.apply(received, all, shown) as ImportResult.Updated
+            assertEquals(listOf(section), others.changed)
+            assertEquals(import.items(received), others.items)
+            assertEquals(false, others.earlierCancelled)
+            assertEquals(now, texts())
+        }
+        assertEquals("ja", system.tags)
+        assertTrue(import.apply(received, all) is ImportResult.Applied)
+    }
+
+    @Test
+    fun aChangeInASectionThatIsNotChosenDoesNotStopTheOthers() {
+        val import = import()
+        val shown = import.items(received)
+        settings.saveKeys(late)
+        val chosen = all - ExportedSection.Keybindings
+        assertEquals(ImportResult.Applied(false, false), import.apply(received, chosen, shown))
+        assertEquals(late, settings.keys.value)
+        assertNotNull(settings.keyDraft.value)
+    }
+
+    @Test
+    fun theSameListIsMadeAgainWhateverItsFilesAndLayoutsAreCalled() {
+        val import = import()
+        assertEquals(import.items(received), import.items(received))
+        // The same drawing in a file of another name.
+        val shown = import.items(received)
+        val again = settings.addIcon(svg, colored = false).file
+        settings.updateEasy { it.copy(buttons = listOf(run(again))) }
+        assertEquals(shown, import.items(received))
+    }
+
+    @Test
     fun anSvgThatCannotBeWrittenChangesNothing() {
         // A file where the folder should be.
         val folder = File(stored.icons, "taken").apply { writeText("") }
         val blocked = AppSettings(disk, folder)
-        assertEquals(ImportResult.NotApplied, import(of = blocked).apply(received, all))
+        assertEquals(NOT_APPLIED, import(of = blocked).apply(received, all))
         folder.delete()
         assertBefore(settings)
         assertEquals("en", system.tags)
@@ -264,7 +261,7 @@ class ImportApplyTest {
     @Test
     fun settingsTheDiskRefusesChangeNothing() {
         disk.fails = { it == 1 }
-        assertEquals(ImportResult.NotApplied, import().apply(received, all))
+        assertEquals(NOT_APPLIED, import().apply(received, all))
         assertBefore(settings)
         assertEquals("en", system.tags)
         assertNotNull(settings.keyDraft.value)
@@ -273,7 +270,7 @@ class ImportApplyTest {
     @Test
     fun aLanguageTheSystemRefusesPutsEverythingBack() {
         system.refuses = { it == "ko" }
-        assertEquals(ImportResult.NotApplied, import().apply(received, all))
+        assertEquals(NOT_APPLIED, import().apply(received, all))
         assertBefore(settings)
         assertEquals("en", system.tags)
         assertBefore(stored.read())
@@ -282,14 +279,14 @@ class ImportApplyTest {
     @Test
     fun aLanguageTheStoreRefusesPutsEverythingBack() {
         store.refuses = { it == "ko" }
-        assertEquals(ImportResult.NotApplied, import(withSystem = false).apply(received, all))
+        assertEquals(NOT_APPLIED, import(withSystem = false).apply(received, all))
         assertBefore(settings)
     }
 
     @Test
     fun whatCannotBePutBackNowIsPutBackAtTheNextStart() {
         store.refuses = { true }
-        assertEquals(ImportResult.Unfinished, import(withSystem = false).apply(received, all))
+        assertEquals(UNFINISHED, import(withSystem = false).apply(received, all))
         assertNotNull(settings.text(SettingsKey.ImportPending))
         assertEquals(Keybindings.DEFAULT, settings.keys.value)
         // The store has the old value in memory, and its disk is asked again only for another one.
@@ -302,7 +299,7 @@ class ImportApplyTest {
     fun whenTheDiskRefusesTheWayBackTheImportIsUnfinished() {
         store.refuses = { it == "ko" }
         disk.fails = { it >= 2 }
-        assertEquals(ImportResult.Unfinished, import(withSystem = false).apply(received, all))
+        assertEquals(UNFINISHED, import(withSystem = false).apply(received, all))
         assertNotNull(settings.text(SettingsKey.ImportPending))
         // What is in effect is what the preferences have, so the next change does not mix the two.
         assertEquals(Keybindings.DEFAULT, settings.keys.value)
@@ -313,7 +310,9 @@ class ImportApplyTest {
     @Test
     fun anImportWhoseEndTheDiskRefusesEndsAtTheNextStart() {
         disk.fails = { it >= 2 }
-        assertEquals(ImportResult.Unfinished, import().apply(received, all))
+        assertEquals(UNFINISHED, import().apply(received, all))
+        // It is all in effect, so the edits it replaced are gone already.
+        assertNull(settings.keyDraft.value)
         assertNotNull(settings.text(SettingsKey.ImportPending))
         assertEquals("ko", system.tags)
         assertApplied(nextStart())
@@ -322,16 +321,98 @@ class ImportApplyTest {
     @Test
     fun theNextImportEndsTheOneBeforeItFirst() {
         disk.fails = { it >= 2 }
-        assertEquals(ImportResult.Unfinished, import().apply(received, all))
-        assertEquals(ImportResult.Unfinished, import().apply(received, all))
+        assertEquals(UNFINISHED, import().apply(received, all))
+        settings.keyDraft.value = late
+        assertEquals(ImportResult.NotStarted(remake = false), import().apply(received, all))
+        assertEquals(late, settings.keyDraft.value)
         disk.fails = { false }
-        val result = import().apply(received, all) as ImportResult.Applied
-        assertEquals(
-            0,
-            result.plan.changes.values
-                .sum(),
-        )
+        assertEquals(ImportResult.Applied(earlierCancelled = false, remake = false), import().apply(received, all))
         assertApplied(settings)
+    }
+
+    @Test
+    fun tryingAgainEndsAnImportForward() {
+        disk.fails = { it in 2..5 }
+        assertEquals(UNFINISHED, import().apply(received, all))
+        settings.keyDraft.value = late
+        assertEquals(ImportEnd(ImportEnd.How.Pending, remake = false), import().finish())
+        assertEquals(ImportEnd(ImportEnd.How.Completed, remake = false), import().finish())
+        assertApplied(settings)
+        // Edits begun since the import are not its to drop.
+        assertEquals(late, settings.keyDraft.value)
+        assertEquals(ImportEnd(ImportEnd.How.None, remake = false), import().finish())
+    }
+
+    /** An import that failed and could not be put back either. */
+    private fun leaveTheWayBack() {
+        store.refuses = { it == "ko" }
+        disk.fails = { it >= 2 }
+        assertEquals(UNFINISHED, import(withSystem = false).apply(received, all))
+        assertNotNull(settings.text(SettingsKey.ImportPending))
+        assertNotNull(settings.keyDraft.value)
+    }
+
+    @Test
+    fun tryingAgainEndsAnImportBack() {
+        leaveTheWayBack()
+        assertEquals(ImportEnd.How.Pending, import(withSystem = false).finish().how)
+        settings.saveKeys(late)
+        disk.fails = { false }
+        assertEquals(ImportEnd(ImportEnd.How.Undone, remake = false), import(withSystem = false).finish())
+        assertNull(settings.text(SettingsKey.ImportPending))
+        assertNotNull(settings.keyDraft.value)
+        // Keys saved in between stay.
+        assertEquals(late, settings.keys.value)
+    }
+
+    @Test
+    fun theNextImportSaysThatItPutTheOneBeforeItBack() {
+        leaveTheWayBack()
+        disk.fails = { false }
+        store.refuses = { false }
+        val applied = ImportResult.Applied(earlierCancelled = true, remake = true)
+        assertEquals(applied, import(withSystem = false).apply(received, all))
+        assertApplied(settings)
+    }
+
+    @Test
+    fun whateverBecomesOfTheNextImportItSaysThatTheOneBeforeItWasPutBack() {
+        leaveTheWayBack()
+        disk.fails = { false }
+        assertEquals(ImportResult.NotApplied(true, false), import(withSystem = false).apply(received, all))
+        assertBefore(settings)
+        settle()
+        disk.commits = 0
+        leaveTheWayBack()
+        // The first commit of the next one takes the note of this one away, and the second writes the settings.
+        disk.commits = 0
+        disk.fails = { it >= 3 }
+        assertEquals(ImportResult.Unfinished(true, false), import(withSystem = false).apply(received, all))
+        settle()
+        disk.fails = { false }
+        disk.commits = 0
+        leaveTheWayBack()
+        disk.fails = { false }
+        val shown = import(withSystem = false).items(received)
+        settings.saveKeys(late)
+        val updated = import(withSystem = false).apply(received, all, shown) as ImportResult.Updated
+        assertEquals(true, updated.earlierCancelled)
+        assertEquals(listOf(ExportedSection.Keybindings), updated.changed)
+    }
+
+    @Test
+    fun theScreenIsMadeAgainWheneverTheAppChangedItsLanguage() {
+        // All in effect but for the note.
+        disk.fails = { it == 2 }
+        assertEquals(ImportResult.Unfinished(false, remake = true), import(withSystem = false).apply(received, all))
+        assertEquals(ImportEnd(ImportEnd.How.Completed, remake = false), import(withSystem = false).finish())
+        // An app that ended before it set the language.
+        clear()
+        store.value = "en"
+        disk.fails = { false }
+        settle()
+        endAfterWriting()
+        assertEquals(ImportEnd(ImportEnd.How.Completed, remake = true), import(withSystem = false).finish())
     }
 
     /** Leaves the stored settings as an app does that ends once they are written, before the language is set. */
@@ -371,7 +452,7 @@ class ImportApplyTest {
     /** An import that is all in effect, and whose note only the disk did not let go. */
     private fun leaveTheNote(withSystem: Boolean) {
         disk.fails = { it == 2 }
-        assertEquals(ImportResult.Unfinished, import(withSystem).apply(received, all))
+        assertEquals(UNFINISHED.copy(remake = !withSystem), import(withSystem).apply(received, all))
         assertNotNull(settings.text(SettingsKey.ImportPending))
         assertEquals("ko", if (withSystem) system.tags else store.value)
     }
@@ -460,7 +541,7 @@ class ImportApplyTest {
     @Test
     fun aLanguageChosenWhileTheOldOneIsNotBackStays() {
         store.refuses = { true }
-        assertEquals(ImportResult.Unfinished, import(withSystem = false).apply(received, all))
+        assertEquals(UNFINISHED, import(withSystem = false).apply(received, all))
         store.refuses = { false }
         // The language of the import, which the way back would take away.
         choose(AppLanguage.Listed.Korean, withSystem = false)
@@ -559,10 +640,15 @@ class ImportApplyTest {
     fun theStartOfTheAppEndsWhatIsPending() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-        assertEquals(false, AppSettings.importPending(context))
+        assertNull(SettingsImport.finishPending(context))
         prefs.edit(commit = true) { putString(SettingsKey.ImportPending.id, "not json") }
         assertTrue(AppSettings.importPending(context))
-        SettingsImport.finishPending(context)
+        assertEquals(ImportEnd(ImportEnd.How.None, remake = false), SettingsImport.finishPending(context))
         assertEquals(false, AppSettings.importPending(context))
+    }
+
+    private companion object {
+        val NOT_APPLIED = ImportResult.NotApplied(earlierCancelled = false, remake = false)
+        val UNFINISHED = ImportResult.Unfinished(earlierCancelled = false, remake = false)
     }
 }

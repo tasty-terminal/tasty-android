@@ -52,8 +52,15 @@ class ImportPlanTest {
 
     /** The rules of the document library, as far as these tests need them. */
     private object Rules : ImportRules {
-        override fun filled(received: KeybindingsSection) =
-            KeybindingsSection(Keybindings.DEFAULT.toSection().actions + received.actions)
+        override fun filled(received: KeybindingsSection): KeybindingsSection {
+            val used = received.actions.values.flatten()
+            val free =
+                Keybindings.DEFAULT
+                    .toSection()
+                    .actions
+                    .mapValues { (_, keys) -> keys - used }
+            return KeybindingsSection(free + received.actions)
+        }
 
         override fun addition(
             received: LayoutsSection,
@@ -110,7 +117,7 @@ class ImportPlanTest {
         assertEquals(ExportedSection.entries.associateWith { 0 }, plan.changes)
         assertEquals(now, plan.next)
         assertEquals(0, plan.svgs.size)
-        assertEquals(1, plan.skippedLayouts)
+        assertEquals(1, plan.show<SectionChanges.Layouts>().skipped)
     }
 
     @Test
@@ -126,7 +133,7 @@ class ImportPlanTest {
             ),
             plan.changes,
         )
-        assertEquals(1, plan.skippedLayouts)
+        assertEquals(1, plan.show<SectionChanges.Layouts>().skipped)
         assertEquals(other.language, plan.next.language)
         assertEquals(other.keys, plan.next.keys)
         assertEquals(
@@ -184,25 +191,109 @@ class ImportPlanTest {
         assertEquals(1, plan(sections(colors, mapOf("x" to files.getValue("a.svg"))), only).changes.values.single())
     }
 
+    private fun item(
+        received: ReadSection,
+        here: SettingsValues = now,
+    ) = planImport(listOf(received), ExportedSection.entries.toSet(), here, files::get, Rules) { "new.svg" }
+        .items
+        .single()
+
+    private fun resets(
+        received: ReadSection,
+        here: SettingsValues = now,
+    ) = item(received, here).reset
+
+    /** How many settings go back to their default, and how many actions lose default keys. */
+    private fun missing(
+        section: KeybindingsSection,
+        here: Keybindings,
+    ) = item(read(SettingsSection.Keybindings(section)), now.copy(keys = here)).let { it.reset to it.defaultTaken }
+
     @Test
-    fun actionsWithoutKeysInTheDocumentAreCountedAsDefaults() {
-        val section = KeybindingsSection(mapOf("new_tab" to emptyList()))
-        val plan = plan(listOf(read(SettingsSection.Keybindings(section))))
-        assertEquals(AppAction.BINDABLE - AppAction.NewTab, plan.defaultKeys)
-        assertEquals(1, plan.changes[ExportedSection.Keybindings])
-        assertEquals(emptyList<AppAction>(), plan(sections(now)).defaultKeys)
+    fun onlyKeysThatChangeAreCountedAsGoingBackToTheirDefault() {
+        val missing = setOf(AppAction.NewTab, AppAction.RenameTab, AppAction.CloseTab).map { it.id }.toSet()
+        val whole = Keybindings.DEFAULT.toSection()
+        val section = whole.copy(actions = whole.actions - missing)
+        val received = read(SettingsSection.Keybindings(section))
+        val defaults = now.copy(keys = Keybindings.DEFAULT)
+        assertEquals(0, resets(received, defaults))
+        val changed = Keybindings.DEFAULT.with(AppAction.RenameTab, listOf(KeyChord(key = "f3")))
+        assertEquals(1, resets(received, defaults.copy(keys = changed)))
+        // A document without any keys is no setting of its own.
+        val none = read(SettingsSection.Keybindings(KeybindingsSection(emptyMap())), defaulted = listOf("actions"))
+        assertEquals(0, resets(none, defaults))
+        assertEquals(1, resets(none, defaults.copy(keys = changed)))
+    }
+
+    /** What was saved gives [chords] to a new tab, and does not have a new workspace. */
+    private fun withoutWorkspace(vararg chords: KeyChord): KeybindingsSection {
+        val section = Keybindings.DEFAULT.with(AppAction.NewTab, chords.toList()).toSection()
+        return section.copy(actions = section.actions - AppAction.NewWorkspace.id)
+    }
+
+    @Test
+    fun aMissingActionWhoseDefaultKeyIsUsedDoesNotGoBackToIt() {
+        val default = Keybindings.DEFAULT[AppAction.NewWorkspace].single()
+        val taken = withoutWorkspace(default)
+        val other = Keybindings.DEFAULT.with(AppAction.NewWorkspace, listOf(KeyChord(key = "f5")))
+        assertEquals(0 to 1, missing(taken, other))
+        assertEquals(1 to 0, missing(withoutWorkspace(KeyChord(key = "f6")), other))
+        // The default is lost as well when it is what the action has now.
+        assertEquals(0 to 1, missing(taken, Keybindings.DEFAULT))
+        // It has no key now either: nothing changes.
+        assertEquals(0 to 0, missing(taken, Keybindings.DEFAULT.with(AppAction.NewWorkspace, emptyList())))
+    }
+
+    /** No default of the app has two keys, so the rules are given one here that keeps one of them. */
+    @Test
+    fun aMissingActionThatEndsWithOtherKeysThanItsDefaultIsNoReset() {
+        val left = KeyChord(key = "f7")
+        val rules =
+            object : ImportRules by Rules {
+                override fun filled(received: KeybindingsSection): KeybindingsSection =
+                    Keybindings.DEFAULT.with(AppAction.NewWorkspace, listOf(left)).toSection()
+            }
+        val received = read(SettingsSection.Keybindings(withoutWorkspace()))
+        val item =
+            planImport(listOf(received), setOf(ExportedSection.Keybindings), now, files::get, rules).items.single()
+        assertEquals(0 to 1, item.reset to item.defaultTaken)
+    }
+
+    @Test
+    fun missingButtonsAreOneSettingAndOnlyWhenTheyChange() {
+        val first = SettingsSection.EasyControls(EasyControls.FIRST.toSection(files::get).section)
+        val missing = listOf("easy_controls.buttons")
+        assertEquals(1, resets(read(first, defaulted = missing)))
+        assertEquals(0, resets(read(first)))
+        assertEquals(0, resets(read(first, defaulted = missing), now.copy(easy = EasyControls.FIRST)))
+    }
+
+    @Test
+    fun whatAnAddedLayoutLacksDoesNotGoBack() {
+        val layouts = SettingsSection.Layouts(other.layouts.active.toSection())
+        assertEquals(0, resets(read(layouts, defaulted = listOf("layouts.layout[0].place"))))
     }
 
     @Test
     fun anUnknownLanguageFollowsTheDevice() {
         val plan = plan(listOf(read(SettingsSection.Language(LanguageSection("tlh")))))
-        assertEquals("tlh", plan.unknownLanguage)
+        assertEquals("tlh", plan.show<SectionChanges.Language>().unknown)
         assertEquals(AppLanguage.Device, plan.next.language)
-        assertNull(plan(sections(other)).unknownLanguage)
+        assertNull(plan(sections(other)).show<SectionChanges.Language>().unknown)
     }
 
     @Test
-    fun whatWasLeftOutOrMissingIsReportedForTheChosenSectionsOnly() {
+    fun followingTheDeviceIsAValueAndNoMissingSetting() {
+        val follows = read(SettingsSection.Language(LanguageSection(null)), defaulted = listOf("language.code"))
+        val korean = item(follows, now.copy(language = AppLanguage.Listed.Korean))
+        assertEquals(1 to 0, korean.count to korean.reset)
+        val changes = SectionChanges.Language(AppLanguage.Listed.Korean, AppLanguage.Device, unknown = null)
+        assertEquals(changes, korean.changes)
+        assertEquals(0, item(follows, now.copy(language = AppLanguage.Device)).count)
+    }
+
+    @Test
+    fun whatWasLeftOutIsReportedForTheChosenSectionsOnly() {
         val lost = DroppedValue("language.x", ValueKind.UNKNOWN_KEY, DropReason.UNKNOWN)
         val hidden = DroppedValue("layouts.x", ValueKind.UNKNOWN_KEY, DropReason.UNKNOWN)
         val received =
@@ -211,7 +302,53 @@ class ImportPlanTest {
                 read(SettingsSection.Layouts(LayoutsSection(emptyList())), listOf(hidden), listOf("layouts.layouts")),
             )
         val plan = plan(received, setOf(ExportedSection.Language))
-        assertEquals(listOf(lost), plan.dropped)
-        assertEquals(listOf("language.code"), plan.defaulted)
+        val item = plan.items.single()
+        assertEquals(listOf(ExportedSection.Language, 1, 0), listOf(item.section, item.dropped, item.reset))
     }
+
+    @Test
+    fun eachSectionShowsWhatItChangesInTheOrderOfTheSettings() {
+        val items = plan(sections(other).reversed()).items
+        assertEquals(ExportedSection.entries, items.map { it.section })
+        assertEquals(listOf(1, 1, 2, 1, 1), items.map { it.count })
+        val changes = items.associate { it.section to it.changes }
+        assertEquals(
+            SectionChanges.Language(AppLanguage.Device, AppLanguage.Listed.Korean, unknown = null),
+            changes[ExportedSection.Language],
+        )
+        assertEquals(
+            SectionChanges.Layouts(listOf(AddedLayout("desk", setup.with(pad = false))), skipped = 1),
+            changes[ExportedSection.Layouts],
+        )
+        val keys = changes[ExportedSection.Keybindings] as SectionChanges.Keys
+        assertEquals(setOf(AppAction.NewTab, AppAction.RenameTab), keys.changed.map { it.action }.toSet())
+        for (change in keys.changed) {
+            assertEquals(now.keys[change.action] to other.keys[change.action], change.now to change.next)
+        }
+    }
+
+    @Test
+    fun whatIsShownDoesNotDependOnNamesMadeAnew() {
+        fun items(prefix: String): List<ImportItem> {
+            var made = 0
+            return planImport(sections(other), ExportedSection.entries.toSet(), now, files::get, Rules) {
+                "$prefix${made++}.svg"
+            }.items
+        }
+        assertEquals(items("a"), items("b"))
+    }
+
+    @Test
+    fun unsavedEditsOfKeysBelongToTheKeysOnly() {
+        val items =
+            planImport(sections(now), ExportedSection.entries.toSet(), now, files::get, Rules, draft = true).items
+        assertEquals(listOf(ExportedSection.Keybindings), items.filter { it.draft }.map { it.section })
+    }
+
+    private inline fun <reified T : SectionChanges> ImportPlan.show(): T =
+        items
+            .map {
+                it.changes
+            }.filterIsInstance<T>()
+            .single()
 }
