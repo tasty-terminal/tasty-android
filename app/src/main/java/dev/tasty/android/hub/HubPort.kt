@@ -1,0 +1,201 @@
+package dev.tasty.android.hub
+
+import androidx.annotation.WorkerThread
+
+/** A save that is ready to be sent: the bytes and the slot generation they were made for. */
+internal interface SaveHandle
+
+/** A change of the key state that is ready to be sent. */
+internal interface KeyRequestHandle
+
+/**
+ * The session of one sign-in with the Hub, without the types of the native client; a test puts its
+ * own here. Only the line of a [HubSeat] calls it.
+ *
+ * Every call blocks until the Hub answered or the client gave up, which can take minutes. The client
+ * calls the token store with its own lock held, so never call this with [HubVault.lock] held.
+ */
+internal interface HubPort {
+    @WorkerThread
+    fun overview(): Asked<AccountSeen>
+
+    @WorkerThread
+    fun readSlot(slot: Int): Asked<SlotSeen>
+
+    @WorkerThread
+    fun saveSlot(save: SaveHandle): SaveAnswer
+
+    @WorkerThread
+    fun clearSlot(
+        slot: Int,
+        expectedGeneration: Long,
+    ): ClearAnswer
+
+    @WorkerThread
+    fun replaceKeyState(request: KeyRequestHandle): KeyAnswer
+}
+
+/** The answer to a read. */
+internal sealed interface Asked<out T> {
+    data class Got<T>(
+        val value: T,
+    ) : Asked<T>
+
+    data class Failed(
+        val why: Unread,
+    ) : Asked<Nothing>
+}
+
+/** The answer to a save. */
+internal sealed interface SaveAnswer {
+    data class Saved(
+        val slot: Int,
+        val generation: Long,
+        /** What the client read when the first answer was lost; null when the Hub confirmed the save itself. */
+        val observed: SlotSeen?,
+    ) : SaveAnswer
+
+    /** The slot was not at the expected generation. */
+    data class SlotChanged(
+        val current: SlotSeen,
+    ) : SaveAnswer
+
+    /** The key state was not the expected one. */
+    data class KeyStateChanged(
+        val current: AccountSeen,
+    ) : SaveAnswer
+
+    data object Failed : SaveAnswer
+}
+
+/** The answer to emptying a slot. */
+internal sealed interface ClearAnswer {
+    data class Cleared(
+        val slot: Int,
+        val generation: Long,
+        /** What the client read when the first answer was lost; null when the Hub confirmed it itself. */
+        val observed: AccountSeen?,
+    ) : ClearAnswer
+
+    data class Changed(
+        val current: AccountSeen,
+        /** Whether the slot may have been emptied before it changed again. */
+        val maybeApplied: Boolean,
+    ) : ClearAnswer
+
+    data object Failed : ClearAnswer
+}
+
+/** The answer to a change of the key state. */
+internal sealed interface KeyAnswer {
+    data class Committed(
+        val revision: Long,
+        val keyEpoch: Long,
+        /** Of every slot, slot 1 first. */
+        val generations: List<Long>,
+        /** What the client read when the first answer was lost; null when the Hub confirmed it itself. */
+        val observed: AccountSeen?,
+    ) : KeyAnswer
+
+    data class Superseded(
+        val current: AccountSeen,
+        /** Whether the change may have been applied before the account changed again. */
+        val maybeApplied: Boolean,
+    ) : KeyAnswer
+
+    data object Failed : KeyAnswer
+}
+
+/** What the answer to [HubPort.overview] showed. */
+@JvmName("observedAccount")
+internal fun Asked<AccountSeen>.observed(): List<Observed> =
+    when (this) {
+        is Asked.Got -> listOf(Observed.Account(value))
+        is Asked.Failed -> listOf(why.observed())
+    }
+
+/** What the answer to [HubPort.readSlot] showed. */
+@JvmName("observedSlot")
+internal fun Asked<SlotSeen>.observed(): List<Observed> =
+    when (this) {
+        is Asked.Got -> listOf(Observed.Slot(value))
+        is Asked.Failed -> listOf(why.observed())
+    }
+
+private fun Unread.observed(): Observed =
+    when (this) {
+        Unread.Unreadable -> Observed.Unsure
+
+        Unread.Expired,
+        Unread.Store,
+        Unread.Offline,
+        Unread.Busy,
+        -> Observed.Nothing
+    }
+
+/**
+ * What the answer showed. After anything but a success that the Hub confirmed itself, the client may
+ * also have read a state that it does not hand on, so [Observed.Unsure] is always with it.
+ */
+internal fun SaveAnswer.observed(): List<Observed> =
+    when (this) {
+        is SaveAnswer.Saved -> {
+            if (observed == null) {
+                listOf(Observed.Saved(slot, generation))
+            } else {
+                listOf(Observed.Slot(observed), Observed.Unsure)
+            }
+        }
+
+        is SaveAnswer.SlotChanged -> {
+            listOf(Observed.Slot(current), Observed.Unsure)
+        }
+
+        is SaveAnswer.KeyStateChanged -> {
+            listOf(Observed.Account(current), Observed.Unsure)
+        }
+
+        SaveAnswer.Failed -> {
+            listOf(Observed.Unsure)
+        }
+    }
+
+/** What the answer showed, by the rule of [SaveAnswer.observed]. */
+internal fun ClearAnswer.observed(): List<Observed> =
+    when (this) {
+        is ClearAnswer.Cleared -> {
+            if (observed == null) {
+                listOf(Observed.Cleared(slot, generation))
+            } else {
+                listOf(Observed.Account(observed), Observed.Unsure)
+            }
+        }
+
+        is ClearAnswer.Changed -> {
+            listOf(Observed.Account(current), Observed.Unsure)
+        }
+
+        ClearAnswer.Failed -> {
+            listOf(Observed.Unsure)
+        }
+    }
+
+/** What the answer showed, by the rule of [SaveAnswer.observed]. */
+internal fun KeyAnswer.observed(): List<Observed> =
+    when (this) {
+        is KeyAnswer.Committed -> {
+            if (observed == null) {
+                listOf(Observed.Committed(revision, keyEpoch, generations))
+            } else {
+                listOf(Observed.Account(observed), Observed.Unsure)
+            }
+        }
+
+        is KeyAnswer.Superseded -> {
+            listOf(Observed.Account(current), Observed.Unsure)
+        }
+
+        KeyAnswer.Failed -> {
+            listOf(Observed.Unsure)
+        }
+    }
