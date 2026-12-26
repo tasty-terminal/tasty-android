@@ -10,6 +10,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import androidx.core.net.toUri
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,17 +54,25 @@ internal sealed interface HubState {
         fun saying(notice: LoginNotice?): Start
     }
 
+    /** Where there is a sign-in that can be ended on this device. */
+    sealed interface Seated : HubState {
+        val seat: HubSeat
+    }
+
     class SignedOut(
         override val notice: LoginNotice? = null,
+        /** What the sign-out before left to say. It stays until it is closed or another sign-in works. */
+        val after: Set<SignOutNotice> = emptySet(),
     ) : Start {
-        override fun saying(notice: LoginNotice?) = SignedOut(notice)
+        override fun saying(notice: LoginNotice?) = SignedOut(notice, after)
     }
 
     /** The Hub ended the sign-in of [seat], which still owns the files in the [HubVault]. */
     class Expired(
-        val seat: HubSeat,
+        override val seat: HubSeat,
         override val notice: LoginNotice? = null,
-    ) : Start {
+    ) : Start,
+        Seated {
         override fun saying(notice: LoginNotice?) = Expired(seat, notice)
     }
 
@@ -74,8 +83,27 @@ internal sealed interface HubState {
     ) : HubState
 
     class SignedIn(
-        val seat: HubSeat,
+        override val seat: HubSeat,
+    ) : Seated
+
+    /** The sign-in of [under] is being ended. */
+    class SigningOut(
+        val under: Seated,
+        /**
+         * Whether it stopped because a file could not be deleted. The Hub was not asked, and the
+         * user tries again or goes back to [under].
+         */
+        val failed: Boolean,
     ) : HubState
+}
+
+/** What the page after a sign-out says. */
+internal enum class SignOutNotice {
+    /** The record of this device was deleted too. */
+    Forgot,
+
+    /** The Hub did not confirm it, so it may still count this device as connected. */
+    Left,
 }
 
 /** What the app needs to use one Hub; one for the process. */
@@ -83,6 +111,8 @@ internal class HubKit(
     val door: HubDoor,
     val vault: HubVault,
     val readRecord: () -> HubRecordState,
+    /** Deletes the damaged record; false when it is still there. Only after the files of [vault]. */
+    val deleteRecord: () -> Boolean,
     /** The device name to send with a sign-in. Only after a usable record was read. */
     val deviceName: () -> String?,
 )
@@ -109,6 +139,8 @@ internal class HubAccount(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     /** When to look at the time while the browser is waited for. */
     private val ticks: Flow<Unit> = everySecond(),
+    /** Returns when a sign-out has waited long enough for the Hub. */
+    private val signOutWait: suspend () -> Unit = { delay(SIGN_OUT_WAIT_MS) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -141,7 +173,10 @@ internal class HubAccount(
     /** Whether files are being read. */
     private var reading = false
 
-    /** The seat that reads the stored sign-in; the same one when it is read again. Only while [reading]. */
+    /**
+     * The seat that reads the stored sign-in, also to forget it; the same one when it is read again,
+     * until its files were deleted. Only while [reading].
+     */
     private var firstSeat: Long? = null
 
     // Opening
@@ -168,6 +203,7 @@ internal class HubAccount(
             is HubState.Expired,
             is HubState.SigningIn,
             is HubState.SignedIn,
+            is HubState.SigningOut,
             -> Unit
         }
     }
@@ -475,9 +511,140 @@ internal class HubAccount(
         if (start.notice != null) all.value = start.saying(null)
     }
 
+    // Signing out
+
+    /**
+     * Ends the sign-in: deletes its data key and then its tokens from the device, and only after both
+     * asks the Hub to end it too. Also tries again after one that failed, from the beginning.
+     */
+    @MainThread
+    fun signOut() {
+        val now = all.value
+        val under = now as? HubState.Seated ?: (now as? HubState.SigningOut)?.takeIf { it.failed }?.under ?: return
+        val vault = kit?.vault ?: return
+        all.value = HubState.SigningOut(under, failed = false)
+        scope.launch(io) {
+            val seat = under.seat
+            val end = seat.dropKey { vault.signOut(seat.vaultSeat) }
+            withContext(main) {
+                when (end) {
+                    SignOut.SlotKeyLeft,
+                    SignOut.LoginLeft,
+                    -> all.value = HubState.SigningOut(under, failed = true)
+
+                    // A seat that owns nothing has no files left on the device.
+                    SignOut.Done,
+                    SignOut.NotOwner,
+                    -> finish(under)
+                }
+            }
+        }
+    }
+
+    /** Goes back from a sign-out that failed. */
+    @MainThread
+    fun cancelSignOut() {
+        val stopped = (all.value as? HubState.SigningOut)?.takeIf { it.failed } ?: return
+        all.value = stopped.under
+    }
+
+    /** Ends what [under] had in memory, after its files were deleted. */
+    @MainThread
+    private suspend fun finish(under: HubState.Seated) {
+        under.seat.close()
+        val open = session
+        session = null
+        val told =
+            when (under) {
+                is HubState.SignedIn -> open == null || tell(open)
+
+                // The Hub ended it already.
+                is HubState.Expired -> true.also { if (open != null) scope.launch(io) { open.close() } }
+            }
+        all.value = HubState.SignedOut(after = if (told) emptySet() else setOf(SignOutNotice.Left))
+    }
+
+    /**
+     * Has the Hub end the sign-in of [open], and closes it. False when the Hub did not confirm it in
+     * time; the request still goes on to its end then, and its answer is thrown away.
+     */
+    private suspend fun tell(open: OpenSession): Boolean {
+        // The first of the two counts.
+        val told = CompletableDeferred<Boolean>()
+        scope.launch(io) { told.complete(open.use { it.signOut() }) }
+        val wait =
+            scope.launch(main) {
+                signOutWait()
+                told.complete(false)
+            }
+        return told.await().also { wait.cancel() }
+    }
+
+    /**
+     * Deletes a damaged record, and before it the data key and the stored sign-in, which the Hub is
+     * asked to end. When something cannot be deleted the record stays closed, and this can be called
+     * again.
+     */
+    @MainThread
+    fun forgetDevice() {
+        val closed = all.value as? HubState.RecordClosed ?: return
+        val used = kit
+        if (closed.why != HubRecordState.Bad || reading || used == null) return
+        reading = true
+        all.value = HubState.Opening
+        scope.launch(io) {
+            val forgotten = forget(used)
+            withContext(main) {
+                val open = forgotten.session
+                val next =
+                    if (forgotten.all) {
+                        val left = SignOutNotice.Left.takeIf { open != null && !tell(open) }
+                        HubState.SignedOut(after = setOfNotNull(SignOutNotice.Forgot, left))
+                    } else {
+                        // The tokens are gone from the device all the same.
+                        if (open != null) scope.launch(io) { open.use { it.signOut() } }
+                        HubState.RecordClosed(HubRecordState.Bad)
+                    }
+                reading = false
+                all.value = next
+            }
+        }
+    }
+
+    private class Forgotten(
+        /** Whether the record is gone too. */
+        val all: Boolean,
+        /** For the sign-in that was deleted; null when there was none that could be read. */
+        val session: OpenSession? = null,
+    )
+
+    @WorkerThread
+    private fun forget(kit: HubKit): Forgotten {
+        val vault = kit.vault
+        val vaultSeat = firstSeat ?: vault.newSeat().also { firstSeat = it }
+        // Read before it is deleted, because the Hub is asked last.
+        val login = (vault.readLogin(vaultSeat) as? VaultRead.Found)?.value
+        return login.use { stored ->
+            if (vault.forget(vaultSeat) != SignOut.Done) return Forgotten(all = false)
+            // This seat owned the files and cannot read them again.
+            vault.close(vaultSeat)
+            firstSeat = null
+            val gone = kit.deleteRecord()
+            Forgotten(gone, stored?.let { kit.door.restore(it, vaultSeat) })
+        }
+    }
+
+    /** The user closed [which] of what the last sign-out left to say. */
+    @MainThread
+    fun closeNotice(which: SignOutNotice) {
+        val page = all.value as? HubState.SignedOut ?: return
+        if (which in page.after) all.value = HubState.SignedOut(page.notice, page.after - which)
+    }
+
     companion object {
         private const val ADDRESS = "https://hub.tasty.zilhak.org"
         private const val TAG = "HubAccount"
+        private const val SIGN_OUT_WAIT_MS = 5_000L
 
         @Volatile private var app: HubAccount? = null
 
@@ -506,7 +673,7 @@ internal class HubAccount(
             val address = client.address()
             val vault = HubVault.forHub(context, address)
             val record = HubRecordFile.forHub(context, address, vault)
-            return HubKit(HubFfiDoor(client, vault), vault, record::read) {
+            return HubKit(HubFfiDoor(client, vault), vault, record::read, record::deleteDamaged) {
                 sendableDeviceName(record.record().deviceName, Build.MODEL, limits().deviceNameChars.toInt())
             }
         }

@@ -468,6 +468,7 @@ class HubAccountTest {
                 HubState.SecretsClosed(SecretsWhy.Store, under),
                 HubState.SigningIn(LoginStage.Waiting, under),
                 HubState.SignedIn(under.seat),
+                HubState.SigningOut(under, failed = true),
             )
         for (state in states) assertFalse("$state", ACCOUNT_A in "$state")
     }

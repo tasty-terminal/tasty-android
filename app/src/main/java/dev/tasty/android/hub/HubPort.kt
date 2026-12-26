@@ -69,8 +69,17 @@ internal sealed interface Exchanged {
 /** A session with the Hub, until it is closed. */
 internal class OpenSession(
     val port: HubPort,
+    private val signOut: () -> Boolean,
     private val end: () -> Unit,
 ) : AutoCloseable {
+    /**
+     * Asks the Hub once to end the sign-in; false when it did not confirm that. For after its files
+     * were deleted: it stores and deletes nothing. It waits for a token refresh that is under way,
+     * and blocks, so never call it with [HubVault.lock] held. [close] is still to be called.
+     */
+    @WorkerThread
+    fun signOut(): Boolean = signOut.invoke()
+
     override fun close() = end()
 }
 

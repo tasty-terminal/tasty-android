@@ -2,6 +2,7 @@ package dev.tasty.android.hub
 
 import dev.tasty.android.net.KeyVaultException
 import dev.tasty.android.net.KeyVaultException.Kind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
@@ -207,15 +208,25 @@ internal class FakeDoor(
     var revokes = 0
     var closedSessions = 0
 
+    /** How often a stored sign-in went on, and how often the Hub was asked to end one. */
+    var restored = 0
+    var signOuts = 0
+
     /** The account that approves in the browser. */
     var approves = ACCOUNT_A
     var exchangeFails: ExchangeFailure? = null
     var cannotStart = false
     var refusesStored = false
 
+    /** Whether the Hub confirms that it ended a sign-in. */
+    var tellsHub = true
+
     /** Runs in the exchange, before its answer, and while the tokens are being stored. */
     var duringExchange: () -> Unit = {}
     var duringStart: () -> Unit = {}
+
+    /** Runs while the Hub is asked to end a sign-in. */
+    var duringSignOut: () -> Unit = {}
 
     override fun startLogin(): LoginHandle? =
         if (cannotStart) null else Login("https://hub.test/${logins.size + 1}").also { logins += it }
@@ -243,14 +254,20 @@ internal class FakeDoor(
     override fun restore(
         login: StoredLogin,
         vaultSeat: Long,
-    ): OpenSession? = if (refusesStored) null else session()
+    ): OpenSession? = if (refusesStored) null else session().also { restored += 1 }
 
     override fun revoke(tokens: TokensHandle) {
         check(!(tokens as Tokens).closed) { "the tokens are gone" }
         revokes += 1
     }
 
-    private fun session() = OpenSession(FakePort()) { closedSessions += 1 }
+    private fun session() = OpenSession(FakePort(), ::signOut) { closedSessions += 1 }
+
+    private fun signOut(): Boolean {
+        signOuts += 1
+        duringSignOut()
+        return tellsHub
+    }
 
     companion object {
         const val APPROVED = "app:/approved"
@@ -270,8 +287,14 @@ internal class AccountDevice(
     val scope = CoroutineScope(SupervisorJob() + line)
     val vault = HubVault(secrets) {}
     val door = FakeDoor(vault)
-    val kit = HubKit(door, vault, { record }) { "phone" }
+    val kit = HubKit(door, vault, { record }, ::deleteRecord) { "phone" }
     var record = HubRecordState.New
+
+    /** Whether the damaged record cannot be deleted. */
+    var recordStays = false
+
+    /** Completing it ends the time a sign-out waits for the Hub. */
+    val signOutWait = CompletableDeferred<Unit>()
     var connects = true
     var hasBrowser = true
     var time = 0L
@@ -289,6 +312,7 @@ internal class AccountDevice(
                 browser = { url -> hasBrowser.also { if (it) opened += url } },
                 now = { time },
                 ticks = emptyFlow(),
+                signOutWait = { signOutWait.await() },
                 scope = scope,
                 io = io,
                 main = main,
@@ -299,6 +323,14 @@ internal class AccountDevice(
 
     val state: HubState
         get() = account.state.value
+
+    private fun deleteRecord(): Boolean {
+        check(record == HubRecordState.Bad) { "only a damaged record is deleted" }
+        if (recordStays) return false
+        record = HubRecordState.New
+        secrets.changes += "delete record"
+        return true
+    }
 
     /** Runs everything that waits, and what follows from it. */
     fun settle() {
@@ -320,11 +352,32 @@ internal class AccountDevice(
         settle()
     }
 
-    /** The page of [accountId], whose sign-in expired and whose data key is still there. */
-    fun expired(accountId: String = ACCOUNT_A): HubState.Expired {
+    /**
+     * The page of [accountId], whose sign-in expired and whose data key is still there. The seat
+     * signed in itself, or with [atStart] it read the sign-in that was stored before. With
+     * [loginGone] the sign-in was deleted when it expired; without it that deletion failed, and the
+     * file is still there.
+     */
+    fun expired(
+        accountId: String = ACCOUNT_A,
+        atStart: Boolean = false,
+        loginGone: Boolean = false,
+    ): HubState.Expired {
         val number = vault.newSeat()
-        check(vault.saveLogin(number, accountId, "old-token".toByteArray()) == LoginStore.Stored)
+        if (atStart) {
+            secrets.files[HubVault.LOGIN] = HubSecretLayout.login(accountId, "old-token".toByteArray())
+            (vault.readLogin(number) as VaultRead.Found).value.close()
+        } else {
+            check(vault.saveLogin(number, accountId, "old-token".toByteArray()) == LoginStore.Stored)
+        }
         check(vault.saveSlotKey(number, FINGERPRINT, DATA_KEY))
+        if (loginGone) {
+            check(vault.clearLogin(number))
+        } else {
+            secrets.deleteFails += HubVault.LOGIN
+            check(!vault.clearLogin(number))
+            secrets.deleteFails -= HubVault.LOGIN
+        }
         vault.close(number)
         return HubState.Expired(HubSeat(accountId, number, FakePort(), scope, io, main))
     }

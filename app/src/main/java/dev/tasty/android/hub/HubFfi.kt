@@ -420,10 +420,29 @@ internal class HubFfiDoor(
     private fun open(
         session: HubSession,
         store: HubTokenStore,
-    ) = OpenSession(HubFfi(session)) {
+    ) = OpenSession(HubFfi(session), { signOut(session, store) }) {
         store.close()
         session.close()
     }
+
+    /**
+     * With the store closed first, the tokens of a refresh that ends meanwhile are not stored, and
+     * the client has the Hub revoke those instead of the old ones.
+     */
+    @WorkerThread
+    private fun signOut(
+        session: HubSession,
+        store: HubTokenStore,
+    ): Boolean =
+        try {
+            store.close()
+            val failure = session.logout().revokeFailure
+            if (failure != null) log("the sign-in was not revoked", failure)
+            failure == null
+        } catch (e: Exception) {
+            log("the sign-in was not revoked", e)
+            false
+        }
 
     @WorkerThread
     override fun revoke(tokens: TokensHandle) {

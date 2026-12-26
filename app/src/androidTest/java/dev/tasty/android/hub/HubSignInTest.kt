@@ -11,10 +11,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tasty_account.HubClient
 
-/** A device that uses [hub] and has no sign-in, with a browser that only writes down what it opens. */
+/**
+ * A device that uses [hub], with a browser that only writes down what it opens. It has no sign-in,
+ * unless [stored] is the refresh token of one. It is ready once its [record] was read.
+ */
 internal class SignInDevice(
     val hub: FakeHub,
     app: Context,
+    @Volatile var record: HubRecordState = HubRecordState.New,
+    stored: String? = null,
 ) : AutoCloseable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val client: HubClient
@@ -26,10 +31,16 @@ internal class SignInDevice(
     init {
         check(HubTls.init(app)) { "the Hub client is not ready" }
         client = HubClient(hub.address)
-        val kit = HubKit(HubFfiDoor(client, vault), vault, { HubRecordState.New }) { "test phone" }
+        if (stored != null) secrets.files[HubVault.LOGIN] = HubSecretLayout.login(ACCOUNT, stored.toByteArray())
+        val kit = HubKit(HubFfiDoor(client, vault), vault, { record }, ::deleteRecord) { "test phone" }
         account = HubAccount({ kit }, { opened.add(it) })
         onMain { account.open() }
-        waitUntil("the device is signed out") { account.state.value is HubState.SignedOut }
+        waitUntil("the device is ready") { account.state.value != HubState.Opening }
+    }
+
+    private fun deleteRecord(): Boolean {
+        record = HubRecordState.New
+        return true
     }
 
     fun <T> onMain(block: () -> T): T {
