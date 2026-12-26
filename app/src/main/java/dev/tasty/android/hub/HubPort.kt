@@ -35,6 +35,90 @@ internal interface HubPort {
     fun replaceKeyState(request: KeyRequestHandle): KeyAnswer
 }
 
+/** One attempt to sign in with the browser. The one who holds it closes it. */
+internal interface LoginHandle : AutoCloseable {
+    /** The address to open. It belongs to this attempt, so it is never logged. */
+    val url: String
+
+    /** Whether it can no longer succeed. Also true once [check] gave an answer. */
+    fun ended(): Boolean
+
+    /** Checks [uri], which came back to the app and is never logged. */
+    fun check(uri: String): CallbackCheck
+}
+
+/** An approval, which can be exchanged once. */
+internal interface GrantHandle : AutoCloseable
+
+/** The tokens of a new sign-in. */
+internal interface TokensHandle : AutoCloseable
+
+/** What came for an approval. */
+internal sealed interface Exchanged {
+    /** Whoever gets it closes [tokens]. */
+    class Got(
+        val tokens: TokensHandle,
+        val accountId: String,
+    ) : Exchanged
+
+    data class Failed(
+        val why: ExchangeFailure,
+    ) : Exchanged
+}
+
+/** A session with the Hub, until it is closed. */
+internal class OpenSession(
+    val port: HubPort,
+    private val end: () -> Unit,
+) : AutoCloseable {
+    override fun close() = end()
+}
+
+/** What came of storing the tokens of a new sign-in. */
+internal sealed interface Started {
+    class Open(
+        val session: OpenSession,
+    ) : Started
+
+    data class NotStored(
+        val why: LoginStore,
+    ) : Started
+}
+
+/**
+ * The way into one Hub, without the types of the native client; a test puts its own here. What
+ * blocks must not be called with [HubVault.lock] held.
+ */
+internal interface HubDoor {
+    /** Null when the device cannot start one. Does not ask the Hub. */
+    fun startLogin(): LoginHandle?
+
+    /** Exchanges [grant] once. The Hub shows [deviceName] in its list of apps; null sends none. */
+    @WorkerThread
+    fun exchange(
+        grant: GrantHandle,
+        deviceName: String?,
+    ): Exchanged
+
+    /** Stores [tokens] as the [vaultSeat] of the [HubVault], and begins a session with them. */
+    @WorkerThread
+    fun start(
+        tokens: TokensHandle,
+        vaultSeat: Long,
+    ): Started
+
+    /** Goes on with a stored sign-in, without asking the Hub; null when its token has not the form of one. */
+    @WorkerThread
+    fun restore(
+        login: StoredLogin,
+        vaultSeat: Long,
+    ): OpenSession?
+
+    /** Tells the Hub once to forget [tokens]. Nobody hears whether it did. */
+    @WorkerThread
+    fun revoke(tokens: TokensHandle)
+}
+
 /** The answer to a read. */
 internal sealed interface Asked<out T> {
     data class Got<T>(

@@ -125,10 +125,10 @@ internal class Held {
 
 /** What happens to one request. The blocks change the state right before and after it is handled. */
 internal class Fault(
-    val before: HubState.() -> Unit = {},
+    val before: FakeHubState.() -> Unit = {},
     /** Given without handling the request. */
     val instead: HubReply? = null,
-    val after: HubState.() -> Unit = {},
+    val after: FakeHubState.() -> Unit = {},
     val handled: Boolean = instead == null,
     /** Ends the connection without an answer. */
     val cut: Boolean = false,
@@ -151,7 +151,7 @@ internal class FakeSlot(
 )
 
 /** All that the Hub keeps. Every change goes through [FakeHub.change]. */
-internal class HubState {
+internal class FakeHubState {
     var accountId = ACCOUNT
     var revision = 10L
 
@@ -440,7 +440,7 @@ internal class HubState {
  */
 internal class FakeHub : AutoCloseable {
     private val lock = Any()
-    private val state = HubState()
+    private val state = FakeHubState()
     private val seen = ArrayList<HubRequest>()
     private val faults = HashMap<Route, ArrayDeque<Fault>>()
     private val listener = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -471,7 +471,7 @@ internal class FakeHub : AutoCloseable {
     }
 
     /** Reads or changes the state, with no request in between. */
-    fun <T> change(block: HubState.() -> T): T = synchronized(lock) { state.block() }
+    fun <T> change(block: FakeHubState.() -> T): T = synchronized(lock) { state.block() }
 
     /** Puts [fault] in line for the requests of [route]; each one takes one. */
     fun next(

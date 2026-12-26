@@ -95,11 +95,20 @@ internal enum class LoginStore {
     /** The seat may not write: it is closed, or another one owns the files. They were not touched. */
     Refused,
 
-    /** The Keystore did not open. */
+    /** The sign-in could not be written, because the Keystore did not open. */
     Locked,
 
-    /** A file could not be written or deleted. */
+    /** The sign-in could not be written, or the data key of another account could not be deleted. */
     Failed,
+
+    /**
+     * There is a data key and the Keystore did not open to read whose it is, which may pass. Nothing
+     * changed. [HubVault.probeSlotKey] tries to read it again.
+     */
+    SlotKeyLocked,
+
+    /** Like [SlotKeyLocked], for any other reason; also a damaged key that could not be deleted. */
+    SlotKeyUnread,
 }
 
 /** How far a sign-out came. */
@@ -232,6 +241,17 @@ internal class HubVault(
         }
 
     /**
+     * Tries to read the data key for nobody, whoever owns it: whether a sign-in that was refused with
+     * [LoginStore.SlotKeyLocked] or [LoginStore.SlotKeyUnread] could be stored now. The key is
+     * cleared at once. It changes no owner, and deletes only what cannot be read any more.
+     */
+    @WorkerThread
+    fun probeSlotKey(): VaultRead<Unit> =
+        synchronized(lock) {
+            read(SLOT_KEY) { HubSecretLayout.slotKey(it)?.close() }
+        }
+
+    /**
      * Stores [key], the data key under the key state with [fingerprint], for the owner [seat]. The
      * old key is deleted first, so a failure never leaves it behind the new key state. False when
      * the new one is not on the device; the app goes on with the one in memory, and asks for the
@@ -326,11 +346,11 @@ internal class HubVault(
 
             // Whose key it is cannot be told, and it may be read again later.
             VaultRead.Locked -> {
-                LoginStore.Locked
+                LoginStore.SlotKeyLocked
             }
 
             VaultRead.Failed -> {
-                LoginStore.Failed
+                LoginStore.SlotKeyUnread
             }
         }
 

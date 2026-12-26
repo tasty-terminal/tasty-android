@@ -1,6 +1,5 @@
 package dev.tasty.android.hub
 
-import dev.tasty.android.net.KeyVaultException
 import dev.tasty.android.net.KeyVaultException.Kind
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,46 +11,6 @@ import org.junit.Test
 
 /** Who may read, write and delete the wrapped files of a Hub, and what each failure leaves. */
 class HubVaultTest {
-    /** The wrapped files in memory, with the failures a test asks for. */
-    private class Secrets : HubSecrets {
-        val files = LinkedHashMap<String, ByteArray>()
-        val loadFails = HashMap<String, Exception>()
-        val replaceFails = HashMap<String, Exception>()
-        val deleteFails = HashSet<String>()
-        var aliasFails = false
-
-        /** Every change that happened, in order. */
-        val changes = ArrayList<String>()
-
-        /** What was handed over in either direction, to see that it was cleared. */
-        val handed = ArrayList<ByteArray>()
-
-        override fun load(name: String): ByteArray? {
-            loadFails[name]?.let { throw it }
-            return files[name]?.copyOf()?.also { handed += it }
-        }
-
-        override fun replace(
-            name: String,
-            secret: ByteArray,
-        ) {
-            handed += secret
-            replaceFails[name]?.let { throw it }
-            files[name] = secret.copyOf()
-            changes += "write $name"
-        }
-
-        override fun delete(name: String) {
-            if (name in deleteFails) throw failure(Kind.Storage)
-            if (files.remove(name) != null) changes += "delete $name"
-        }
-
-        override fun deleteKeystoreKey() {
-            if (aliasFails) throw failure(Kind.Keystore)
-            changes += "delete alias"
-        }
-    }
-
     private val secrets = Secrets()
     private val logged = ArrayList<String>()
     private val vault = HubVault(secrets) { logged += it }
@@ -252,9 +211,14 @@ class HubVaultTest {
         assertEquals(LoginStore.Failed, vault.saveLogin(seat, B, "token-2".toByteArray()))
         secrets.deleteFails.clear()
         secrets.loadFails[HubVault.SLOT_KEY] = failure(Kind.Keystore)
-        assertEquals(LoginStore.Locked, vault.saveLogin(seat, B, "token-2".toByteArray()))
+        assertEquals(LoginStore.SlotKeyLocked, vault.saveLogin(seat, B, "token-2".toByteArray()))
         secrets.loadFails[HubVault.SLOT_KEY] = failure(Kind.Storage)
-        assertEquals(LoginStore.Failed, vault.saveLogin(seat, B, "token-2".toByteArray()))
+        assertEquals(LoginStore.SlotKeyUnread, vault.saveLogin(seat, B, "token-2".toByteArray()))
+        // Damaged, and it cannot be deleted either.
+        secrets.loadFails[HubVault.SLOT_KEY] = failure(Kind.Unauthentic)
+        secrets.deleteFails += HubVault.SLOT_KEY
+        assertEquals(LoginStore.SlotKeyUnread, vault.saveLogin(seat, B, "token-2".toByteArray()))
+        secrets.deleteFails.clear()
         secrets.loadFails.clear()
         assertEquals("token-1", storedToken())
         assertEquals(setOf(HubVault.LOGIN, HubVault.SLOT_KEY), files())
@@ -408,6 +372,50 @@ class HubVaultTest {
     }
 
     @Test
+    fun aProbeReadsTheKeyForNobody() {
+        signedIn()
+        secrets.changes.clear()
+        // Owned by a seat that is open, by one that is closed, and by nobody.
+        val closed = HubVault(secrets) { logged += it }
+        val seat = closed.newSeat()
+        found(closed.readLogin(seat)).close()
+        closed.close(seat)
+        for (each in listOf(vault, closed, restarted())) {
+            secrets.handed.clear()
+            found(each.probeSlotKey())
+            assertEquals(1, secrets.handed.size)
+            assertTrue(secrets.handed.single().all { it == 0.toByte() })
+        }
+        // The key of another account is not deleted.
+        secrets.files[HubVault.SLOT_KEY] = HubSecretLayout.slotKey(B, PRINT, KEY)
+        found(vault.probeSlotKey())
+        assertEquals(emptyList<String>(), secrets.changes)
+        assertEquals(setOf(HubVault.LOGIN, HubVault.SLOT_KEY), files())
+        secrets.files.remove(HubVault.SLOT_KEY)
+        assertEquals(VaultRead.Missing, vault.probeSlotKey())
+    }
+
+    @Test
+    fun aProbeDeletesOnlyWhatIsLost() {
+        val seat = signedIn()
+        secrets.changes.clear()
+        for ((kind, expected) in mapOf(Kind.Keystore to VaultRead.Locked, Kind.Storage to VaultRead.Failed)) {
+            secrets.loadFails[HubVault.SLOT_KEY] = failure(kind)
+            assertEquals("$kind", expected, vault.probeSlotKey())
+        }
+        assertEquals(emptyList<String>(), secrets.changes)
+        secrets.loadFails[HubVault.SLOT_KEY] = failure(Kind.Unauthentic)
+        assertEquals(VaultRead.Missing, vault.probeSlotKey())
+        assertEquals(listOf("delete slot-key"), secrets.changes)
+        secrets.loadFails.clear()
+        // The owner is still the seat that signed in.
+        assertTrue(vault.saveSlotKey(seat, PRINT, KEY))
+        secrets.loadFails[HubVault.SLOT_KEY] = failure(Kind.KeyMissing)
+        assertEquals(VaultRead.KeyLost, vault.probeSlotKey())
+        assertEquals(emptySet<String>(), files())
+    }
+
+    @Test
     fun forgettingDeletesAlsoAKeyWithoutASignIn() {
         signedIn()
         secrets.files.remove(HubVault.LOGIN)
@@ -463,7 +471,5 @@ class HubVaultTest {
         const val B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
         val PRINT = ByteArray(32) { (it + 1).toByte() }
         val KEY = ByteArray(32) { (it + 101).toByte() }
-
-        fun failure(kind: Kind) = KeyVaultException(kind, "asked for by the test, conspicuous")
     }
 }

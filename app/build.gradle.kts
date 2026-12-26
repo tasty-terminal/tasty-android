@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import dev.detekt.gradle.Detekt
 import org.gradle.api.DefaultTask
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
@@ -274,6 +275,31 @@ abstract class CheckRustlsVerifier : DefaultTask() {
     }
 }
 
+/**
+ * Checks whether the merged manifest of one variant has the activity that takes the address of a
+ * sign-in at the Hub. Any app can open it, so a release must not have it before a page offers the
+ * sign-in.
+ */
+abstract class CheckHubReturn : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Input abstract val present: org.gradle.api.provider.Property<Boolean>
+
+    @TaskAction
+    fun check() {
+        val found = ACTIVITY in manifest.get().asFile.readText()
+        check(found == present.get()) {
+            "the merged manifest ${if (found) "has" else "does not have"} $ACTIVITY"
+        }
+    }
+
+    companion object {
+        const val ACTIVITY = "dev.tasty.android.hub.HubReturnActivity"
+    }
+}
+
 val rustWorkspace = rootProject.layout.projectDirectory.dir("rust")
 // Pass -Ptasty.rustAbis=x86_64 to build a single ABI while iterating on an emulator.
 val rustAbis =
@@ -338,6 +364,15 @@ androidComponents {
                 version.set(libs.versions.rustlsPlatformVerifier)
             }
         tasks.named { it == "pre${variantName}Build" }.configureEach { dependsOn(checkRustlsVerifier) }
+
+        val checkHubReturn =
+            tasks.register<CheckHubReturn>("check${variantName}HubReturn") {
+                manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+                present.set(variant.buildType == "debug")
+            }
+        tasks
+            .named { it == "assemble$variantName" || it == "bundle$variantName" }
+            .configureEach { dependsOn(checkHubReturn) }
     }
 }
 

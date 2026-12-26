@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.core.content.ContextCompat
+import dev.tasty.android.hub.HubProcess
 import dev.tasty.android.net.AndroidLocalNetworkPermission
 import dev.tasty.android.net.AppSignalHub
 import dev.tasty.android.net.AppSignals
@@ -39,6 +40,7 @@ import java.time.Duration
 class TastyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        HubProcess.watch(this)
         // Before any activity reads the language or the settings.
         SettingsTransfer.finishPending(this)
         val net = AppNet.of(this)

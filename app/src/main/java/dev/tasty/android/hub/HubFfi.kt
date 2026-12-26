@@ -1,12 +1,19 @@
 package dev.tasty.android.hub
 
+import android.util.Log
 import androidx.annotation.WorkerThread
 import uniffi.tasty_account.ApiFailure
 import uniffi.tasty_account.ClearOutcome
+import uniffi.tasty_account.HubClient
+import uniffi.tasty_account.HubLogin
 import uniffi.tasty_account.HubSession
+import uniffi.tasty_account.HubSetupFailure
 import uniffi.tasty_account.KeyStateOutcome
 import uniffi.tasty_account.KeyStateRequest
+import uniffi.tasty_account.LoginCallback
+import uniffi.tasty_account.LoginGrant
 import uniffi.tasty_account.NextStep
+import uniffi.tasty_account.OAuthCode
 import uniffi.tasty_account.SaveOutcome
 import uniffi.tasty_account.SessionFailure
 import uniffi.tasty_account.SettingsOverview
@@ -306,3 +313,153 @@ internal class HubTokenStore(
         }
     }
 }
+
+private class FfiLogin(
+    private val login: HubLogin,
+) : LoginHandle {
+    override val url: String
+        get() = login.authorizeUrl()
+
+    override fun ended(): Boolean = login.isEnded()
+
+    override fun check(uri: String): CallbackCheck =
+        when (val callback = login.checkCallback(uri)) {
+            is LoginCallback.Approved -> CallbackCheck.Approved(FfiGrant(callback.grant))
+            is LoginCallback.Refused -> CallbackCheck.Refused(callback.accessDenied)
+            LoginCallback.Ignored -> CallbackCheck.Ignored
+            LoginCallback.Ended -> CallbackCheck.Ended
+        }
+
+    override fun close() = login.close()
+}
+
+private class FfiGrant(
+    val grant: LoginGrant,
+) : GrantHandle {
+    override fun close() = grant.close()
+}
+
+private class FfiTokens(
+    val tokens: TokenSet,
+) : TokensHandle {
+    override fun close() = tokens.close()
+}
+
+/**
+ * The [HubDoor] of the native client, for the Hub of [client] and its [vault]. It logs only what kind
+ * of failure came: the texts of the client can have what the Hub wrote.
+ */
+internal class HubFfiDoor(
+    private val client: HubClient,
+    private val vault: HubVault,
+) : HubDoor {
+    override fun startLogin(): LoginHandle? =
+        try {
+            FfiLogin(client.startLogin())
+        } catch (e: HubSetupFailure) {
+            log("a sign-in could not be started", e)
+            null
+        }
+
+    @WorkerThread
+    override fun exchange(
+        grant: GrantHandle,
+        deviceName: String?,
+    ): Exchanged =
+        try {
+            val tokens = tokens((grant as FfiGrant).grant, deviceName)
+            Exchanged.Got(FfiTokens(tokens), tokens.accountId())
+        } catch (e: TokenFailure) {
+            log("no tokens came", e)
+            Exchanged.Failed(e.why())
+        } catch (e: Exception) {
+            log("no tokens came", e)
+            Exchanged.Failed(ExchangeFailure.Other)
+        }
+
+    /** A name that the client refuses was not sent, and the grant can be used again without it. */
+    private fun tokens(
+        grant: LoginGrant,
+        deviceName: String?,
+    ): TokenSet =
+        try {
+            client.exchangeCode(grant, deviceName)
+        } catch (e: TokenFailure.Input) {
+            if (deviceName == null) throw e
+            client.exchangeCode(grant, null)
+        }
+
+    @WorkerThread
+    override fun start(
+        tokens: TokensHandle,
+        vaultSeat: Long,
+    ): Started {
+        val store = HubTokenStore(vault, vaultSeat)
+        return try {
+            Started.Open(open(HubSession.start(client, (tokens as FfiTokens).tokens, store), store))
+        } catch (e: Exception) {
+            log("the sign-in was not stored", e)
+            Started.NotStored(store.lastFailure ?: LoginStore.Failed)
+        }
+    }
+
+    @WorkerThread
+    override fun restore(
+        login: StoredLogin,
+        vaultSeat: Long,
+    ): OpenSession? {
+        val store = HubTokenStore(vault, vaultSeat)
+        return try {
+            open(HubSession.restore(client, login.accountId, login.refreshToken, store), store)
+        } catch (e: HubSetupFailure) {
+            log("the stored sign-in is not one", e)
+            null
+        }
+    }
+
+    private fun open(
+        session: HubSession,
+        store: HubTokenStore,
+    ) = OpenSession(HubFfi(session)) {
+        store.close()
+        session.close()
+    }
+
+    @WorkerThread
+    override fun revoke(tokens: TokensHandle) {
+        try {
+            client.revoke((tokens as FfiTokens).tokens)
+        } catch (e: Exception) {
+            log("the tokens were not revoked", e)
+        }
+    }
+
+    private fun log(
+        what: String,
+        failure: Exception,
+    ) {
+        Log.w(TAG, "$what: ${failure.javaClass.simpleName}")
+    }
+
+    private companion object {
+        const val TAG = "HubDoor"
+    }
+}
+
+private fun TokenFailure.why(): ExchangeFailure =
+    when (this) {
+        is TokenFailure.Transient -> {
+            if (failure.kind == TransientKind.NOT_CONNECTED) ExchangeFailure.Offline else ExchangeFailure.Other
+        }
+
+        is TokenFailure.OAuth -> {
+            if (code is OAuthCode.InvalidGrant) ExchangeFailure.InvalidGrant else ExchangeFailure.Other
+        }
+
+        is TokenFailure.WrongHub,
+        is TokenFailure.Input,
+        is TokenFailure.Other,
+        -> {
+            ExchangeFailure.Other
+        }
+    }
