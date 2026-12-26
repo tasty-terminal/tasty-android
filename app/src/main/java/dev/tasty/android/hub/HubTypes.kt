@@ -158,7 +158,7 @@ internal class Snapshot(
         get() = 1 shl ordinal
 }
 
-/** Why the account could not be read. */
+/** Why the account could not be read, or why a write failed ([WriteFailure]). */
 internal enum class Unread {
     /** The Hub no longer takes the sign-in. */
     Expired,
@@ -172,7 +172,7 @@ internal enum class Unread {
     /** The Hub asks to wait. */
     Busy,
 
-    /** The Hub failed, or its answer makes no sense. */
+    /** The Hub failed or refused the request, or its answer makes no sense. */
     Unreadable,
 }
 

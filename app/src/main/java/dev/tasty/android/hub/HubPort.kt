@@ -46,6 +46,26 @@ internal sealed interface Asked<out T> {
     ) : Asked<Nothing>
 }
 
+/** How the Hub answered a write that may be in effect all the same. */
+internal enum class Unconfirmed {
+    /** A sending got no usable answer. */
+    Lost,
+
+    /** The Hub refused the only sending, because the slot was not at the expected generation. */
+    SlotConflict,
+
+    /** The Hub refused the only sending, because the account was not in the expected state. */
+    AccountConflict,
+}
+
+/** Why a write did not come to an answer. */
+internal data class WriteFailure(
+    /** Null when this call changed nothing for sure. */
+    val unconfirmed: Unconfirmed?,
+    /** Why the write failed, or with [unconfirmed] why its end could not be found out. */
+    val why: Unread,
+)
+
 /** The answer to a save. */
 internal sealed interface SaveAnswer {
     data class Saved(
@@ -65,7 +85,9 @@ internal sealed interface SaveAnswer {
         val current: AccountSeen,
     ) : SaveAnswer
 
-    data object Failed : SaveAnswer
+    data class Failed(
+        val failure: WriteFailure,
+    ) : SaveAnswer
 }
 
 /** The answer to emptying a slot. */
@@ -83,7 +105,9 @@ internal sealed interface ClearAnswer {
         val maybeApplied: Boolean,
     ) : ClearAnswer
 
-    data object Failed : ClearAnswer
+    data class Failed(
+        val failure: WriteFailure,
+    ) : ClearAnswer
 }
 
 /** The answer to a change of the key state. */
@@ -103,7 +127,9 @@ internal sealed interface KeyAnswer {
         val maybeApplied: Boolean,
     ) : KeyAnswer
 
-    data object Failed : KeyAnswer
+    data class Failed(
+        val failure: WriteFailure,
+    ) : KeyAnswer
 }
 
 /** What the answer to [HubPort.overview] showed. */
@@ -155,7 +181,7 @@ internal fun SaveAnswer.observed(): List<Observed> =
             listOf(Observed.Account(current), Observed.Unsure)
         }
 
-        SaveAnswer.Failed -> {
+        is SaveAnswer.Failed -> {
             listOf(Observed.Unsure)
         }
     }
@@ -175,7 +201,7 @@ internal fun ClearAnswer.observed(): List<Observed> =
             listOf(Observed.Account(current), Observed.Unsure)
         }
 
-        ClearAnswer.Failed -> {
+        is ClearAnswer.Failed -> {
             listOf(Observed.Unsure)
         }
     }
@@ -195,7 +221,7 @@ internal fun KeyAnswer.observed(): List<Observed> =
             listOf(Observed.Account(current), Observed.Unsure)
         }
 
-        KeyAnswer.Failed -> {
+        is KeyAnswer.Failed -> {
             listOf(Observed.Unsure)
         }
     }

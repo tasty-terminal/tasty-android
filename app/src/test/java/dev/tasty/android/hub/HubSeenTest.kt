@@ -46,9 +46,12 @@ class HubSeenTest {
             assertEquals(whole, KeyAnswer.Superseded(account(), maybeApplied).observed())
         }
 
-        assertEquals(listOf(Observed.Unsure), SaveAnswer.Failed.observed())
-        assertEquals(listOf(Observed.Unsure), ClearAnswer.Failed.observed())
-        assertEquals(listOf(Observed.Unsure), KeyAnswer.Failed.observed())
+        for (unconfirmed in listOf(null) + Unconfirmed.entries) {
+            val failure = WriteFailure(unconfirmed, Unread.Offline)
+            assertEquals("$failure", listOf(Observed.Unsure), SaveAnswer.Failed(failure).observed())
+            assertEquals("$failure", listOf(Observed.Unsure), ClearAnswer.Failed(failure).observed())
+            assertEquals("$failure", listOf(Observed.Unsure), KeyAnswer.Failed(failure).observed())
+        }
     }
 
     @Test
