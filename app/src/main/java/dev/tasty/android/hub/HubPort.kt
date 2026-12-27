@@ -1,6 +1,8 @@
 package dev.tasty.android.hub
 
 import androidx.annotation.WorkerThread
+import uniffi.tasty_account.AccountMode
+import uniffi.tasty_account.DeviceRecord
 
 /** A save that is ready to be sent: the bytes and the slot generation they were made for. */
 internal interface SaveHandle
@@ -20,7 +22,7 @@ internal interface HubPort {
     fun overview(): Asked<AccountSeen>
 
     @WorkerThread
-    fun readSlot(slot: Int): Asked<SlotSeen>
+    fun readSlot(slot: Int): Asked<SlotGot>
 
     @WorkerThread
     fun saveSlot(save: SaveHandle): SaveAnswer
@@ -69,6 +71,8 @@ internal sealed interface Exchanged {
 /** A session with the Hub, until it is closed. */
 internal class OpenSession(
     val port: HubPort,
+    /** Why the last tokens were not stored, for an answer with [Unread.Store]; null when they were. */
+    val storeFailure: () -> LoginStore?,
     private val signOut: () -> Boolean,
     private val end: () -> Unit,
 ) : AutoCloseable {
@@ -126,6 +130,134 @@ internal interface HubDoor {
     /** Tells the Hub once to forget [tokens]. Nobody hears whether it did. */
     @WorkerThread
     fun revoke(tokens: TokensHandle)
+}
+
+/** The data key of the slots. The one who holds it closes it. */
+internal interface KeyHandle : AutoCloseable {
+    /** Its bytes, which the caller clears. */
+    fun export(): ByteArray
+}
+
+/** What a key state says. */
+internal sealed interface KeyStateRead {
+    class Parsed(
+        val mode: AccountMode,
+        val keyEpoch: Long,
+        /** The same for every text of the same key state ([StoredSlotKey.isFor]). */
+        val fingerprint: ByteArray,
+    ) : KeyStateRead {
+        val encrypted: Boolean
+            get() = mode == AccountMode.ENCRYPTED
+    }
+
+    /** A newer version of the app wrote it. */
+    data object Newer : KeyStateRead
+
+    data object Bad : KeyStateRead
+}
+
+/** What comparing an account with the record of this device gave. */
+internal sealed interface Judgement {
+    data class Accepted(
+        /** The record from now on; null when the account has no key state. */
+        val kept: DeviceRecord?,
+    ) : Judgement
+
+    /** This slot is older than the record. Only the first one is named. */
+    data class SlotOlder(
+        val slot: Int,
+    ) : Judgement
+
+    data class Refused(
+        val why: Refusal,
+    ) : Judgement
+
+    /** The record or the account is not valid, which says nothing about its age. */
+    data object Invalid : Judgement
+}
+
+/** What unlocking the data key with a passphrase gave. */
+internal sealed interface Unlocked {
+    /** Whoever gets it closes [key]. */
+    class Key(
+        val key: KeyHandle,
+    ) : Unlocked
+
+    data object Wrong : Unlocked
+
+    /** The device did not have the memory the computation needs. */
+    data object NoMemory : Unlocked
+
+    data object Failed : Unlocked
+}
+
+/** What opening the content of a slot gave. */
+internal sealed interface Unsealed {
+    /** The bytes of the document, which the caller clears. */
+    class Document(
+        val bytes: ByteArray,
+    ) : Unsealed
+
+    data object NewerVersion : Unsealed
+
+    /** The key is another one, or the content was changed. */
+    data object NotAuthentic : Unsealed
+
+    /** It is not an envelope of the mode of the account. */
+    data object Mismatch : Unsealed
+}
+
+/** What the head of a document gave. */
+internal sealed interface HeadRead {
+    class Good(
+        val head: DocumentHead,
+    ) : HeadRead
+
+    data object Newer : HeadRead
+
+    data object Bad : HeadRead
+}
+
+/** The keys, envelopes and documents, without the types of the native library. It asks no Hub. */
+internal interface HubEnvelope {
+    @WorkerThread
+    fun keyState(seen: KeyStateSeen): KeyStateRead
+
+    /** Compares an account with [record]. [generations] has null for a slot that is left out. */
+    @WorkerThread
+    fun judge(
+        record: DeviceRecord?,
+        keyState: KeyStateRead.Parsed?,
+        generations: List<Long?>,
+    ): Judgement
+
+    /** The key with [bytes], which stay the caller's; null when they are not one. */
+    @WorkerThread
+    fun dataKey(bytes: ByteArray): KeyHandle?
+
+    /** Takes up to seconds and 256 MiB. [passphrase] is UTF-8 and stays the caller's. */
+    @WorkerThread
+    fun unlock(
+        keyState: KeyStateSeen,
+        accountId: String,
+        passphrase: ByteArray,
+    ): Unlocked
+
+    /**
+     * Opens the [payload] that the slot [seen] has. Without a [key] an encrypted one is
+     * [Unsealed.NotAuthentic] at best, which still tells whether its format is known.
+     */
+    @WorkerThread
+    fun open(
+        accountId: String,
+        seen: SlotSeen,
+        encrypted: Boolean,
+        key: KeyHandle?,
+        payload: ByteArray,
+    ): Unsealed
+
+    @WorkerThread
+    fun head(document: ByteArray): HeadRead
 }
 
 /** The answer to a read. */
@@ -235,9 +367,9 @@ internal fun Asked<AccountSeen>.observed(): List<Observed> =
 
 /** What the answer to [HubPort.readSlot] showed. */
 @JvmName("observedSlot")
-internal fun Asked<SlotSeen>.observed(): List<Observed> =
+internal fun Asked<SlotGot>.observed(): List<Observed> =
     when (this) {
-        is Asked.Got -> listOf(Observed.Slot(value))
+        is Asked.Got -> listOf(Observed.Slot(value.seen))
         is Asked.Failed -> listOf(why.observed())
     }
 

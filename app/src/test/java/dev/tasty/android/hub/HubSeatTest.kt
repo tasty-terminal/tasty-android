@@ -15,6 +15,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /** The line of a sign-in: which request goes out when, with every step held until the test runs it. */
 class HubSeatTest {
@@ -186,7 +188,7 @@ class HubSeatTest {
     @Test
     fun anAnswerThatComesAfterTheCloseIsThrownAway() {
         val held = held()
-        port.reads += Asked.Got(slotSeen(generation = 9))
+        port.reads += Asked.Got(slotGot(slotSeen(generation = 9)))
         port.clears += ClearAnswer.Cleared(1, 5, null)
         port.during = seat::close
         var went = false
@@ -259,7 +261,7 @@ class HubSeatTest {
     @Test
     fun aReadThatIsCancelledStillCounts() {
         val held = held()
-        port.reads += Asked.Got(slotSeen(generation = 9))
+        port.reads += Asked.Got(slotGot(slotSeen(generation = 9)))
         val errand = Errand()
         port.during = { assertTrue(errand.cancel()) }
         var written = false
@@ -354,7 +356,7 @@ class HubSeatTest {
     @Test
     fun whatTheJobBeforeSawStopsAWriteThatWasWaiting() {
         val form = held()
-        port.reads += Asked.Got(slotSeen(generation = 6))
+        port.reads += Asked.Got(slotGot(slotSeen(generation = 6)))
         seat.submit(Errand()) { saw(ask { readSlot(1) }.observed()) }
         val write = clear(form)
         settle()
@@ -397,5 +399,37 @@ class HubSeatTest {
         assertNull(seat.putKey(before) { ++stored })
         assertEquals(1, stored)
         assertEquals(2, seat.putKey(seat.keyNumber()) { ++stored })
+    }
+
+    @Test
+    fun aSeatWhoseKeyIsOverStoresNoKey() {
+        var stored = 0
+        // The control: a delete that was not the last one.
+        seat.dropKey(last = { false }) {}
+        assertEquals(1, seat.putKey(seat.keyNumber()) { ++stored })
+        assertFalse(seat.keyDroppedSince(seat.keyNumberNow()))
+
+        assertSame(SignOut.Done, seat.dropKey(last = { it == SignOut.Done }) { SignOut.Done })
+        repeat(2) {
+            assertNull(seat.putKey(seat.keyNumber()) { ++stored })
+            assertNull(seat.putKey(seat.keyNumberNow()) { ++stored })
+            assertTrue(seat.keyDroppedSince(seat.keyNumberNow()))
+            // Another delete does not take it back.
+            seat.dropKey {}
+        }
+        assertEquals(1, stored)
+    }
+
+    @Test
+    fun theNumberOfTheKeyIsThereWhileTheKeyIsBeingDeleted() {
+        val before = seat.keyNumberNow()
+        assertFalse(seat.keyDroppedSince(before))
+        val meanwhile =
+            seat.dropKey {
+                // On another thread, which would wait for the lock.
+                CompletableFuture.supplyAsync { seat.keyNumberNow() }.get(10, TimeUnit.SECONDS)
+            }
+        assertEquals(seat.keyNumber(), meanwhile)
+        assertTrue(seat.keyDroppedSince(before))
     }
 }

@@ -75,7 +75,7 @@ class HubFfiWritesTest {
         revision,
         1,
         KeyStateSeen(PLAIN_KEY_STATE),
-        listOf(slot1, SlotMark(5, false), SlotMark(2, true)),
+        listOf(slot1, SlotMark(5, false, 2), SlotMark(2, true, 0)),
     )
 
     @Test
@@ -123,7 +123,7 @@ class HubFfiWritesTest {
         }
         case {
             val answer = save(keyEpoch = 2)
-            assertEquals(SaveAnswer.KeyStateChanged(account(10, SlotMark(4, false))), answer)
+            assertEquals(SaveAnswer.KeyStateChanged(account(10, SlotMark(4, false, 1))), answer)
             assertSent(Route.SaveSlot, 1)
         }
     }
@@ -226,7 +226,7 @@ class HubFfiWritesTest {
         // This request has no id, so the second one is refused and the list tells.
         case {
             hub.next(Route.ClearSlot, Fault.cutAfter())
-            assertEquals(ClearAnswer.Cleared(1, 5, account(11, SlotMark(5, true))), port.clearSlot(1, 4))
+            assertEquals(ClearAnswer.Cleared(1, 5, account(11, SlotMark(5, true, 0))), port.clearSlot(1, 4))
             assertSent(Route.ClearSlot, 2)
             assertEquals(5L, generation(1))
         }
@@ -236,19 +236,19 @@ class HubFfiWritesTest {
     fun aSlotThatIsNotEmptied() {
         case {
             hub.next(Route.ClearSlot, Fault.cutAfter(), otherSave)
-            val expected = ClearAnswer.Changed(account(12, SlotMark(6, false)), maybeApplied = true)
+            val expected = ClearAnswer.Changed(account(12, SlotMark(6, false, 1)), maybeApplied = true)
             assertEquals(expected, port.clearSlot(1, 4))
             assertSent(Route.ClearSlot, 2)
         }
         case {
             hub.next(Route.ClearSlot, otherSave)
-            val expected = ClearAnswer.Changed(account(11, SlotMark(5, false)), maybeApplied = false)
+            val expected = ClearAnswer.Changed(account(11, SlotMark(5, false, 1)), maybeApplied = false)
             assertEquals(expected, port.clearSlot(1, 4))
             assertSent(Route.ClearSlot, 1)
         }
         case {
             hub.change { startEmpty() }
-            val empty = AccountSeen(ACCOUNT, 0, 0, null, List(SLOT_COUNT) { SlotMark(0, true) })
+            val empty = AccountSeen(ACCOUNT, 0, 0, null, List(SLOT_COUNT) { SlotMark(0, true, 0) })
             assertEquals(ClearAnswer.Changed(empty, maybeApplied = false), port.clearSlot(1, 0))
             assertSent(Route.ClearSlot, 1, ifMatch = "\"0\"")
         }

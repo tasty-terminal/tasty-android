@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,22 +39,27 @@ class HubFfiTest {
 
     @Test
     fun theAccountIsReadAsTheHubSentIt() {
-        val slots = listOf(SlotMark(4, false), SlotMark(5, false), SlotMark(2, true))
+        val slots = listOf(SlotMark(4, false, 1), SlotMark(5, false, 2), SlotMark(2, true, 0))
         val account = AccountSeen(ACCOUNT, 10, 1, KeyStateSeen(PLAIN_KEY_STATE), slots)
         assertEquals(Asked.Got(account), port.overview())
         assertEquals(listOf(Route.Token, Route.Overview), hub.routes())
 
         hub.change { startEmpty() }
-        val empty = AccountSeen(ACCOUNT, 0, 0, null, List(SLOT_COUNT) { SlotMark(0, true) })
+        val empty = AccountSeen(ACCOUNT, 0, 0, null, List(SLOT_COUNT) { SlotMark(0, true, 0) })
         assertEquals(Asked.Got(empty), port.overview())
     }
 
     @Test
     fun aSlotIsReadAsTheHubSentIt() {
-        assertEquals(Asked.Got(SlotSeen(1, 4, 1, empty = false)), port.readSlot(1))
-        assertEquals(Asked.Got(SlotSeen(3, 2, 1, empty = true)), port.readSlot(3))
+        fun read(slot: Int) = (port.readSlot(slot) as Asked.Got).value
+        val full = read(2)
+        assertEquals(SlotSeen(2, 5, 1, empty = false), full.seen)
+        assertArrayEquals(byteArrayOf(2, 2), full.payload)
+        val empty = read(3)
+        assertEquals(SlotSeen(3, 2, 1, empty = true), empty.seen)
+        assertNull(empty.payload)
         hub.change { startEmpty() }
-        assertEquals(Asked.Got(SlotSeen(2, 0, 0, empty = true)), port.readSlot(2))
+        assertEquals(SlotSeen(2, 0, 0, empty = true), read(2).seen)
     }
 
     @Test

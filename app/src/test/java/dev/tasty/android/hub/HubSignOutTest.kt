@@ -91,12 +91,16 @@ class HubSignOutTest {
         for ((stays, files) in left) {
             val device = signedIn()
             val before = device.state
+            val seat = device.seat()
             device.secrets.deleteFails += stays
             device.signOut()
             assertTrue(stays, (device.state as HubState.SigningOut).failed)
             assertEquals(files, device.secrets.files.keys)
             assertEquals(stays, 0, device.door.signOuts)
             assertEquals(stays, 0, device.door.closedSessions)
+            // The seat stays, so it still stores a key.
+            assertEquals(stays, "stored", seat.putKey(seat.keyNumber()) { "stored" })
+            assertFalse(stays, seat.keyDroppedSince(seat.keyNumberNow()))
             device.account.cancelSignOut()
             assertSame(before, device.state)
             assertFalse(stays, device.seat().closed)
@@ -110,6 +114,7 @@ class HubSignOutTest {
             assertEquals(emptySet<String>(), device.secrets.files.keys)
             assertEquals(stays, 1, device.door.signOuts)
             assertEquals(stays, 1, device.door.closedSessions)
+            assertNull(stays, seat.putKey(seat.keyNumber()) { "stored" })
         }
     }
 
@@ -122,6 +127,9 @@ class HubSignOutTest {
         assertEquals("stored", seat.putKey(number) { "stored" })
         device.signOut()
         assertNull(seat.putKey(number) { "stored" })
+        // Nor one that is begun after it.
+        assertNull(seat.putKey(seat.keyNumber()) { "stored" })
+        assertTrue(seat.keyDroppedSince(seat.keyNumberNow()))
     }
 
     @Test

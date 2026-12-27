@@ -14,11 +14,11 @@ class HubSeenTest {
     @Test
     fun aReadShowsWhatItGotAndAFailureShowsNothingUnlessItMakesNoSense() {
         assertEquals(listOf(Observed.Account(account())), Asked.Got(account()).observed())
-        assertEquals(listOf(Observed.Slot(slotSeen())), Asked.Got(slotSeen()).observed())
+        assertEquals(listOf(Observed.Slot(slotSeen())), Asked.Got(slotGot()).observed())
         for (why in Unread.entries) {
             val expected = listOf(if (why == Unread.Unreadable) Observed.Unsure else Observed.Nothing)
             val list: Asked<AccountSeen> = Asked.Failed(why)
-            val slot: Asked<SlotSeen> = Asked.Failed(why)
+            val slot: Asked<SlotGot> = Asked.Failed(why)
             assertEquals("$why", expected, list.observed())
             assertEquals("$why", expected, slot.observed())
         }
@@ -116,7 +116,7 @@ class HubSeenTest {
         assertEquals(none, base.staleBy(Observed.Nothing))
         // The list is the same and one slot could not be reached.
         for (why in listOf(Unread.Offline, Unread.Busy)) {
-            val slot: Asked<SlotSeen> = Asked.Failed(why)
+            val slot: Asked<SlotGot> = Asked.Failed(why)
             val seen = Asked.Got(account()).observed() + slot.observed()
             assertEquals("$why", none, seen.flatMap { base.staleBy(it) }.toSet())
         }

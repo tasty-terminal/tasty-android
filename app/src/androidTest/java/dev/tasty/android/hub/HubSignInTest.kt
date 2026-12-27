@@ -28,14 +28,31 @@ internal class SignInDevice(
     val opened = ArrayList<String>()
     val account: HubAccount
 
+    /** What the device remembers of its accounts. */
+    @Volatile var remembered = HubRecord()
+
     init {
         check(HubTls.init(app)) { "the Hub client is not ready" }
         client = HubClient(hub.address)
         if (stored != null) secrets.files[HubVault.LOGIN] = HubSecretLayout.login(ACCOUNT, stored.toByteArray())
-        val kit = HubKit(HubFfiDoor(client, vault), vault, { record }, ::deleteRecord) { "test phone" }
+        val kit =
+            HubKit(
+                HubFfiDoor(client, vault),
+                vault,
+                { record },
+                { remembered },
+                ::updateRecord,
+                ::deleteRecord,
+                FfiEnvelope(),
+            ) { "test phone" }
         account = HubAccount({ kit }, { opened.add(it) })
         onMain { account.open() }
         waitUntil("the device is ready") { account.state.value != HubState.Opening }
+    }
+
+    private fun updateRecord(change: (HubRecord) -> HubRecord): Boolean {
+        remembered = change(remembered)
+        return true
     }
 
     private fun deleteRecord(): Boolean {

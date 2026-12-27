@@ -326,9 +326,15 @@ internal class HubSeat(
     /** The snapshots that somebody may still write from. */
     private val live = ArrayList<WeakReference<Snapshot>>()
 
-    /** The lock of [keyNumber]. */
+    /** The lock for changing [keyNumber], and for all that is done with a data key under it. */
     private val keyLock = Any()
+
+    @Volatile
     private var keyNumber = 0L
+
+    /** Whether this seat is done with data keys. Set under [keyLock], and never taken back. */
+    @Volatile
+    private var keyOver = false
 
     init {
         scope
@@ -376,32 +382,50 @@ internal class HubSeat(
     /** For when the user has the record of this device deleted. */
     fun forgetFloor() = synchronized(seenLock) { floor = Floor.None }
 
-    /** The number to begin with when a data key is being made or opened, for [putKey]. */
+    /**
+     * The number to begin with when a data key is being made or opened, for [putKey]. It waits for a
+     * [dropKey] that is running, so what is read from the device after it is not about to be deleted.
+     */
+    @WorkerThread
     fun keyNumber(): Long = synchronized(keyLock) { keyNumber }
+
+    /** The same without waiting, for the main thread: when the user hands over a passphrase. */
+    fun keyNumberNow(): Long = keyNumber
+
+    /**
+     * Whether the data key was deleted since [startedAt], or is being deleted. Always true after the
+     * last [dropKey].
+     */
+    fun keyDroppedSince(startedAt: Long): Boolean = keyOver || startedAt != keyNumber
 
     /**
      * Deletes the data key with [erase], outside the line. A key that was begun before is not stored
-     * after it.
+     * after it. When [last] is true for what [erase] returned, the seat is done with data keys: from
+     * then on no number stores one, because the key in memory may be the one of a new sign-in.
      *
      * [erase] and the block of [putKey] run under a lock of the seat. They may take [HubVault.lock],
      * so never call the two with that one held, and never call the [HubPort] in them.
      */
     @WorkerThread
-    fun <T> dropKey(erase: () -> T): T =
+    fun <T> dropKey(
+        last: (T) -> Boolean = { false },
+        erase: () -> T,
+    ): T =
         synchronized(keyLock) {
             keyNumber += 1
-            erase()
+            erase().also { if (last(it)) keyOver = true }
         }
 
     /**
      * Stores a data key with [put], in memory or on the device, unless the key was deleted since
-     * [startedAt]; then it does nothing and returns null.
+     * [startedAt]; then it does nothing and returns null. So it does after the last [dropKey],
+     * whatever [startedAt] is.
      */
     @WorkerThread
     fun <T : Any> putKey(
         startedAt: Long,
         put: () -> T,
-    ): T? = synchronized(keyLock) { if (startedAt == keyNumber) put() else null }
+    ): T? = synchronized(keyLock) { if (!keyOver && startedAt == keyNumber) put() else null }
 
     /** Ends a job from inside, after the seat was closed or the errand cancelled. */
     private class DroppedException : CancellationException("the job was dropped")
@@ -516,8 +540,9 @@ internal class HubSeat(
         }
 
         /**
-         * Changes the record or the wrapped files. The result is handed over even when the seat was
-         * closed meanwhile, because it may be a secret that the job has to clear.
+         * Changes the record or the wrapped files, or does other work that blocks. The result is
+         * handed over even when the seat was closed meanwhile, because it may be a secret that the
+         * job has to clear.
          */
         suspend fun <T> files(block: () -> T): T =
             withContext(io) {

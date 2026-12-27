@@ -22,11 +22,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.tasty_account.HubClient
 import uniffi.tasty_account.HubSetupFailure
 import uniffi.tasty_account.limits
+import java.nio.CharBuffer
 
 /** What the app does with the Hub now. None of it shows an account in its text. */
 internal sealed interface HubState {
@@ -39,12 +41,14 @@ internal sealed interface HubState {
     ) : HubState
 
     /**
-     * The stored secrets cannot be read now. [under] is the page of a sign-in that was given up for
-     * it, which comes back after; null when the app was reading its stored sign-in.
+     * The stored secrets cannot be read or written now. [under] is the page of a sign-in that was
+     * given up for it, which comes back after, and [seated] the sign-in whose account was being read.
+     * Both are null when the app was reading its stored sign-in.
      */
     class SecretsClosed(
         val why: SecretsWhy,
         val under: Start?,
+        val seated: SignedIn? = null,
     ) : HubState
 
     /** Where a sign-in can start. [notice] is what the last one left to say. */
@@ -84,7 +88,22 @@ internal sealed interface HubState {
 
     class SignedIn(
         override val seat: HubSeat,
-    ) : Seated
+        val slots: SlotsState = SlotsState.Unread,
+        /** How far the last passphrase came. A new reading does not change it. */
+        val unlock: UnlockStage = UnlockStage.None,
+    ) : Seated {
+        fun with(
+            slots: SlotsState = this.slots,
+            unlock: UnlockStage = this.unlock,
+        ) = SignedIn(seat, slots, unlock)
+
+        /** This once the data key is gone. */
+        fun relocked(): SignedIn {
+            val last = slots.last ?: return this
+            val view = last.view?.relocked()
+            return if (view === last.view) this else with(slots.withLast(SlotsState.Read(last.reading, view)))
+        }
+    }
 
     /** The sign-in of [under] is being ended. */
     class SigningOut(
@@ -96,6 +115,54 @@ internal sealed interface HubState {
         val failed: Boolean,
     ) : HubState
 }
+
+/** The slots of an account that is signed in. */
+internal sealed interface SlotsState {
+    /** The last reading that ended; null when none has. */
+    val last: Read?
+
+    /** This with [read] in the place of [last]. */
+    fun withLast(read: Read): SlotsState
+
+    data object Unread : SlotsState {
+        override val last: Read? = null
+
+        override fun withLast(read: Read) = read
+    }
+
+    /** The account is being read. */
+    class Loading(
+        override val last: Read?,
+    ) : SlotsState {
+        override fun withLast(read: Read) = Loading(read)
+    }
+
+    class Read(
+        val reading: Reading,
+        /** Null unless [reading] is [Reading.Accepted]. */
+        val view: AccountView? = null,
+    ) : SlotsState {
+        override val last: Read
+            get() = this
+
+        override fun withLast(read: Read) = read
+    }
+}
+
+/** What became of the passphrase that was typed to open the slots. */
+internal enum class UnlockStage {
+    /** None was tried, or the slots are open. */
+    None,
+    Working,
+    Wrong,
+
+    /** The device did not have the memory for it. */
+    NoMemory,
+    Failed,
+}
+
+/** Something that could not be saved and that the user can stop hearing about ([HubNotes]). */
+internal enum class UnsavedNote { Record, SlotKey }
 
 /** What the page after a sign-out says. */
 internal enum class SignOutNotice {
@@ -111,8 +178,13 @@ internal class HubKit(
     val door: HubDoor,
     val vault: HubVault,
     val readRecord: () -> HubRecordState,
+    /** The record. Only after a usable one was read, like [updateRecord]. */
+    val record: () -> HubRecord,
+    /** Changes the record and writes it; false when it is only in memory. */
+    val updateRecord: ((HubRecord) -> HubRecord) -> Boolean,
     /** Deletes the damaged record; false when it is still there. Only after the files of [vault]. */
     val deleteRecord: () -> Boolean,
+    val envelope: HubEnvelope,
     /** The device name to send with a sign-in. Only after a usable record was read. */
     val deviceName: () -> String?,
 )
@@ -144,6 +216,7 @@ internal class HubAccount(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val log: (String) -> Unit = { Log.w(TAG, it) },
     first: HubState = HubState.Opening,
     /** For a [first] state that comes after reading. */
     private var kit: HubKit? = null,
@@ -163,6 +236,13 @@ internal class HubAccount(
 
     private val all = MutableStateFlow(first)
     val state: StateFlow<HubState> = all.asStateFlow()
+
+    private val said = MutableStateFlow(HubNotes())
+
+    /** What was not saved on this device, and whether the passphrase was changed elsewhere. */
+    val notes: StateFlow<HubNotes> = said.asStateFlow()
+
+    private val slotKey = HeldKey()
 
     // All of these only on the main thread, but for the last.
     private var attempt: Attempt? = null
@@ -184,19 +264,28 @@ internal class HubAccount(
     /** Reads what this device has of the Hub, the first time it is called. */
     @MainThread
     fun open() {
-        if (all.value == HubState.Opening) read()
+        if (all.value == HubState.Opening) load()
     }
 
     /**
      * Reads again what could not be read. After a sign-in that was given up this only looks whether
-     * the data key can be read now: its tokens are gone, and no new sign-in starts by itself.
+     * the data key can be read now: its tokens are gone, and no new sign-in starts by itself. A
+     * sign-in whose account was being read goes on, and the account is read again.
      */
     @MainThread
     fun retry() {
         when (val closed = all.value) {
-            is HubState.RecordClosed -> read()
+            is HubState.RecordClosed -> {
+                load()
+            }
 
-            is HubState.SecretsClosed -> if (closed.under == null) read() else probe(closed.under)
+            is HubState.SecretsClosed -> {
+                when {
+                    closed.seated != null -> reopen(closed.seated)
+                    closed.under != null -> probe(closed.under)
+                    else -> load()
+                }
+            }
 
             HubState.Opening,
             is HubState.SignedOut,
@@ -204,11 +293,11 @@ internal class HubAccount(
             is HubState.SigningIn,
             is HubState.SignedIn,
             is HubState.SigningOut,
-            -> Unit
+            -> {}
         }
     }
 
-    private fun read() {
+    private fun load() {
         if (reading) return
         reading = true
         all.value = HubState.Opening
@@ -310,6 +399,306 @@ internal class HubAccount(
                     }
             }
         }
+    }
+
+    /** Looks whether the secrets can be read again, and then reads the account of [seated]. */
+    private fun reopen(seated: HubState.SignedIn) {
+        val used = kit
+        if (reading || used == null) return
+        reading = true
+        scope.launch(io) {
+            // The session still has the token, so only whether it can be read counts.
+            val read = used.vault.readLogin(seated.seat.vaultSeat)
+            if (read is VaultRead.Found) read.value.close()
+            if (read == VaultRead.Missing || read == VaultRead.KeyLost) lose(used, seated.seat)
+            withContext(main) {
+                reading = false
+                when (read) {
+                    is VaultRead.Found -> {
+                        all.value = seated
+                        read()
+                    }
+
+                    VaultRead.Missing,
+                    VaultRead.KeyLost,
+                    -> {
+                        lost(seated.seat)
+                    }
+
+                    VaultRead.Locked -> {
+                        all.value = HubState.SecretsClosed(SecretsWhy.Store, null, seated)
+                    }
+
+                    VaultRead.Failed -> {
+                        all.value = HubState.SecretsClosed(SecretsWhy.Unread, null, seated)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Drops what [seat] had in memory, after its sign-in was gone from the device. Before [lost]. */
+    @WorkerThread
+    private fun lose(
+        kit: HubKit,
+        seat: HubSeat,
+    ) {
+        // The seat ends here, so it does not touch the key of the next sign-in.
+        seat.dropKey(last = { true }, erase = ::dropSlotKey)
+        kit.vault.close(seat.vaultSeat)
+    }
+
+    /** Signs out without asking the Hub, because the sign-in of [seat] is gone from the device. */
+    @MainThread
+    private fun lost(seat: HubSeat) {
+        seat.close()
+        val open = session
+        session = null
+        if (open != null) scope.launch(io) { open.close() }
+        all.value = HubState.SignedOut()
+    }
+
+    @WorkerThread
+    private fun dropSlotKey() {
+        slotKey.drop()
+        said.update { it.withoutKey().copy(keysChanged = false) }
+    }
+
+    // The slots
+
+    /** Reads the account and opens its slots. While it is being read this does nothing. */
+    @MainThread
+    fun read() {
+        val page = all.value as? HubState.SignedIn ?: return
+        if (page.slots is SlotsState.Loading) return
+        all.value = page.with(slots = SlotsState.Loading(page.slots.last))
+        job(page.seat, ::notRead) { kit, reader -> readAndShow(kit, reader) }
+    }
+
+    /**
+     * Opens the slots with [passphrase], under the newest key state that was read. [passphrase] is
+     * cleared. Nothing is computed when a data key is here by now, or none is needed any more.
+     */
+    @MainThread
+    fun unlock(passphrase: CharArray) {
+        val page = all.value as? HubState.SignedIn
+        val waits =
+            page
+                ?.slots
+                ?.last
+                ?.view
+                ?.locked == true && page.unlock != UnlockStage.Working
+        if (page == null || !waits) {
+            passphrase.fill(CLEARED)
+            return
+        }
+        val typed = utf8(passphrase)
+        passphrase.fill(CLEARED)
+        // Not when its turn comes: a sign-out while it waits in the line must count.
+        val keyNumber = page.seat.keyNumberNow()
+        all.value = page.with(unlock = UnlockStage.Working)
+        job(
+            page.seat,
+            { it.with(unlock = UnlockStage.Failed) },
+        ) { _, reader -> unlockAndShow(reader, typed, keyNumber) }
+            // Also when its turn never comes.
+            .invokeOnCompletion { typed.fill(0) }
+    }
+
+    /**
+     * Deletes what this device remembers of the account, and reads it as if for the first time. For
+     * an account or a slot that is older than what was seen. When the data key cannot be deleted
+     * everything stays as it was.
+     */
+    @MainThread
+    fun forgetSeen() {
+        val page = all.value as? HubState.SignedIn ?: return
+        val last = (page.slots as? SlotsState.Read)?.takeIf { it.canForget } ?: return
+        all.value = page.with(slots = SlotsState.Loading(last))
+        job(page.seat, ::notRead) { kit, reader ->
+            if (with(reader) { forgetAccount() }) {
+                readAndShow(kit, reader)
+            } else {
+                show { change(page.seat) { it.with(slots = last) } }
+            }
+        }
+    }
+
+    /** The user closed [which] of what the page says was not saved. */
+    @MainThread
+    fun closeNote(which: UnsavedNote) =
+        said.update {
+            when (which) {
+                UnsavedNote.Record -> it.copy(record = it.record.closed())
+                UnsavedNote.SlotKey -> it.copy(slotKey = it.slotKey.closed())
+            }
+        }
+
+    /** Puts [work] in the line of [seat]. When it fails the page becomes what [failed] makes of it. */
+    private fun job(
+        seat: HubSeat,
+        failed: (HubState.SignedIn) -> HubState.SignedIn,
+        work: suspend HubSeat.SeatJob.(HubKit, HubReader) -> Unit,
+    ): Job {
+        // Whoever is signed in has it.
+        val used = checkNotNull(kit)
+        val reader = reader(seat, used)
+        val ended = seat.submit(Errand()) { work(used, reader) }
+        scope.launch(main) {
+            val end = ended.await()
+            if (end is Ended.Failed) {
+                log("a job failed: ${end.cause.javaClass.simpleName}")
+                change(seat, failed)
+            }
+        }
+        return ended
+    }
+
+    /** Reads for [seat] with the data key and the notes that all sign-ins share. */
+    @VisibleForTesting
+    fun reader(
+        seat: HubSeat,
+        kit: HubKit,
+    ) = HubReader(seat, kit, slotKey, said)
+
+    private fun notRead(page: HubState.SignedIn) =
+        page.with(slots = SlotsState.Read(Reading.NotRead(Unread.Unreadable)))
+
+    private suspend fun HubSeat.SeatJob.readAndShow(
+        kit: HubKit,
+        reader: HubReader,
+    ) {
+        val seat = reader.seat
+        val end = with(reader) { readAccount() }
+        if (end == ReadEnd.NotRead(Unread.Expired)) files { kit.vault.close(seat.vaultSeat) }
+        if (end == ReadEnd.SignInLost) files { lose(kit, seat) }
+        show {
+            when (end) {
+                is ReadEnd.Accepted -> {
+                    val read = SlotsState.Read(Reading.Accepted(end.view.snapshot), end.view.ifKeyHere(seat))
+                    change(seat) { it.with(slots = read) }
+                }
+
+                is ReadEnd.Refused -> {
+                    change(seat) { it.with(slots = SlotsState.Read(Reading.Refused(end.why))) }
+                }
+
+                is ReadEnd.NotRead -> {
+                    showNotRead(seat, end.why)
+                }
+
+                is ReadEnd.SecretsClosed -> {
+                    closeSecrets(seat, end.why)
+                }
+
+                ReadEnd.SignInLost -> {
+                    if (signingOut(seat)) change(seat) { it.with(slots = STORE_CLOSED) } else lost(seat)
+                }
+            }
+        }
+    }
+
+    private fun showNotRead(
+        seat: HubSeat,
+        why: Unread,
+    ) {
+        when (why) {
+            // The data key stays, for when the same account signs in again.
+            Unread.Expired -> {
+                seat.close()
+                change(seat) { HubState.Expired(seat) }
+            }
+
+            Unread.Store -> {
+                closeSecrets(seat, session?.storeFailure?.invoke().secretsWhy())
+            }
+
+            Unread.Offline,
+            Unread.Busy,
+            Unread.Unreadable,
+            -> {
+                change(seat) { it.with(slots = SlotsState.Read(Reading.NotRead(why))) }
+            }
+        }
+    }
+
+    /** The screen of the secure storage, unless a sign-out is there: then its page says it after. */
+    private fun closeSecrets(
+        seat: HubSeat,
+        why: SecretsWhy,
+    ) {
+        val page = all.value
+        if (page is HubState.SignedIn && page.seat === seat) {
+            // A passphrase that waits in the line has no page to open any more.
+            val unlock = if (page.unlock == UnlockStage.Working) UnlockStage.None else page.unlock
+            val before = page.with(page.slots.last ?: SlotsState.Unread, unlock)
+            all.value = HubState.SecretsClosed(why, under = null, seated = before)
+        } else {
+            change(seat) { it.with(slots = STORE_CLOSED) }
+        }
+    }
+
+    private suspend fun HubSeat.SeatJob.unlockAndShow(
+        reader: HubReader,
+        typed: ByteArray,
+        keyNumber: Long,
+    ) {
+        val seat = reader.seat
+        // A reading that was in the line before this has shown its result by now.
+        val now = signedIn(seat)?.slots?.last?.view
+        val end = if (now == null) UnlockEnd.Failed else with(reader) { unlockSlots(now, typed, keyNumber) }
+        show {
+            change(seat) { page ->
+                when (end) {
+                    is UnlockEnd.Open -> {
+                        val read = SlotsState.Read(Reading.Accepted(end.view.snapshot), end.view.ifKeyHere(seat))
+                        page.with(page.slots.withLast(read), UnlockStage.None)
+                    }
+
+                    UnlockEnd.NotNeeded -> {
+                        page.with(unlock = UnlockStage.None)
+                    }
+
+                    UnlockEnd.Wrong -> {
+                        page.with(unlock = UnlockStage.Wrong)
+                    }
+
+                    UnlockEnd.NoMemory -> {
+                        page.with(unlock = UnlockStage.NoMemory)
+                    }
+
+                    UnlockEnd.Failed -> {
+                        page.with(unlock = UnlockStage.Failed)
+                    }
+                }
+            }
+        }
+    }
+
+    /** A sign-out may have deleted the key after the slots were opened with it. */
+    private fun AccountView.ifKeyHere(seat: HubSeat): AccountView =
+        if (needsKeyOf == null || slotKey.has(seat.accountId, needsKeyOf)) this else relocked()
+
+    /** The page of [seat], also below a sign-out that is under way; null when it is not signed in. */
+    private fun signedIn(seat: HubSeat): HubState.SignedIn? {
+        val now = all.value
+        val page = if (now is HubState.SigningOut) now.under else now
+        return (page as? HubState.SignedIn)?.takeIf { it.seat === seat }
+    }
+
+    /** Whether a sign-out of [seat] is running, which finds out by itself what is on the device. */
+    private fun signingOut(seat: HubSeat): Boolean =
+        (all.value as? HubState.SigningOut)?.let { it.under.seat === seat && !it.failed } == true
+
+    /** Changes the page of [seat], also below a sign-out that is under way. */
+    @MainThread
+    private fun change(
+        seat: HubSeat,
+        to: (HubState.SignedIn) -> HubState.Seated,
+    ) {
+        val page = signedIn(seat) ?: return
+        val now = all.value
+        all.value = if (now is HubState.SigningOut) HubState.SigningOut(to(page), now.failed) else to(page)
     }
 
     // Signing in
@@ -461,9 +850,14 @@ internal class HubAccount(
 
             is Started.Open -> {
                 val seat = seat(accountId, vaultSeat, started.session)
+                val before = (current.under as? HubState.Expired)?.seat
+                // A key that the seat before is still computing is not kept after this. The key of the
+                // same account stays, also when it could not be written yet.
+                before?.dropKey(last = { true }) {}
+                if (before?.accountId != accountId) dropSlotKey()
                 val old =
                     withContext(main) {
-                        (current.under as? HubState.Expired)?.seat?.close()
+                        before?.close()
                         leave(current, HubState.SignedIn(seat))
                         session.also { session = started.session }
                     }
@@ -525,17 +919,31 @@ internal class HubAccount(
         all.value = HubState.SigningOut(under, failed = false)
         scope.launch(io) {
             val seat = under.seat
-            val end = seat.dropKey { vault.signOut(seat.vaultSeat) }
+            val end =
+                // The seat ends with these two. After any other result it stays, and the user can try again.
+                seat.dropKey(last = { it == SignOut.Done || it == SignOut.NotOwner }) {
+                    // The key in memory goes once its file is gone.
+                    vault.signOut(seat.vaultSeat).also { if (it != SignOut.SlotKeyLeft) dropSlotKey() }
+                }
             withContext(main) {
+                // A reading may have ended meanwhile.
+                val page = (all.value as? HubState.SigningOut)?.under ?: under
                 when (end) {
-                    SignOut.SlotKeyLeft,
-                    SignOut.LoginLeft,
-                    -> all.value = HubState.SigningOut(under, failed = true)
+                    SignOut.SlotKeyLeft -> {
+                        all.value = HubState.SigningOut(page, failed = true)
+                    }
+
+                    SignOut.LoginLeft -> {
+                        val locked = if (page is HubState.SignedIn) page.relocked() else page
+                        all.value = HubState.SigningOut(locked, failed = true)
+                    }
 
                     // A seat that owns nothing has no files left on the device.
                     SignOut.Done,
                     SignOut.NotOwner,
-                    -> finish(under)
+                    -> {
+                        finish(page)
+                    }
                 }
             }
         }
@@ -630,6 +1038,10 @@ internal class HubAccount(
             vault.close(vaultSeat)
             firstSeat = null
             val gone = kit.deleteRecord()
+            if (gone) {
+                slotKey.drop()
+                said.value = HubNotes()
+            }
             Forgotten(gone, stored?.let { kit.door.restore(it, vaultSeat) })
         }
     }
@@ -645,6 +1057,8 @@ internal class HubAccount(
         private const val ADDRESS = "https://hub.tasty.zilhak.org"
         private const val TAG = "HubAccount"
         private const val SIGN_OUT_WAIT_MS = 5_000L
+        private const val CLEARED = '\u0000'
+        private val STORE_CLOSED = SlotsState.Read(Reading.NotRead(Unread.Store))
 
         @Volatile private var app: HubAccount? = null
 
@@ -673,7 +1087,15 @@ internal class HubAccount(
             val address = client.address()
             val vault = HubVault.forHub(context, address)
             val record = HubRecordFile.forHub(context, address, vault)
-            return HubKit(HubFfiDoor(client, vault), vault, record::read, record::deleteDamaged) {
+            return HubKit(
+                door = HubFfiDoor(client, vault),
+                vault = vault,
+                readRecord = record::read,
+                record = record::record,
+                updateRecord = record::update,
+                deleteRecord = record::deleteDamaged,
+                envelope = FfiEnvelope(),
+            ) {
                 sendableDeviceName(record.record().deviceName, Build.MODEL, limits().deviceNameChars.toInt())
             }
         }
@@ -701,4 +1123,54 @@ internal class HubAccount(
                 }
             }
     }
+}
+
+/** Whether the user may have the record of the account deleted for this. */
+private val SlotsState.Read.canForget: Boolean
+    get() =
+        when (reading) {
+            is Reading.Accepted -> {
+                reading.snapshot.slots.any { it.older }
+            }
+
+            is Reading.Refused -> {
+                when (reading.why) {
+                    Refusal.Missing,
+                    Refusal.Stale,
+                    -> true
+
+                    // Turning the passphrase off always begins a new key epoch, so this is no older state.
+                    Refusal.PlainClaim,
+                    Refusal.KeyNewer,
+                    Refusal.KeyBad,
+                    -> false
+                }
+            }
+
+            is Reading.NotRead -> {
+                false
+            }
+        }
+
+private fun LoginStore?.secretsWhy(): SecretsWhy =
+    when (this) {
+        LoginStore.Locked,
+        LoginStore.SlotKeyLocked,
+        -> SecretsWhy.Store
+
+        LoginStore.Stored,
+        LoginStore.Refused,
+        LoginStore.Failed,
+        LoginStore.SlotKeyUnread,
+        null,
+        -> SecretsWhy.Unread
+    }
+
+/** [text] as UTF-8. The caller clears both. */
+private fun utf8(text: CharArray): ByteArray {
+    val buffer = Charsets.UTF_8.encode(CharBuffer.wrap(text))
+    val bytes = ByteArray(buffer.remaining())
+    buffer.get(bytes)
+    buffer.array().fill(0)
+    return bytes
 }

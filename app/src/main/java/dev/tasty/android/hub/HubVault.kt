@@ -177,6 +177,9 @@ internal class HubVault(
         }
     }
 
+    /** Whether the files are those of [seat], also when it is closed. */
+    fun owns(seat: Long): Boolean = synchronized(lock) { owner == seat }
+
     /**
      * Reads the stored sign-in at the start of the app and makes the new [seat] its owner. Nobody
      * else may own the files yet. The owner can read it again, for another try at [forget].

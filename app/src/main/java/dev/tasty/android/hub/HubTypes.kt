@@ -32,7 +32,17 @@ internal data class SlotSeen(
 internal data class SlotMark(
     val generation: Long,
     val empty: Boolean,
+    /** The bytes of its content. */
+    val size: Long,
 )
+
+/** One slot with its content, which is null when it is empty. */
+internal class SlotGot(
+    val seen: SlotSeen,
+    val payload: ByteArray?,
+) {
+    override fun toString(): String = "SlotGot($seen, ${payload?.size ?: 0} bytes)"
+}
 
 /** A whole account as an answer showed it. The account id is the user's, so [toString] leaves it out. */
 internal data class AccountSeen(
@@ -132,15 +142,20 @@ internal class Snapshot(
     val keyState: KeyStateSeen?,
     /** Slot 1 first. */
     val slots: List<SlotState>,
+    /** The content of each slot as the Hub gave it; null for a slot that is empty or was not loaded. */
+    private val payloads: List<ByteArray?> = List(SLOT_COUNT) { null },
 ) {
     init {
         require(slots.size == SLOT_COUNT) { "an account has $SLOT_COUNT slots" }
+        require(payloads.size == SLOT_COUNT) { "an account has $SLOT_COUNT slots" }
     }
 
     /** A bit for each [StaleMark]. */
     private val stale = AtomicInteger()
 
     fun slot(number: Int): SlotState = slots[number - 1]
+
+    fun payload(number: Int): ByteArray? = payloads[number - 1]
 
     fun isStale(mark: StaleMark): Boolean = stale.get() and mark.bit != 0
 
@@ -207,4 +222,55 @@ internal sealed interface Reading {
     data class Accepted(
         val snapshot: Snapshot,
     ) : Reading
+}
+
+/** What the page shows a slot as. */
+internal enum class SlotLook {
+    /** The Hub gave an older version of it than this device has seen. */
+    Older,
+
+    /** It has something, which could not be loaded. */
+    LoadFailed,
+    Empty,
+
+    /** A newer version of the app saved it. */
+    NewerFormat,
+    Damaged,
+
+    /** It is encrypted, and this device has no key for it. */
+    Locked,
+    Open,
+}
+
+/** Whether the content of a slot comes out of its envelope, whatever the document in it is. */
+internal enum class EnvelopeState {
+    Opens,
+    Fails,
+    NewerVersion,
+
+    /** There is none, or it was not tried with a key. */
+    Unknown,
+}
+
+/** The head of a document in a slot. Its names are the user's, so [toString] leaves them out. */
+internal class DocumentHead(
+    /** RFC 3339, UTC. */
+    val createdAt: String,
+    val deviceName: String?,
+    val slotName: String?,
+) {
+    override fun toString(): String = "DocumentHead"
+}
+
+/** One slot as the page shows it. */
+internal data class SlotShape(
+    val look: SlotLook,
+    val envelope: EnvelopeState,
+    /** Null unless it is [SlotLook.Open]. */
+    val head: DocumentHead? = null,
+    /** Whether only the data key showed this. */
+    val byKey: Boolean = false,
+) {
+    /** This once the data key is gone. */
+    fun relocked(): SlotShape = if (byKey) SlotShape(SlotLook.Locked, EnvelopeState.Unknown) else this
 }

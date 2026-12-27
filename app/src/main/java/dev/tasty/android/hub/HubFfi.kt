@@ -4,10 +4,16 @@ import android.util.Log
 import androidx.annotation.WorkerThread
 import uniffi.tasty_account.ApiFailure
 import uniffi.tasty_account.ClearOutcome
+import uniffi.tasty_account.DataKey
+import uniffi.tasty_account.DeviceFailure
+import uniffi.tasty_account.DeviceRecord
+import uniffi.tasty_account.DocumentFailure
+import uniffi.tasty_account.EnvelopeFailure
 import uniffi.tasty_account.HubClient
 import uniffi.tasty_account.HubLogin
 import uniffi.tasty_account.HubSession
 import uniffi.tasty_account.HubSetupFailure
+import uniffi.tasty_account.KeyState
 import uniffi.tasty_account.KeyStateOutcome
 import uniffi.tasty_account.KeyStateRequest
 import uniffi.tasty_account.LoginCallback
@@ -15,9 +21,15 @@ import uniffi.tasty_account.LoginGrant
 import uniffi.tasty_account.NextStep
 import uniffi.tasty_account.OAuthCode
 import uniffi.tasty_account.SaveOutcome
+import uniffi.tasty_account.SeenAccount
+import uniffi.tasty_account.SeenKeyState
 import uniffi.tasty_account.SessionFailure
+import uniffi.tasty_account.SettingsDocument
 import uniffi.tasty_account.SettingsOverview
+import uniffi.tasty_account.SharePassword
 import uniffi.tasty_account.SlotContent
+import uniffi.tasty_account.SlotContext
+import uniffi.tasty_account.SlotKey
 import uniffi.tasty_account.SlotSave
 import uniffi.tasty_account.TokenFailure
 import uniffi.tasty_account.TokenSet
@@ -26,6 +38,9 @@ import uniffi.tasty_account.TokenStoreException
 import uniffi.tasty_account.TransientFailure
 import uniffi.tasty_account.TransientKind
 import uniffi.tasty_account.UnconfirmedKind
+import uniffi.tasty_account.openSlot
+import uniffi.tasty_account.updateDeviceRecord
+import java.security.MessageDigest
 
 /** A save for [HubFfi]. The client's answer does not name the slot, so it is kept here. */
 internal class FfiSave(
@@ -52,9 +67,9 @@ internal class HubFfi(
     override fun overview(): Asked<AccountSeen> = read { session.overview().seen() }
 
     @WorkerThread
-    override fun readSlot(slot: Int): Asked<SlotSeen> {
+    override fun readSlot(slot: Int): Asked<SlotGot> {
         val number = slotNumber(slot)
-        return read { session.readSlot(number).seen() }
+        return read { session.readSlot(number).let { SlotGot(it.seen(), it.payload) } }
     }
 
     @WorkerThread
@@ -169,7 +184,7 @@ private fun SettingsOverview.seen(): AccountSeen {
         revision = accountRevision.counter(),
         keyEpoch = keyEpoch.counter(),
         keyState = state,
-        slots = slots.map { SlotMark(it.generation.counter(), it.empty) },
+        slots = slots.map { SlotMark(it.generation.counter(), it.empty, it.size.counter()) },
     )
 }
 
@@ -420,7 +435,7 @@ internal class HubFfiDoor(
     private fun open(
         session: HubSession,
         store: HubTokenStore,
-    ) = OpenSession(HubFfi(session), { signOut(session, store) }) {
+    ) = OpenSession(HubFfi(session), store::lastFailure, { signOut(session, store) }) {
         store.close()
         session.close()
     }
@@ -481,4 +496,157 @@ private fun TokenFailure.why(): ExchangeFailure =
         -> {
             ExchangeFailure.Other
         }
+    }
+
+private class FfiKey(
+    val key: DataKey,
+) : KeyHandle {
+    override fun export(): ByteArray = key.exportBytes()
+
+    override fun close() = key.close()
+}
+
+/**
+ * The [HubEnvelope] of the native library. Like [HubFfiDoor] it logs only what kind of failure came.
+ */
+internal class FfiEnvelope : HubEnvelope {
+    @WorkerThread
+    override fun keyState(seen: KeyStateSeen): KeyStateRead =
+        try {
+            KeyState.parse(seen.json).use { state ->
+                // Its own text, not the one that was received: that can have the fields in any order.
+                val text = state.json().toByteArray(Charsets.UTF_8)
+                val fingerprint = MessageDigest.getInstance("SHA-256").digest(text)
+                KeyStateRead.Parsed(state.mode(), state.keyEpoch().toLong(), fingerprint)
+            }
+        } catch (e: EnvelopeFailure.UnsupportedKeyStateVersion) {
+            log("the key state is newer than this app", e)
+            KeyStateRead.Newer
+        } catch (e: EnvelopeFailure) {
+            log("the key state cannot be used", e)
+            KeyStateRead.Bad
+        }
+
+    @WorkerThread
+    override fun judge(
+        record: DeviceRecord?,
+        keyState: KeyStateRead.Parsed?,
+        generations: List<Long?>,
+    ): Judgement {
+        val seen =
+            SeenAccount(
+                keyState?.let { SeenKeyState(it.mode, it.keyEpoch.toULong()) },
+                generations.map { it?.toULong() },
+            )
+        return try {
+            Judgement.Accepted(updateDeviceRecord(record, seen))
+        } catch (e: DeviceFailure) {
+            log("the account is not as this device remembers it", e)
+            e.judgement()
+        }
+    }
+
+    @WorkerThread
+    override fun dataKey(bytes: ByteArray): KeyHandle? =
+        try {
+            FfiKey(DataKey.fromBytes(bytes))
+        } catch (e: EnvelopeFailure) {
+            log("the stored data key is not one", e)
+            null
+        }
+
+    @WorkerThread
+    override fun unlock(
+        keyState: KeyStateSeen,
+        accountId: String,
+        passphrase: ByteArray,
+    ): Unlocked =
+        try {
+            KeyState.parse(keyState.json).use { state ->
+                SharePassword.fromUtf8(passphrase).use { typed ->
+                    Unlocked.Key(FfiKey(state.unlockWithPassword(accountId, typed)))
+                }
+            }
+        } catch (_: EnvelopeFailure.AuthenticationFailed) {
+            Unlocked.Wrong
+        } catch (e: EnvelopeFailure.KdfFailed) {
+            log("the data key was not computed", e)
+            Unlocked.NoMemory
+        } catch (e: EnvelopeFailure) {
+            log("the data key was not unlocked", e)
+            Unlocked.Failed
+        }
+
+    @WorkerThread
+    override fun open(
+        accountId: String,
+        seen: SlotSeen,
+        encrypted: Boolean,
+        key: KeyHandle?,
+        payload: ByteArray,
+    ): Unsealed {
+        val context =
+            SlotContext(accountId, seen.number.toUByte(), seen.keyEpoch.toULong(), seen.generation.toULong())
+        return try {
+            val document =
+                when {
+                    !encrypted -> openSlot(SlotKey.Plain, context, payload)
+                    key != null -> openSlot(SlotKey.Encrypted((key as FfiKey).key), context, payload)
+                    else -> DataKey.fromBytes(NO_KEY).use { openSlot(SlotKey.Encrypted(it), context, payload) }
+                }
+            Unsealed.Document(document)
+        } catch (e: EnvelopeFailure.UnsupportedEnvelopeVersion) {
+            log("a slot is newer than this app", e)
+            Unsealed.NewerVersion
+        } catch (e: EnvelopeFailure.AuthenticationFailed) {
+            // Without its key that is no news.
+            if (key != null) log("a slot does not open", e)
+            Unsealed.NotAuthentic
+        } catch (e: EnvelopeFailure) {
+            log("a slot cannot be used", e)
+            Unsealed.Mismatch
+        }
+    }
+
+    @WorkerThread
+    override fun head(document: ByteArray): HeadRead =
+        try {
+            val header = SettingsDocument.parse(document).use { it.header() }
+            HeadRead.Good(DocumentHead(header.createdAt, header.deviceName, header.slotName))
+        } catch (e: DocumentFailure.NewerVersion) {
+            log("the document of a slot is newer than this app", e)
+            HeadRead.Newer
+        } catch (e: DocumentFailure) {
+            log("the document of a slot cannot be used", e)
+            HeadRead.Bad
+        }
+
+    private fun log(
+        what: String,
+        failure: Exception,
+    ) {
+        Log.w(TAG, "$what: ${failure.javaClass.simpleName}")
+    }
+
+    private companion object {
+        const val TAG = "HubEnvelope"
+
+        /** Opens nothing. */
+        val NO_KEY = ByteArray(HubSecretLayout.KEY_LEN)
+    }
+}
+
+private fun DeviceFailure.judgement(): Judgement =
+    when (this) {
+        is DeviceFailure.SlotRollback -> Judgement.SlotOlder(slot.toInt())
+
+        is DeviceFailure.KeyStateMissing -> Judgement.Refused(Refusal.Missing)
+
+        is DeviceFailure.KeyEpochRollback -> Judgement.Refused(Refusal.Stale)
+
+        is DeviceFailure.PlainInSameEpoch -> Judgement.Refused(Refusal.PlainClaim)
+
+        is DeviceFailure.InvalidInput,
+        is DeviceFailure.Other,
+        -> Judgement.Invalid
     }
