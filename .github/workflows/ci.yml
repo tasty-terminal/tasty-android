@@ -1,24 +1,27 @@
 name: CI
 
+# Runs only when a version tag (v*) is pushed and when run by hand. It does not run on branch pushes
+# or pull requests: until a release, the checks run locally in the debug profile (README.md,
+# "Commands") are the only ones. release.yml runs on the same tag push with other checks.
 on:
   push:
-    branches: [develop, release, main]
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     # Measured: 18m02s for a run that found no Rust cache and installed cargo-ndk, cargo-deny and
     # cargo-about, and 2m53s for a run whose cache matched. The three tool versions are in the
-    # cache key, so raising one brings one run without a cache.
+    # cache key, so raising one brings one run without a cache. Both times are from when the app's
+    # Rust core was built in the release profile here; it is now built in the debug profile.
     timeout-minutes: 30
     # Pinned cargo tool versions. They are also part of the Rust cache key below, so raising one
     # starts a new cache entry that saves the newly installed binary.
@@ -109,7 +112,7 @@ jobs:
 
       # The host Clippy above does not see cfg(target_os = "android") code. cargo-ndk supplies the
       # NDK clang that dependencies with C code need (cc today, ring once tasty-network brings it);
-      # same NDK and API level as the cargoNdkBuild task.
+      # same NDK and API level as the cargoNdkBuild* tasks of app/build.gradle.kts.
       - name: Clippy for Android (aarch64-linux-android via cargo-ndk)
         working-directory: rust
         run: |
@@ -119,7 +122,7 @@ jobs:
       # Contract 4 of docs/plan/network-access-plan.md: in the release graph of the app cdylib, no
       # russh-config, no system-ssh on tasty-net-ssh, and no tokio "process" turned on through a
       # tasty-net crate. tasty-network publishes the check as one script; take it from the rev that
-      # Cargo.lock pins. The release build (cargoNdkBuild) passes no feature arguments.
+      # Cargo.lock pins. The cargoNdkBuild* tasks pass no feature arguments.
       - name: Mobile dependency check (system-ssh, both Android ABIs)
         working-directory: rust
         run: |
@@ -146,21 +149,24 @@ jobs:
           validate-wrappers: true
 
       # Only the icon part of the notice: the row of each icon has to come with the commit that
-      # draws it. The whole notice is checked by the release workflow (release.yml).
+      # draws it. The whole notice is checked by the release workflow (release.yml). Skipped on a tag
+      # push, because `scripts/notices.sh check` in release.yml runs the same icon check there. A run
+      # by hand can start ci.yml alone, so it keeps this step.
       - name: License notice lists every icon (notices/icons.tsv)
+        if: github.event_name != 'push'
         run: scripts/notices.sh icons
 
       - name: Check formatting
         run: ./gradlew spotlessCheck
 
-      - name: Android Lint (first Rust build, cargoNdkBuild and uniffiBindgen)
+      - name: Android Lint (first Rust build, cargoNdkBuildDebug and uniffiBindgenDebug)
         run: ./gradlew lint
 
       - name: detekt, the app and its tests (Rust outputs expected up to date)
         run: ./gradlew detektMain detektTest
 
       - name: Unit tests (Rust outputs expected up to date)
-        run: ./gradlew test
+        run: ./gradlew testDebugUnitTest
 
       - name: Build debug APK (Rust outputs expected up to date)
         run: ./gradlew assembleDebug

@@ -55,10 +55,10 @@
 
 ## 4. 빌드 연결
 
-- Gradle 작업 `cargoNdkBuild`가 `rust/`에서 `tasty-mobile-core`를 ABI별로 빌드하고, ABI마다 `libtasty_mobile_core.so`만 출력 폴더로 복사한다. 그 파일이 없으면 실패한다.
-- Gradle 작업 `uniffiBindgen`이 그 `.so`로 Kotlin을 생성한다. 생성기는 workspace 안의 `uniffi-bindgen` 크레이트라 따로 설치하지 않는다. 생성된 Kotlin은 커밋하지 않는다.
+- Gradle 작업 `cargoNdkBuildDebug`(debug 변형, debug 프로필)와 `cargoNdkBuildRelease`(release 변형, release 프로필)가 `rust/`에서 `tasty-mobile-core`를 ABI별로 빌드하고, ABI마다 `libtasty_mobile_core.so`만 출력 폴더로 복사한다. 그 파일이 없으면 실패한다.
+- Gradle 작업 `uniffiBindgenDebug`·`uniffiBindgenRelease`가 같은 변형의 그 `.so`로 Kotlin을 생성한다. 생성기는 workspace 안의 `uniffi-bindgen` 크레이트라 따로 설치하지 않는다. 생성된 Kotlin은 커밋하지 않는다.
 - ABI는 64비트 둘(`arm64-v8a`·`x86_64`)만 쓴다. NDK API 수준은 29이고 앱 `minSdk`와 같다. tasty-network의 Android target과 같은 값이다.
-- Rust는 늘 release로 빌드한다(터미널의 debug 빌드가 너무 느리다).
+- Rust는 debug 변형(단위·기기 시험 포함)에서는 debug 프로필로, release 변형에서만 release 프로필로 빌드한다. debug 변형의 터미널이 느린 것은 빠른 개발 빌드를 위해 받아들인 대가이고, 빠른 터미널이 필요하면 release 변형을 직접 빌드한다(`./gradlew assembleRelease`).
 
 ## 5. 네트워크 기능
 
@@ -103,5 +103,5 @@
 ## 6. CI와 고지
 
 - 생성된 UniFFI Kotlin은 커밋하지 않는다. `app/build/` 아래에 생기고 `spotlessCheck`도 `**/build/**`를 빼고 본다.
-- CI는 `develop`·`release`·`main`의 push와 그 브랜치로 가는 pull request에서 돈다.
+- CI는 `v*` 태그 push와 손으로 돌릴 때만 돈다.
 - 고지(U10): 고지 파일은 `scripts/notices.sh generate`가 레포 루트 `THIRD_PARTY_NOTICES.txt`로 만들고, 그 생성물을 커밋에 넣는다. 릴리스 워크플로는 `scripts/notices.sh check`로 다시 만들어 커밋된 파일과 비교한다. 고지 화면은 로고 메뉴 → About → Open source licenses로 열고, 고지 첫 항목은 앱 자신의 MIT(레포 루트 `LICENSE`)다.

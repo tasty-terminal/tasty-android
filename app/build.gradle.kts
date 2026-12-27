@@ -114,8 +114,10 @@ tasks.withType<Detekt>().configureEach {
 }
 
 // Rust core (rust/tasty-mobile-core): cargo-ndk builds the shared library for each ABI and
-// uniffi-bindgen generates the Kotlin bindings from it. Rust is always built in release mode
-// because a debug build of the terminal is too slow to use.
+// uniffi-bindgen generates the Kotlin bindings from it. The debug variant (also the unit and device
+// tests) builds Rust in the debug profile and only the release variant builds it with --release. The
+// terminal of the debug variant is slow; that is the accepted price of quick builds while
+// developing. For a fast terminal, build the release variant: ./gradlew assembleRelease.
 
 /** Builds the Rust core for Android with cargo-ndk. */
 abstract class CargoNdkBuild : DefaultTask() {
@@ -133,6 +135,9 @@ abstract class CargoNdkBuild : DefaultTask() {
 
     @get:Input abstract val minSdk: org.gradle.api.provider.Property<Int>
 
+    /** Whether cargo builds in the release profile instead of the debug profile. */
+    @get:Input abstract val release: org.gradle.api.provider.Property<Boolean>
+
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -146,10 +151,11 @@ abstract class CargoNdkBuild : DefaultTask() {
             workingDir = rustDir.get().asFile
             environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
             val targets = abis.get().flatMap { listOf("-t", it) }
+            val profile = if (release.get()) listOf("--release") else emptyList()
             commandLine(
                 listOf("cargo", "ndk") + targets +
                     listOf("-P", minSdk.get().toString(), "-o", staging.absolutePath) +
-                    listOf("build", "--release", "--locked", "-p", "tasty-mobile-core"),
+                    listOf("build") + profile + listOf("--locked", "-p", "tasty-mobile-core"),
             )
         }
         for (abi in abis.get()) {
@@ -175,6 +181,9 @@ abstract class UniffiBindgen : DefaultTask() {
 
     @get:Internal abstract val rustDir: DirectoryProperty
 
+    /** Whether cargo builds the generator in the release profile instead of the debug profile. */
+    @get:Input abstract val release: org.gradle.api.provider.Property<Boolean>
+
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -183,22 +192,12 @@ abstract class UniffiBindgen : DefaultTask() {
         out.deleteRecursively()
         exec.exec {
             workingDir = rustDir.get().asFile
+            val profile = if (release.get()) listOf("--release") else emptyList()
             commandLine(
-                "cargo",
-                "run",
-                "--release",
-                "--locked",
-                "-q",
-                "-p",
-                "uniffi-bindgen",
-                "--",
-                "generate",
-                library.get().asFile.absolutePath,
-                "--language",
-                "kotlin",
-                "--no-format",
-                "--out-dir",
-                out.absolutePath,
+                listOf("cargo", "run") + profile +
+                    listOf("--locked", "-q", "-p", "uniffi-bindgen", "--", "generate") +
+                    listOf(library.get().asFile.absolutePath, "--language", "kotlin", "--no-format") +
+                    listOf("--out-dir", out.absolutePath),
             )
         }
     }
@@ -236,30 +235,48 @@ val rustAbis =
         .map { it.split(',').map(String::trim).filter(String::isNotEmpty) }
         .orElse(listOf("arm64-v8a", "x86_64"))
 
-val cargoNdkBuild =
-    tasks.register<CargoNdkBuild>("cargoNdkBuild") {
-        sources.from(
-            fileTree(rustWorkspace) {
-                include("Cargo.toml", "Cargo.lock", "*/Cargo.toml", "*/src/**", "*/uniffi.toml")
-            },
-        )
-        rustDir.set(rustWorkspace)
-        ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
-        abis.set(rustAbis)
-        minSdk.set(29)
-        outputDir.set(layout.buildDirectory.dir("rust/jniLibs"))
-    }
+/** The two tasks that build the Rust core of one build type. */
+class RustCore(
+    val cargoNdkBuild: TaskProvider<CargoNdkBuild>,
+    val uniffiBindgen: TaskProvider<UniffiBindgen>,
+)
 
-val uniffiBindgen =
-    tasks.register<UniffiBindgen>("uniffiBindgen") {
-        library.set(
-            cargoNdkBuild.flatMap { build ->
-                build.outputDir.zip(build.abis) { dir, abis -> dir.file("${abis.first()}/${CargoNdkBuild.LIBRARY}") }
-            },
-        )
-        rustDir.set(rustWorkspace)
-        outputDir.set(layout.buildDirectory.dir("generated/source/uniffi"))
-    }
+/** Registers the Rust tasks of [buildType] ("debug" or "release"), with output folders of their own. */
+fun registerRustCore(buildType: String): RustCore {
+    val suffix = buildType.replaceFirstChar(Char::uppercase)
+    val isRelease = buildType == "release"
+    val cargoNdkBuild =
+        tasks.register<CargoNdkBuild>("cargoNdkBuild$suffix") {
+            sources.from(
+                fileTree(rustWorkspace) {
+                    include("Cargo.toml", "Cargo.lock", "*/Cargo.toml", "*/src/**", "*/uniffi.toml")
+                },
+            )
+            rustDir.set(rustWorkspace)
+            ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+            abis.set(rustAbis)
+            minSdk.set(29)
+            release.set(isRelease)
+            outputDir.set(layout.buildDirectory.dir("rust/$buildType/jniLibs"))
+        }
+    val uniffiBindgen =
+        tasks.register<UniffiBindgen>("uniffiBindgen$suffix") {
+            library.set(
+                cargoNdkBuild.flatMap { build ->
+                    build.outputDir.zip(build.abis) { dir, abis ->
+                        dir.file("${abis.first()}/${CargoNdkBuild.LIBRARY}")
+                    }
+                },
+            )
+            rustDir.set(rustWorkspace)
+            release.set(isRelease)
+            outputDir.set(layout.buildDirectory.dir("generated/source/uniffi/$buildType"))
+        }
+    return RustCore(cargoNdkBuild, uniffiBindgen)
+}
+
+val debugRustCore = registerRustCore("debug")
+val releaseRustCore = registerRustCore("release")
 
 val copyNotice =
     tasks.register<CopyNotice>("copyNotice") {
@@ -270,8 +287,9 @@ val copyNotice =
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyNotice, CopyNotice::outputDir)
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdkBuild, CargoNdkBuild::outputDir)
-        variant.sources.kotlin?.addGeneratedSourceDirectory(uniffiBindgen, UniffiBindgen::outputDir)
+        val rustCore = if (variant.buildType == "release") releaseRustCore else debugRustCore
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(rustCore.cargoNdkBuild, CargoNdkBuild::outputDir)
+        variant.sources.kotlin?.addGeneratedSourceDirectory(rustCore.uniffiBindgen, UniffiBindgen::outputDir)
     }
 }
 

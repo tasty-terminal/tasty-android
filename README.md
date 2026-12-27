@@ -27,15 +27,17 @@ The Gradle wrapper downloads Gradle itself. On Windows, use `gradlew.bat` (or `.
 | Fix formatting | `./gradlew spotlessApply` |
 | Android Lint | `./gradlew lint` |
 | Likely bugs in the Kotlin code (detekt) | `./gradlew detektMain detektTest` |
-| Unit tests | `./gradlew test` |
+| Unit tests | `./gradlew testDebugUnitTest` |
 | Debug APK | `./gradlew assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`) |
 | Rust format, Clippy, tests | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` (run in `rust/`) |
 
 Debug builds also have a second launcher, an experiment that pairs with a PC on the same network by QR code: see [the pairing lab](docs/dev-guide/pairing-lab.md) (in Korean).
 
+While developing, every build and check uses the debug profile, because it is quicker. The checks on GitHub (`ci.yml` and `release.yml`) start automatically only when a version tag (`v*`) is pushed; otherwise they run only when started by hand (`workflow_dispatch`). The release profile is built only by the release checks in `release.yml`, and when you run `./gradlew assembleRelease` yourself because you need a fast terminal.
+
 Two workflows run the checks:
 
-- `.github/workflows/ci.yml`, the checks of every commit: the Rust checks, then the same five Gradle checks in this order, on every push to `develop`, `release` and `main` and on every pull request into one of them.
+- `.github/workflows/ci.yml`: the Rust checks, then the five Gradle checks of the table (all but "Fix formatting"), in the debug profile. It runs when a `v*` tag is pushed and when run by hand. It does not run on branch pushes or pull requests, so running the commands above locally before a push is the only check of that push. The pre-commit hook checks something only in a clone that sets `tasty.localCheck`.
 - `.github/workflows/release.yml`, the checks of a release: the tag against `main` and `versionName`, the versionCode against the last release tag on `main`, the license notice against the dependencies, security advisories, the release APK build and Lint, and the notice inside that APK. It also signs the release APK with the key in the repository secrets, and on a tag push it publishes the signed APK and the notice in a GitHub Release of the tag. It runs when a `v*` tag is pushed and when run by hand. See [the release steps](docs/dev-guide/release.md).
 
 Formatting uses ktlint through Spotless and covers `*.kt` and `*.kts`. Rules live in `.editorconfig`. ktlint keeps `.editorconfig` cached in the Gradle daemon, so run `./gradlew --stop` after changing it.
@@ -58,8 +60,8 @@ Which versions `Cargo.lock` may take is in [Dependencies](docs/dev-guide/depende
 
 Gradle builds it as part of the app:
 
-- `cargoNdkBuild` builds `libtasty_mobile_core.so` in release mode for `arm64-v8a` and `x86_64`. Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator. The release APK packages `arm64-v8a` only.
-- `uniffiBindgen` generates the Kotlin bindings (packages `dev.tasty.android.core`, `uniffi.tasty_net` and `uniffi.tasty_account`) into `app/build/generated/source/uniffi`.
+- `cargoNdkBuildDebug` (debug variant, unit tests, device tests) builds `libtasty_mobile_core.so` in the debug profile and `cargoNdkBuildRelease` (release variant) in the release profile, for `arm64-v8a` and `x86_64`, into `app/build/rust/<debug|release>/jniLibs`. The terminal of the debug variant is slow; for a fast one, build the release variant (`./gradlew assembleRelease`). Pass `-Ptasty.rustAbis=x86_64` to build one ABI while working on an emulator. The release APK packages `arm64-v8a` only.
+- `uniffiBindgenDebug` and `uniffiBindgenRelease` generate the Kotlin bindings (packages `dev.tasty.android.core`, `uniffi.tasty_net` and `uniffi.tasty_account`) into `app/build/generated/source/uniffi/<debug|release>`.
 
 ## Run on an emulator
 
