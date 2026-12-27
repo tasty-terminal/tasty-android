@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -98,8 +99,21 @@ class RemotePageShotsTest {
 
     private fun text(id: Int): String = LanguageDevice.activity().getString(id)
 
+    /** Waits until [holds]; what does not come in time leaves a picture and fails with [what]. */
+    private fun waitFor(
+        what: String,
+        holds: () -> Boolean,
+    ) {
+        try {
+            rule.waitUntil(WAIT_MS) { holds() }
+        } catch (late: ComposeTimeoutException) {
+            shot("remote-late")
+            throw AssertionError("not so in time: $what", late)
+        }
+    }
+
     private fun waitForText(label: String) {
-        rule.waitUntil(WAIT_MS) { rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the text $label is there") { rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Checks that the text [label] is on screen with a size, not only in the tree. */
@@ -121,16 +135,16 @@ class RemotePageShotsTest {
         rule.onAllNodes(tab)[0].performTouchInput { longClick() }
         waitForText(text(R.string.tab_rename))
         rule.onAllNodesWithText(text(R.string.tab_rename))[0].performClick()
-        rule.waitUntil(WAIT_MS) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the name input is there") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         val hint = text(R.string.tab_name)
         // The popup may put the tab's title in after a first clearing: clear until the hint shows.
-        rule.waitUntil(WAIT_MS) {
+        waitFor("the emptied input shows $hint") {
             rule.onNode(hasSetTextAction()).performTextClearance()
             rule.onAllNodesWithText(hint, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         name("tab-name-empty")
         rule.onNodeWithText(text(R.string.cancel)).performClick()
-        rule.waitUntil(WAIT_MS) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        waitFor("the name input is gone") { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun openMenu() {
@@ -142,6 +156,9 @@ class RemotePageShotsTest {
         // of an earlier test goes, can be lost: let the screen settle and try again.
         repeat(MENU_TRIES) { attempt ->
             if (attempt > 0) LanguageDevice.settle()
+            // The keyboard of the rename popup can stay: over it the menu is short and its Remote
+            // row out of view, and Back would close the keyboard in place of the menu.
+            Espresso.closeSoftKeyboard()
             rule.waitForIdle()
             rule.onNode(button).performClick()
             val shown =

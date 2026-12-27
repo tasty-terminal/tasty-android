@@ -7,11 +7,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.tasty.android.MainActivity
+import dev.tasty.android.seeWindows
 import dev.tasty.android.ui.ScreenShots.shot
 import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -19,6 +21,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BackMenuTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Before
+    fun seeTheScreen() = instrumentation.uiAutomation.seeWindows()
 
     private fun nodes(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
         sequence {
@@ -37,7 +42,10 @@ class BackMenuTest {
     ) {
         val end = System.nanoTime() + WAIT_NANOS
         while (!holds()) {
-            check(System.nanoTime() < end) { "not so in time: $what" }
+            if (System.nanoTime() >= end) {
+                shot("back-menu-late")
+                error("not so in time: $what")
+            }
             Thread.sleep(STEP_MS)
         }
     }
