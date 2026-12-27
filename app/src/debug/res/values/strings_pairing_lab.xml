@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pairing_lab_title" translatable="false">Tasty P2P Lab</string>
+  <string name="pairing_lab_intro">Use the one-time invitation QR of a PC on the same network.</string>
+  <!-- The first digits of the device ID -->
+  <string name="pairing_lab_this_device">"This device  %1$s"</string>
+  <!-- The address of the PC and the first digits of its device ID -->
+  <string name="pairing_lab_host">"PC  %1$s  ·  %2$s"</string>
+  <string name="pairing_lab_cancel">Cancel</string>
+  <string name="pairing_lab_close">Close</string>
+  <string name="pairing_lab_request">Ask the PC to pair</string>
+  <string name="pairing_lab_reconnect">Reconnect and verify</string>
+  <string name="pairing_lab_drop_invite">Discard invitation</string>
+  <string name="pairing_lab_forget">Delete from this device</string>
+  <string name="pairing_lab_scan">Scan QR</string>
+  <string name="pairing_lab_scan_prompt">Scan the QR code on the PC</string>
+  <string name="pairing_lab_open_image">Open QR image</string>
+  <string name="pairing_lab_permission_needed">Local network permission is needed.</string>
+  <string name="pairing_lab_identity_failed">Could not load the device information.</string>
+  <string name="pairing_lab_check_host">Check that this is the QR of the PC you opened it on. On the PC, compare the number of this device too.</string>
+  <string name="pairing_lab_cancelled">Cancelled.</string>
+  <string name="pairing_lab_bad_invite">This is not a valid invitation QR, or the invitation has expired.</string>
+  <string name="pairing_lab_approve_on_host">Check the number of this device on the PC and approve it there.</string>
+  <string name="pairing_lab_verifying">Verifying the direct connection and the data round trip.</string>
+  <string name="pairing_lab_verified">Paired. The QUIC connection and the data round trip work.</string>
+  <string name="pairing_lab_denied">The PC refused the request.</string>
+  <!-- The name of the error, such as SocketTimeoutException -->
+  <string name="pairing_lab_failed">Verification failed (%1$s). Check the PC and try again.</string>
+</resources>

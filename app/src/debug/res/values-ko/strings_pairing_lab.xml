@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="pairing_lab_intro">같은 네트워크에 있는 PC의 일회용 초대 QR을 사용하세요.</string>
+  <string name="pairing_lab_this_device">"이 기기  %1$s"</string>
+  <string name="pairing_lab_host">"PC  %1$s  ·  %2$s"</string>
+  <string name="pairing_lab_cancel">취소</string>
+  <string name="pairing_lab_close">닫기</string>
+  <string name="pairing_lab_request">PC에 페어링 요청</string>
+  <string name="pairing_lab_reconnect">다시 연결해 검증</string>
+  <string name="pairing_lab_drop_invite">초대 취소</string>
+  <string name="pairing_lab_forget">이 기기에서 삭제</string>
+  <string name="pairing_lab_scan">QR 스캔</string>
+  <string name="pairing_lab_scan_prompt">PC의 QR 코드를 스캔하세요</string>
+  <string name="pairing_lab_open_image">QR 이미지 열기</string>
+  <string name="pairing_lab_permission_needed">로컬 네트워크 권한이 필요합니다.</string>
+  <string name="pairing_lab_identity_failed">기기 정보를 불러오지 못했습니다.</string>
+  <string name="pairing_lab_check_host">직접 연 PC의 QR인지 확인하세요. PC에서도 이 기기의 번호를 대조하세요.</string>
+  <string name="pairing_lab_cancelled">취소했습니다.</string>
+  <string name="pairing_lab_bad_invite">올바른 초대 QR이 아니거나 초대가 만료됐습니다.</string>
+  <string name="pairing_lab_approve_on_host">PC에서 이 기기 번호를 확인하고 승인하세요.</string>
+  <string name="pairing_lab_verifying">직접 연결과 데이터 왕복을 검증하고 있습니다.</string>
+  <string name="pairing_lab_verified">페어링 완료 · QUIC 연결과 데이터 왕복을 확인했습니다.</string>
+  <string name="pairing_lab_denied">PC가 요청을 거절했습니다.</string>
+  <string name="pairing_lab_failed">검증 실패 (%1$s). PC 상태를 확인하고 다시 시도하세요.</string>
+</resources>

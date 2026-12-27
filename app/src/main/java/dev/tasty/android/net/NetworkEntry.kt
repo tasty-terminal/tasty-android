@@ -128,7 +128,8 @@ class NetworkEntry private constructor(
          *   The app is to connect over SSH (`openSshAttach`, `openSshRequest`, set up by
          *   [sshSetup]); it opens SSH sessions for its own reads through [SshConnections], and no
          *   app code opens such a connection yet.
-         *   Without P2P no `p2p.lock` is made in the key folder.
+         *   Without P2P no `p2p.lock` is made in the key folder. Only the debug-only pairing lab adds
+         *   a P2P path to this configuration (`net/pairing/PairedLink.kt`).
          */
         fun config(keyDir: File): TastyNetConfig =
             TastyNetConfig(

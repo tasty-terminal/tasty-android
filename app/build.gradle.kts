@@ -89,7 +89,7 @@ kotlin {
 }
 
 // Finds likely bugs in the Kotlin code, with the types of the compiled classes: detektMain for the
-// app and detektTest for both kinds of tests. The release build has the same sources as debug.
+// app and detektTest for both kinds of tests. The release build has no source that debug lacks.
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.layout.projectDirectory.file("detekt.yml"))
@@ -305,6 +305,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     // The empty activity that the Compose UI tests draw in.
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // The scanner of the QR pairing lab, which is only in debug builds.
+    debugImplementation(libs.zxing.embedded)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
