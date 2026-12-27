@@ -146,10 +146,11 @@ data class ExportForm(
     val sizes: Map<ExportedSection, Long> = emptyMap(),
 )
 
-/** A document and what of the settings is not in it as it is here. */
+/** A document, what of the settings is not in it as it is here, and the sections [written] to it. */
 class MadeDocument(
     val bytes: ByteArray,
     val left: LeftOut,
+    val written: List<ExportedSection>,
 )
 
 /** Why no document could be made. */

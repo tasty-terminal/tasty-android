@@ -19,6 +19,7 @@ import dev.tasty.android.settings.SettingsKey
 import dev.tasty.android.settings.StoredSettings
 import kotlinx.coroutines.CoroutineScope
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -404,6 +405,17 @@ class SettingsTransferTest {
     }
 
     @Test
+    fun theFileHasTheBytesOfTheDocument() {
+        val icon = settings.addIcon(svg.toByteArray(), colored = true).file
+        settings.updateEasy { it.copy(buttons = listOf(QuickEntry.Run(AppAction.NewTab, icon = IconRef.User(icon)))) }
+        settings.saveKeys(f5)
+        val expected = SettingsDocuments.write(SAVED, imports.values(), all, settings::iconBytes).bytes
+        save("out")
+        steps.run()
+        assertArrayEquals(expected, files.contents["out"])
+    }
+
+    @Test
     fun aDocumentIsMadeAgainWhenSomethingElseIsPickedMeanwhile() {
         transfer.openExport(all)
         transfer.makeDocument()
@@ -539,6 +551,24 @@ class SettingsTransferTest {
         transfer.makeDocument()
         steps.run()
         assertTrue(checkNotNull(state.export).asks)
+    }
+
+    @Test
+    fun anExportThatCannotTellAboutTheDeviceIsNotMade() {
+        transfer = SettingsTransfer(settings, imports, files, { error("no name") }, CoroutineScope(steps))
+        transfer.openExport(all)
+        transfer.makeDocument()
+        steps.run()
+        val form = checkNotNull(state.export)
+        assertNull(form.making)
+        assertNull(form.made)
+        assertEquals(ExportProblem.NotMade("no name"), form.problem)
+        transfer.save(files.uri("out.toml"), all)
+        assertEquals(1, state.saving.size)
+        steps.run()
+        assertEquals(emptyList<Any>(), state.saving)
+        assertEquals(TransferOutcome.ExportFailed("out.toml", "no name"), exported().first())
+        assertNull(files.contents["out.toml"])
     }
 
     // Results that wait

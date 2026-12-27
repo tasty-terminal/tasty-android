@@ -24,7 +24,6 @@ import uniffi.tasty_account.SaveInfo
 import uniffi.tasty_account.SectionEntry
 import uniffi.tasty_account.SectionState
 import uniffi.tasty_account.ValueProblem
-import uniffi.tasty_account.WriteFailure
 import uniffi.tasty_account.limits
 import java.io.IOException
 import java.io.InputStream
@@ -66,13 +65,14 @@ private class ResolverFiles(
  * The calls are for the main thread and do not block.
  */
 class SettingsTransfer internal constructor(
-    private val settings: AppSettings,
+    settings: AppSettings,
     private val imports: SettingsImport,
     private val files: TransferFiles,
     private val info: () -> SaveInfo,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     first: TransferState = TransferState(),
 ) {
+    private val maker = DocumentMaker(settings, imports)
     private val all = MutableStateFlow(first)
     private val made = MutableStateFlow(0)
     private val ids = AtomicLong()
@@ -202,52 +202,13 @@ class SettingsTransfer internal constructor(
         }
     }
 
-    private class Made(
-        val document: MadeDocument?,
-        val problem: ExportProblem? = null,
-        val sizes: Map<ExportedSection, Long> = emptyMap(),
-    )
-
+    /** A document of the settings as they are now. What it says about this device can fail too. */
     private fun make(chosen: Set<ExportedSection>): Made =
-        // No icon file goes while it is read.
-        settings.locked {
-            try {
-                val written = SettingsDocuments.write(info(), imports.values(), chosen, settings::iconBytes)
-                if (written.refused.size == chosen.size) {
-                    Made(null, ExportProblem.NothingLeft)
-                } else {
-                    Made(MadeDocument(written.bytes, written.left()))
-                }
-            } catch (e: WriteFailure.TooLarge) {
-                Made(null, ExportProblem.TooLarge(e.size.toLong()), sizes())
-            } catch (e: WriteFailure) {
-                Made(null, ExportProblem.NotMade(e.toString()))
-            } catch (e: Exception) {
-                Made(null, ExportProblem.NotMade(e.localizedMessage))
-            }
+        try {
+            maker.make(info(), chosen)
+        } catch (e: Exception) {
+            Made(null, ExportProblem.NotMade(e.localizedMessage))
         }
-
-    private fun WrittenDocument.left() =
-        LeftOut(
-            refused = refused.map { it.section },
-            icons = leftOut.size,
-            repaired = ExportedSection.entries.filter { kind -> repaired.any { it.substringBefore('.') == kind.id } },
-        )
-
-    /** How large a document with only one section is, for each of them. */
-    private fun sizes(): Map<ExportedSection, Long> {
-        val values = imports.values()
-        return ExportedSection.entries.associateWith { section ->
-            try {
-                SettingsDocuments
-                    .write(info(), values, setOf(section), settings::iconBytes)
-                    .bytes.size
-                    .toLong()
-            } catch (e: WriteFailure.TooLarge) {
-                e.size.toLong()
-            }
-        }
-    }
 
     private fun form(change: (ExportForm) -> ExportForm) = all.update { it.copy(export = it.export?.let(change)) }
 

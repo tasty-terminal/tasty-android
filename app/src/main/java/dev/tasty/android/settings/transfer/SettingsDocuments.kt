@@ -7,12 +7,14 @@ import dev.tasty.android.settings.FloatingKeys
 import dev.tasty.android.settings.Keybindings
 import dev.tasty.android.settings.Layout
 import dev.tasty.android.settings.Layouts
+import uniffi.tasty_account.AndroidSection
 import uniffi.tasty_account.AppCheckException
 import uniffi.tasty_account.DocumentFailure
 import uniffi.tasty_account.DocumentHeader
 import uniffi.tasty_account.KeybindingsSection
 import uniffi.tasty_account.LayoutAddition
 import uniffi.tasty_account.LayoutsSection
+import uniffi.tasty_account.LostValues
 import uniffi.tasty_account.SaveInfo
 import uniffi.tasty_account.SectionEntry
 import uniffi.tasty_account.SectionFailure
@@ -40,14 +42,15 @@ data class SettingsValues(
 
 /**
  * A document made from the settings. [repaired] has the paths of the values that were out of range
- * and changed in the document, [leftOut] the files of the user's icons that are not in it, and
- * [refused] the sections that are not in it.
+ * and changed in the document, [leftOut] the files of the user's icons that are not in it, [refused]
+ * the sections that could not go into it, and [written] those that did.
  */
 class WrittenDocument(
     val bytes: ByteArray,
     val repaired: List<String>,
     val leftOut: Set<String>,
     val refused: List<RefusedSection>,
+    val written: List<ExportedSection>,
 )
 
 /** A [section] that could not be written because of the value at [path]. */
@@ -75,8 +78,79 @@ object SettingsDocuments {
         values: SettingsValues,
         chosen: Set<ExportedSection>,
         svg: (String) -> ByteArray?,
+    ): WrittenDocument =
+        written(values, chosen, svg) { sections -> SettingsDocument.create(info, sections).use { it.bytes() } }
+
+    /**
+     * The document [before] with the [chosen] sections of [values] in the place of its own, or added.
+     * Its other sections keep their text, also those the app does not know. A section that cannot be
+     * written stays as it is there.
+     */
+    @Throws(WriteFailure::class, DocumentFailure::class)
+    fun overwrite(
+        info: SaveInfo,
+        values: SettingsValues,
+        chosen: Set<ExportedSection>,
+        svg: (String) -> ByteArray?,
+        before: ByteArray,
+    ): WrittenDocument =
+        written(values, chosen, svg) { sections ->
+            SettingsDocument.parse(before).use { old -> old.overwrite(info, sections).use { it.bytes() } }
+        }
+
+    /** What the document [before] loses when the [written] sections take the place of its own. */
+    @Throws(DocumentFailure::class, AppCheckException::class)
+    fun losses(
+        before: ByteArray,
+        written: List<ExportedSection>,
+    ): SaveLosses =
+        SettingsDocument.parse(before).use { document ->
+            SaveLosses(
+                lines =
+                    document.overwriteWarnings(written.map { it.toLibrary() }, DocumentChecks).map { warning ->
+                        val section = ExportedSection.entries.single { it.id == warning.section }
+                        LostLine(section, warning.writtenBy, count(warning.lost))
+                    },
+                sections = document.listSections(DocumentChecks).map { it.name },
+            )
+        }
+
+    private fun count(lost: List<LostValues>?): LostCount =
+        when {
+            lost == null -> {
+                LostCount.Unknown
+            }
+
+            lost.isEmpty() -> {
+                LostCount.None
+            }
+
+            else -> {
+                // Not every value has its path in the list.
+                val most = Long.MAX_VALUE.toULong()
+                val sum = lost.fold(0uL) { sum, values -> sum + values.count().coerceAtMost(most - sum) }
+                LostCount.Values(sum.toLong())
+            }
+        }
+
+    private fun ExportedSection.toLibrary(): AndroidSection =
+        when (this) {
+            ExportedSection.Language -> AndroidSection.LANGUAGE
+            ExportedSection.Layouts -> AndroidSection.LAYOUTS
+            ExportedSection.Keybindings -> AndroidSection.KEYBINDINGS
+            ExportedSection.EasyControls -> AndroidSection.EASY_CONTROLS
+            ExportedSection.KeyRemote -> AndroidSection.KEY_REMOTE
+        }
+
+    /** The [chosen] sections that can be written, and the bytes [document] makes of them. */
+    private fun written(
+        values: SettingsValues,
+        chosen: Set<ExportedSection>,
+        svg: (String) -> ByteArray?,
+        document: (List<SettingsSection>) -> ByteArray,
     ): WrittenDocument {
         val sections = mutableListOf<SettingsSection>()
+        val kinds = mutableListOf<ExportedSection>()
         val repaired = mutableListOf<String>()
         val leftOut = mutableSetOf<String>()
         val refused = mutableListOf<RefusedSection>()
@@ -86,14 +160,14 @@ object SettingsDocuments {
                 val sound = repairSection(written.section)
                 checkSection(sound.section)
                 sections += sound.section
+                kinds += kind
                 repaired += sound.changed
                 leftOut += written.leftOut
             } catch (e: SectionFailure.Invalid) {
                 refused += RefusedSection(kind, e.path, e.problem)
             }
         }
-        val bytes = SettingsDocument.create(info, sections).use { it.bytes() }
-        return WrittenDocument(bytes, repaired, leftOut, refused)
+        return WrittenDocument(document(sections), repaired, leftOut, refused, kinds)
     }
 
     /** What the document in [input] has. No more of it is read than a document can be long. */
