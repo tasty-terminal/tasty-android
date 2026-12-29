@@ -26,6 +26,7 @@ class PairingScanActivity : CaptureActivity() {
             Button(this).apply {
                 setText(R.string.pairing_lab_cancel)
                 setOnClickListener { finish() }
+                setOnContextClickListener { true }
             }
         val overlay = FrameLayout(this)
         overlay.addView(button, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))

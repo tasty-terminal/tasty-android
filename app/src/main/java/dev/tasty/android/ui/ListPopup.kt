@@ -5,7 +5,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -247,7 +246,7 @@ private fun PopupBackRow(back: PopupBack) {
             .height(T.androidPopupTitleHeight)
             .background(if (pressed) T.overlayActive else T.bgPanel)
             .bottomRule(T.menuSeparator)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = back.onClick)
+            .controlClick(interactionSource = interaction, role = Role.Button, onClick = back.onClick)
             .semantics { contentDescription = label }
             .padding(end = T.androidPopupPaddingX),
         verticalAlignment = Alignment.CenterVertically,
@@ -488,9 +487,8 @@ private fun PopupRow(
             // popup of actions are not choices, so the others say nothing of it.
             .then(if (item.current) Modifier.semantics { selected = true } else Modifier)
             .then(if (item.thin && !item.rule) Modifier.thinRule() else Modifier)
-            .combinedClickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = item.enabled,
                 role = Role.Button,
                 onLongClick = item.onLongClick,

@@ -2,7 +2,6 @@ package dev.tasty.android.ui.parts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +40,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
+import dev.tasty.android.ui.rightClickAsLongPress
 import dev.tasty.android.ui.TastyTokens as T
 
 /** One line of text that never wraps. [kind] picks its face and the end it is cut at. */
@@ -138,7 +139,7 @@ fun ListRow(
         if (onClick == null) {
             Modifier
         } else if (checked != null) {
-            Modifier.toggleable(
+            Modifier.rightClickAsLongPress().toggleable(
                 value = checked,
                 interactionSource = interaction,
                 indication = null,
@@ -147,9 +148,8 @@ fun ListRow(
                 onValueChange = { onClick() },
             )
         } else {
-            Modifier.clickable(
+            Modifier.controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -324,9 +324,8 @@ fun RowButton(
         modifier
             .size(T.androidPopupRowHeight)
             .background(if ((pressed || held) && enabled) T.overlayActive else Color.Transparent)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,

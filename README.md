@@ -8,6 +8,10 @@ Choose a saved host under **Remote** and select **Open terminal** for a new inte
 
 Choose **Tasty workspaces** to view the workspaces of a running desktop Tasty. The list uses a read-only request. Selecting a terminal attaches the entire workspace and displays that terminal in a new tab. Other clients cannot attach the same workspace until the lease ends. Closing the tab or putting the app in the background releases the connection. Tap the disconnected tab to reconnect. Reopening a plain SSH shell starts a new shell.
 
+## Mouse input
+
+On buttons and menu items, a right-click performs the long-press action. For example, right-click a workspace or a terminal tab to open its menu without switching to it. A right-click on a control with no long-press action does nothing. This rule applies only to buttons and menus. Terminal content, text fields and document viewers keep their own input behavior.
+
 ## Requirements
 
 - JDK 21 (`JAVA_HOME` set)

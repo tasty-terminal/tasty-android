@@ -1,7 +1,6 @@
 package dev.tasty.android.ui.parts
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +43,7 @@ import dev.tasty.android.settings.UserIcon
 import dev.tasty.android.ui.QuickIcon
 import dev.tasty.android.ui.TastyIcons
 import dev.tasty.android.ui.canDraw
+import dev.tasty.android.ui.controlClick
 import dev.tasty.android.ui.TastyTokens as T
 
 /** The glyph of each key that has one, by its stored name. Any other key shows its legend. */
@@ -169,7 +169,7 @@ internal fun PageKey(
             .background(if (empty) Color.Transparent else T.surfaceRaised)
             .then(if (empty) Modifier.dashedEdge() else Modifier)
             .background(if (pressed) T.overlayActive else Color.Transparent)
-            .clickable(interactionSource = interaction, indication = null, role = role, onClick = onClick)
+            .controlClick(interactionSource = interaction, role = role, onClick = onClick)
             .semantics {
                 contentDescription = label
                 if (selected != null) this.selected = selected

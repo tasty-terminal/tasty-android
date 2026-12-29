@@ -2,7 +2,6 @@ package dev.tasty.android.ui.parts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -125,9 +125,8 @@ fun FrameButton(
             }.background(fill, shape)
             .border(T.borderWidth, edge, shape)
             .background(if (pressed && enabled) T.overlayActive else Color.Transparent, shape)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -296,9 +295,8 @@ private fun CloseButton(
         modifier
             .size(T.androidPopupRowHeight)
             .background(if (pressed) T.overlayActive else Color.Transparent)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 role = Role.Button,
                 onClick = onClose,
             ).semantics { contentDescription = dismiss },

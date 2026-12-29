@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import dev.tasty.android.ui.rightClickAsLongPress
 import dev.tasty.android.ui.TastyTokens as T
 
 /** One view of a [ViewSwitch]: its [label], and whether it can be used ([enabled]). */
@@ -100,7 +101,8 @@ private fun <K> SwitchTab(
                     val h = T.selectionEdgeWidth.toPx()
                     drawRect(edge, Offset(0f, size.height - h), Size(size.width, h))
                 }
-            }.selectable(
+            }.rightClickAsLongPress()
+            .selectable(
                 selected = on,
                 enabled = view.enabled,
                 role = Role.Tab,

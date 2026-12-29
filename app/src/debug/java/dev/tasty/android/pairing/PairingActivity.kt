@@ -41,6 +41,7 @@ import dev.tasty.android.net.pairing.PairingInvite
 import dev.tasty.android.net.pairing.PairingRecord
 import dev.tasty.android.net.pairing.requestApproval
 import dev.tasty.android.net.pairing.withLink
+import dev.tasty.android.ui.rightClickAsLongPress
 import io.github.tasty_terminal.tasty.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -141,21 +142,25 @@ class PairingActivity : ComponentActivity() {
                         )
                         Text(stringResource(R.string.pairing_lab_intro))
                         Text(stringResource(R.string.pairing_lab_this_device, localId.take(12)))
+                        val button = Modifier.rightClickAsLongPress()
                         val pending = invite
                         val host = pending?.host ?: saved
                         if (host != null) {
                             Text(stringResource(R.string.pairing_lab_host, host.address, host.deviceId.take(12)))
                         }
                         if (busy) {
-                            OutlinedButton(onClick = { stop() }) { Text(stringResource(R.string.pairing_lab_cancel)) }
+                            OutlinedButton(
+                                modifier = button,
+                                onClick = { stop() },
+                            ) { Text(stringResource(R.string.pairing_lab_cancel)) }
                         } else if (localId.isNotEmpty()) {
                             if (host != null) {
-                                Button(onClick = { askPermission() }) {
+                                Button(modifier = button, onClick = { askPermission() }) {
                                     val request = R.string.pairing_lab_request
                                     val reconnect = R.string.pairing_lab_reconnect
                                     Text(stringResource(if (pending != null) request else reconnect))
                                 }
-                                OutlinedButton(onClick = {
+                                OutlinedButton(modifier = button, onClick = {
                                     if (pending != null) {
                                         invite = null
                                     } else {
@@ -169,7 +174,7 @@ class PairingActivity : ComponentActivity() {
                                     Text(stringResource(if (pending != null) drop else forget))
                                 }
                             } else {
-                                Button(onClick = {
+                                Button(modifier = button, onClick = {
                                     scan.launch(
                                         ScanOptions()
                                             .setCaptureActivity(PairingScanActivity::class.java)
@@ -178,14 +183,14 @@ class PairingActivity : ComponentActivity() {
                                             .setPrompt(getString(R.string.pairing_lab_scan_prompt)),
                                     )
                                 }) { Text(stringResource(R.string.pairing_lab_scan)) }
-                                OutlinedButton(onClick = { image.launch("image/*") }) {
+                                OutlinedButton(modifier = button, onClick = { image.launch("image/*") }) {
                                     Text(stringResource(R.string.pairing_lab_open_image))
                                 }
                             }
                         }
                         Text(status)
                         if (!busy) {
-                            OutlinedButton(onClick = { finish() }) {
+                            OutlinedButton(modifier = button, onClick = { finish() }) {
                                 Text(stringResource(R.string.pairing_lab_close))
                             }
                         }

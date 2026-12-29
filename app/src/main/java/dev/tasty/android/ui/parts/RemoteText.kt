@@ -2,7 +2,6 @@ package dev.tasty.android.ui.parts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -129,7 +129,7 @@ private fun FoldRow(
             .fillMaxWidth()
             .height(T.androidPopupRowHeight)
             .background(if (pressed) T.overlayActive else Color.Transparent, shape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            .controlClick(interactionSource = interaction, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(T.spaceSm),
     ) {

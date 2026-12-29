@@ -2,7 +2,6 @@ package dev.tasty.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -310,9 +309,8 @@ private fun PopupButton(
             }.background(fill, shape)
             .border(T.borderWidth, if (primary && !enabled) T.stateDisabledBorder else Color.Transparent, shape)
             .background(if (pressed && enabled) T.overlayActive else Color.Transparent, shape)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = action.onClick,

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -129,9 +130,8 @@ private fun TitleButton(
         Modifier
             .size(T.androidPopupRowHeight)
             .background(if (pressed && enabled) T.overlayActive else Color.Transparent)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,

@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -60,6 +59,7 @@ import dev.tasty.android.ui.QuickIcon
 import dev.tasty.android.ui.SvgIcon
 import dev.tasty.android.ui.SvgRead
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import dev.tasty.android.ui.defaultIcon
 import dev.tasty.android.ui.defaultLabel
 import dev.tasty.android.ui.label
@@ -912,7 +912,7 @@ private fun IconCell(
         Modifier
             .size(T.androidPopupRowHeight)
             .background(if (pressed) T.overlayActive else Color.Transparent)
-            .clickable(interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onClick)
+            .controlClick(interactionSource = interaction, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

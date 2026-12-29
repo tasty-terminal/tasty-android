@@ -2,7 +2,6 @@ package dev.tasty.android.workspace
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,6 +53,7 @@ import dev.tasty.android.ui.LaneEnd
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.ScrollLane
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import dev.tasty.android.ui.label
 import dev.tasty.android.ui.parts.lineStyle
 import io.github.tasty_terminal.tasty.R
@@ -231,9 +231,8 @@ private fun BayCell(
         size
             .background(if ((pressed || held) && enabled) T.overlayActive else Color.Transparent)
             .focusProperties { canFocus = false }
-            .combinedClickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -395,9 +394,8 @@ private fun WorkspaceRow(
                     drawRect(T.accentPrimaryOnActive, size = Size(T.selectionEdgeWidth.toPx(), size.height))
                 }
             }.focusProperties { canFocus = false }
-            .combinedClickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 role = Role.Tab,
                 onLongClick = { context.openPopup(workspaceMenu(context, workspace, rename, save)) },
                 onClick = { context.model.selectWorkspace(id) },

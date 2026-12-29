@@ -1,7 +1,6 @@
 package dev.tasty.android.workspace
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +39,7 @@ import dev.tasty.android.ui.PopupDrop
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.QuickIcon
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import dev.tasty.android.ui.defaultIcon
 import dev.tasty.android.ui.label
 import dev.tasty.android.ui.noteText
@@ -297,9 +297,8 @@ private fun QuickButton(
             .offset(x = x)
             .width(T.androidTabButtonWidth)
             .height(T.androidTabHeight + T.androidTabButtonReach)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 enabled = enabled,
                 onClickLabel = label,
                 role = Role.Button,

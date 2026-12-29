@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -237,9 +239,11 @@ private suspend fun PointerInputScope.padGestures(
     val start = toRoot(down.position)
     val from = now().at
     val cell = cellAt(now().pad, down.position)?.takeIf { now().pad.keys[it] != null }
-    var held = false
+    val secondary = down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed
+    var held = secondary
     var last = down.uptimeMillis
     touch.pressed = cell
+    if (secondary) touch.named = cell
     try {
         while (true) {
             val left = viewConfiguration.longPressTimeoutMillis - (last - down.uptimeMillis)
@@ -266,7 +270,7 @@ private suspend fun PointerInputScope.padGestures(
             if (touch.moving != null || moved.getDistance() > viewConfiguration.touchSlop) {
                 touch.pressed = null
                 touch.named = null
-                touch.moving = now().room.placeOf(from + moved)
+                if (!secondary) touch.moving = now().room.placeOf(from + moved)
             }
             if (!change.pressed) {
                 val key = cell?.let { now().pad.keys.getOrNull(it) }

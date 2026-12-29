@@ -1,10 +1,7 @@
 package dev.tasty.android.workspace
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,6 +42,7 @@ import dev.tasty.android.core.TabInfo
 import dev.tasty.android.settings.Edge
 import dev.tasty.android.ui.PopupItem
 import dev.tasty.android.ui.TastyIcons
+import dev.tasty.android.ui.controlClick
 import io.github.tasty_terminal.tasty.R
 import dev.tasty.android.ui.TastyTokens as T
 
@@ -116,7 +114,6 @@ internal fun PaneTabBar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PaneTab(
     title: String,
@@ -162,9 +159,8 @@ private fun PaneTab(
                     val h = T.tabIndicatorWidth.toPx()
                     drawRect(T.tabIndicator, size = size.copy(height = h))
                 }
-            }.combinedClickable(
+            }.controlClick(
                 interactionSource = interaction,
-                indication = null,
                 role = Role.Tab,
                 onLongClick = onMenu,
                 onClick = onSelect,
@@ -277,9 +273,8 @@ private fun BarButton(
             .offset(x = x)
             .width(T.androidTabButtonWidth)
             .height(T.androidTabHeight + T.androidTabButtonReach)
-            .clickable(
+            .controlClick(
                 interactionSource = interaction,
-                indication = null,
                 onClickLabel = label,
                 role = Role.Button,
                 onClick = onClick,
