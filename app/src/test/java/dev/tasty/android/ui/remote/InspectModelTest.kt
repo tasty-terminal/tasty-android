@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.xml.sax.InputSource
 import uniffi.tasty_net.ConfigNoteRecord
 import uniffi.tasty_net.RefusalRecord
 import uniffi.tasty_net.ResolverStateKind
@@ -17,7 +18,9 @@ import uniffi.tasty_net.SshBackendChoiceRecord
 import uniffi.tasty_net.SshBackendKindRecord
 import uniffi.tasty_net.SshInspectionRecord
 import uniffi.tasty_net.TargetInspectionRecord
+import java.io.File
 import java.time.Instant
+import javax.xml.xpath.XPathFactory
 
 /** The bands and the detail lines of the settings check. Built without the native library. */
 class InspectModelTest {
@@ -94,7 +97,27 @@ class InspectModelTest {
         assertEquals(words(R.string.conn_background_title), stopped.body)
         assertEquals(listOf(FeedbackAction.TryAgain), stopped.actions)
         assertEquals(words(R.string.inspect_stopped_passphrase), stopReasonWords(StopReason.PassphraseTimedOut))
+        assertEquals(words(R.string.inspect_stopped_changed), stopReasonWords(StopReason.ProfileChanged))
         assertEquals(words(R.string.inspect_stopped_changed), stopReasonWords(StopReason.RegistrationChanged))
+    }
+
+    @Test
+    fun theChangedMessageNamesBothTheHostAndItsRegistration() {
+        val start = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
+        val root = generateSequence(start) { it.parentFile }.first { it.resolve("settings.gradle.kts").isFile }
+        val xpath = XPathFactory.newInstance().newXPath()
+        val message = xpath.compile("/resources/string[@name='inspect_stopped_changed']")
+        val terms =
+            mapOf(
+                "ja" to listOf("ホスト", "登録"),
+                "ko" to listOf("호스트", "등록"),
+                "b+zh+Hans" to listOf("主机", "注册"),
+            )
+        for ((locale, words) in terms) {
+            val file = root.resolve("app/src/main/res/values-$locale/strings_remote_config.xml")
+            val text = file.inputStream().use { message.evaluate(InputSource(it)) }
+            for (word in words) assertTrue("$locale: $text lacks $word", word in text)
+        }
     }
 
     @Test

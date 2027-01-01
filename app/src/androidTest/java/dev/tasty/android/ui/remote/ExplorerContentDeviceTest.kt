@@ -3,18 +3,30 @@ package dev.tasty.android.ui.remote
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tasty.android.remote.files.LinkTarget
 import dev.tasty.android.remote.files.RemoteEntry
 import dev.tasty.android.ui.ScreenShots.shot
 import dev.tasty.android.ui.theme.TastyTheme
+import io.github.tasty_terminal.tasty.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -22,6 +34,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.tasty_net.SftpFileKindRecord
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+    val node = fetchSemanticsNode()
+    val results = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+    return results.single()
+}
 
 /** Explorer's page and the image viewer drawn from made-up states, with no connection. */
 @RunWith(AndroidJUnit4::class)
@@ -47,6 +68,65 @@ class ExplorerContentDeviceTest {
             }
         }
         rule.onAllNodesWithText(name).assertCountEquals(2)
+    }
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val modified = LocalDateTime.parse("2026-11-28T17:40:09").atZone(ZoneId.systemDefault()).toInstant()
+    private val values = listOf(FileValues.size(16u), FileValues.time(modified), FileValues.permissions(0x1FFu))
+
+    private fun link(
+        name: String,
+        target: LinkTarget,
+    ): ShownEntry {
+        val entry =
+            RemoteEntry(name, "/home/dev/$name", SftpFileKindRecord.SYMLINK, 16u, modified, 0x1FFu, target.target)
+        return ShownEntry(entry, target)
+    }
+
+    private fun showLinks(vararg entries: ShownEntry) {
+        val listing = ExplorerBody.Listing(entries.toList())
+        val state = ExplorerState(folder = "/home/dev", opens = 1, body = listing)
+        rule.setContent {
+            val scale = LocalWindowInfo.current.containerSize.width / 360f
+            CompositionLocalProvider(LocalDensity provides Density(scale)) {
+                TastyTheme(darkTheme = true) {
+                    ExplorerContent(place.alias, state, place, false, {}, {}, {}, {}, {})
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aLongLinkTargetPushesTheServerValuesOffTheLineFirst() {
+        val short = "../shared/assets"
+        val long = "../shared/" + "assets/".repeat(12) + "images"
+        showLinks(link("assets", LinkTarget.Folder(short)), link("images", LinkTarget.Folder(long)))
+        val shortHead = context.getString(R.string.explorer_link_folder, short)
+        val longHead = context.getString(R.string.explorer_link_folder, long)
+        val tail = values.joinToString(" · ", prefix = " · ")
+        val shortLine = rule.onNodeWithText(shortHead + tail, useUnmergedTree = true).textLayout()
+        assertTrue(shortLine.getLineEnd(0, visibleEnd = true) >= shortHead.length)
+        val longLine = rule.onNodeWithText(longHead + tail, useUnmergedTree = true).textLayout()
+        assertTrue(longLine.isLineEllipsized(0))
+        val end = longLine.getLineEnd(0, visibleEnd = true)
+        assertTrue(end in longHead.indexOf(long)..longHead.length)
+    }
+
+    @Test
+    fun aClosedLinkKeepsItsMarkAndShowsOnlyTheReasonBelowItsName() {
+        val broken = "../etc/config.old"
+        showLinks(link("old-config", LinkTarget.Broken(broken)), link("secrets", LinkTarget.Denied(null)))
+        rule
+            .onNodeWithText("old-config")
+            .assertIsNotEnabled()
+            .assert(hasText(context.getString(R.string.explorer_mark_broken)))
+            .assert(hasText(context.getString(R.string.explorer_link_broken, broken)))
+        rule
+            .onNodeWithText("secrets")
+            .assertIsNotEnabled()
+            .assert(hasText(context.getString(R.string.explorer_mark_link)))
+            .assert(hasText(context.getString(R.string.explorer_link_denied)))
+        for (value in values) rule.onAllNodesWithText(value, substring = true).assertCountEquals(0)
     }
 
     /** An image zoomed past its area is cut at the area's edges: the title row stays as it is. */

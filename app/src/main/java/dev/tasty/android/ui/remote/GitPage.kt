@@ -621,7 +621,7 @@ private fun LogRow(
 }
 
 @Composable
-private fun WorktreesView(
+internal fun WorktreesView(
     worktrees: GitWorktrees,
     way: WorktreeWay,
     onOpen: (Int) -> Unit,
@@ -728,7 +728,6 @@ private fun WorktreeRow(
     own?.let { marks += Triple(it.first, stringResource(it.second), true) }
     ListRow(
         name = entry.path,
-        icon = TastyIcons.folder,
         nameKind = LineKind.Path,
         nameEnd =
             marks.takeIf { it.isNotEmpty() }?.let { list ->
